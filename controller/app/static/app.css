@@ -154,6 +154,10 @@ svg.i { width: 20px; height: 20px; flex: none; }
 .card + .card { margin-top: 12px; }
 .card > h2 { margin-bottom: 12px; }
 .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 12px; }
+.grid2 > .card + .card { margin-top: 0; }   /* Abstand regelt das Raster – sonst sitzt die zweite Karte versetzt */
+.grid2.even > .card { display: flex; flex-direction: column; }
+.grid2.even > .card > pre { flex: 1; }
+.grid2.even > .card > .btn:last-child { align-self: flex-start; }
 .empty { text-align: center; padding: 40px 20px; color: var(--ink-2); }
 .empty h2 { color: var(--ink); margin-bottom: 8px; }
 .notice { padding: 12px 14px; border-radius: var(--r-m); background: color-mix(in srgb, var(--accent) 12%, var(--surface)); font-size: .9rem; margin: 10px 0; }
@@ -382,7 +386,6 @@ textarea.input { min-height: 96px; font-family: var(--mono); font-size: .85rem; 
 .page .pbtns .btn { min-height: 32px; padding: 4px 10px; font-size: .78rem; }
 .log { max-height: 340px; overflow: auto; font-size: .8rem; }
 /* Job-Ansicht: beide Boxen bündig oben, gleiche Höhe; Protokoll füllt seine Box */
-.job-panels > .card + .card { margin-top: 0; }
 .job-panels { align-items: stretch; }
 .log-card { display: flex; flex-direction: column; min-height: 0; }
 .log-card .log { flex: 1 1 0; min-height: 220px; max-height: none; }
