@@ -365,7 +365,9 @@ PAPER_HEIGHT_MM = {"A4": 297, "A5": 210, "A6": 148, "Letter": 279.4, "Legal": 35
 
 
 def trim_bottom(img: np.ndarray, dpi: int, nominal_mm: float) -> np.ndarray:
-    """Leere Zugabe unter dem Nennformat entfernen.
+    """Seite auf das Nennformat bringen (z. B. exakt 297 mm bei A4).
+
+    Leere Zugabe unter dem Nennformat entfernen, wenige fehlende Millimeter auffüllen.
 
     Der Agent scannt feste Formate mit etwas Zugabe (damit nichts abgeschnitten wird).
     Ist der Bereich unterhalb des Nennformats leer (Hintergrund), wird auf das Nennformat
@@ -373,8 +375,17 @@ def trim_bottom(img: np.ndarray, dpi: int, nominal_mm: float) -> np.ndarray:
     px_mm = dpi / 25.4
     h = img.shape[0]
     nominal = int(round(nominal_mm * px_mm))
+    if h < nominal:
+        # Etwas zu kurz (Papierende-Erkennung stoppt am echten Blattrand): bis 8 mm mit
+        # Papierfarbe auffüllen, damit die Seite exakt dem Format entspricht (z. B. A4).
+        if nominal - h > int(8 * px_mm):
+            return img   # deutlich kürzer = anderes Format (z. B. Beleg) → unverändert lassen
+        last = img[max(0, h - int(3 * px_mm)):]
+        fill = np.median(last.reshape(-1, last.shape[2]) if img.ndim == 3 else last, axis=0).astype(img.dtype)
+        pad_shape = (nominal - h,) + img.shape[1:]
+        return np.concatenate([img, np.broadcast_to(fill, pad_shape).copy()], axis=0)
     if h <= nominal + int(1 * px_mm):
-        return img
+        return img[:nominal] if h > nominal else img
     g = img if img.ndim == 2 else cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     tail = g[nominal:, int(3 * px_mm): g.shape[1] - int(3 * px_mm)]   # seitliche Ränder ignorieren
     ref = np.median(g[max(0, nominal - int(20 * px_mm)):nominal])        # Papierhelligkeit kurz vor dem Ende
