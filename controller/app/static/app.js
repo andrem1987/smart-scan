@@ -27,7 +27,7 @@ const ICONS = {
   trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3', copy: 'M9 9h11v11H9zM5 15V4h11', chevronDown: 'M6 9l6 6 6-6',
   chevronLeft: 'M15 6l-6 6 6 6', chevronRight: 'M9 6l6 6-6 6', logout: 'M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10',
   sun: 'M12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5',
-  moon: 'M20 14A8 8 0 0 1 10 4a8 8 0 1 0 10 10z', auto: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 3v18', download: 'M12 4v11M7 10l5 5 5-5M5 20h14',
+  moon: 'M20 14A8 8 0 0 1 10 4a8 8 0 1 0 10 10z', auto: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 3v18', download: 'M12 4v11M7 10l5 5 5-5M5 20h14', upload: 'M12 20V9M7 14l5-5 5 5M5 4h14',
   refresh: 'M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7', doc: 'M7 3h7l5 5v13H7zM14 3v5h5', power: 'M12 3v8M6.3 7.5a8 8 0 1 0 11.4 0',
   undo: 'M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3', layout: 'M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z',
   bolt: 'M13 2 4 14h7l-1 8 9-12h-7z', bug: 'M8 9h8v6a4 4 0 0 1-8 0zM12 9V6M9 5l1.5 1.5M15 5l-1.5 1.5M4 12h4M16 12h4M5 18l3-1.5M19 18l-3-1.5',
@@ -92,6 +92,7 @@ function app() {
     sw: null, pw: null, tf: null,   // Wizards: Scanner, Profil, Speicherziel
     es: null,
     // Dashboard
+    presetsOpen: false, busyPreset: null, exp: null, imp: null,
     tiles: [], editMode: false, resizeId: null, _pos: {}, tilesBackup: null, at: null, _drag: null, _grid: null, _scheduleLayout: null,
     TILE_TYPES: [
       { type: 'scanprofile', label: 'Scanprofil (1-Klick-Scan)', desc: 'Startet ein Profil auf einem bestimmten Scanner mit einem Klick.', w: 1 },
@@ -533,7 +534,7 @@ function app() {
     setupSteps() {
       return [
         { done: this.status.agents.length > 0, html: 'Agent am Scanner starten – Anleitung unter <a href="#system">System</a>' },
-        { done: this.profiles.length > 0, html: '<a href="#profiles">Profile</a> anlegen, am schnellsten über „Vorlagen“' },
+        { done: this.profiles.length > 0, html: '<a href="#profiles">Profile</a> anlegen, am schnellsten über „Vorlagen“ oder per Import' },
         { done: this.targets.length > 0, html: '<a href="#targets">Speicherziel</a> anlegen, z. B. Nextcloud (optional)' },
         { done: this.status.scanners.length > 0, html: '<a href="#scanners">Scanner hinzufügen</a> und die Tasten belegen' },
         { done: this.status.workers.length > 0, html: 'Processor (OCR) verbinden – unter <a href="#system">System</a>' },
@@ -681,7 +682,7 @@ function app() {
       const four = ['Halbton (Diffusion)', 'Kreuzschraffur (Dither)', 'Halbton / Kreuzschraffur'].find(n => byName(n)) || 'S/W Stapel mit Trennblatt';
       const plan = [[1, 'S/W Dokument'], [2, 'Farbe'], [3, 'Graustufen'], [4, four], [5, 'Belege / Auto-Länge']];
       const missing = plan.filter(([, n]) => !byName(n)).map(([, n]) => n);
-      if (missing.length === plan.length) return this.toast('Zuerst unter Profile → „Vorlagen“ die empfohlenen Profile anlegen', 'error');
+      if (missing.length === plan.length) return this.toast('Zuerst unter Profile → „Vorlagen“ die passenden Vorlagen hinzufügen', 'error');
       let added = 0;
       for (const [fn, name] of plan) {
         const pid = byName(name);
@@ -934,12 +935,55 @@ function app() {
       const r = await this.run(() => api(`/api/profiles/${p.id}`, { method: 'DELETE' }), 'Gelöscht'); this.loadProfiles();
       return !!r;
     },
-    async createPresetProfiles() {
-      for (const p of this.defaults.presets) {
-        if (this.profiles.some(x => x.name === p.name)) continue;
-        await api('/api/profiles', { method: 'POST', body: { name: p.name, description: p.description, settings: p.settings, scanner_ids: [] } });
-      }
-      await this.loadProfiles(); this.toast('Vorlagen angelegt');
+    // Vorlagen einzeln hinzufügen / entfernen
+    presetProfile(pr) {
+      return this.profiles.find(p => p.settings.preset === pr.key) || this.profiles.find(p => !p.settings.preset && p.name === pr.name);
+    },
+    async addPreset(pr) {
+      this.busyPreset = pr.key;
+      const r = await this.run(() => api(`/api/presets/${encodeURIComponent(pr.key)}`, { method: 'POST' }), `„${pr.name}“ hinzugefügt`);
+      this.busyPreset = null;
+      if (r) await this.loadProfiles();
+    },
+    async removePreset(pr) {
+      const p = this.presetProfile(pr);
+      if (!p) return;
+      const changed = p.name !== pr.name ? ` (als „${p.name}“)` : '';
+      if (!confirm(`Vorlage „${pr.name}“${changed} wieder entfernen? Das zugehörige Profil wird gelöscht – auch eigene Anpassungen daran.`)) return;
+      this.busyPreset = pr.key;
+      const r = await this.run(() => api(`/api/profiles/${p.id}`, { method: 'DELETE' }), `„${pr.name}“ entfernt`);
+      this.busyPreset = null;
+      if (r) await this.loadProfiles();
+    },
+    // Export / Import
+    openExport() { this.exp = { ids: this.profiles.map(p => p.id) }; },
+    async doExport() {
+      try {
+        const r = await fetch(`/api/profiles/export?ids=${this.exp.ids.join(',')}`);
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        const blob = await r.blob();
+        const name = (r.headers.get('Content-Disposition') || '').match(/filename="([^"]+)"/)?.[1] || 'smart-scan-profile.json';
+        const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name });
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+        this.toast(`${this.exp.ids.length} Profil${this.exp.ids.length === 1 ? '' : 'e'} exportiert`);
+        this.exp = null;
+      } catch (e) { this.toast('Export fehlgeschlagen: ' + e.message, 'error'); }
+    },
+    async readImport(ev) {
+      const f = ev.target.files[0];
+      ev.target.value = '';
+      if (!f) return;
+      try {
+        const data = JSON.parse(await f.text());
+        if (data.format !== 'smart-scan-profiles' || !Array.isArray(data.profiles)) throw new Error('Keine smart-scan-Profildatei');
+        if (!data.profiles.length) throw new Error('Die Datei enthält keine Profile');
+        this.imp = { file: f.name, data, names: data.profiles.map(p => p.name), conflict: 'copy', result: null };
+      } catch (e) { this.toast('Import nicht möglich: ' + (e instanceof SyntaxError ? 'ungültige JSON-Datei' : e.message), 'error'); }
+    },
+    async doImport() {
+      const r = await this.run(() => api('/api/profiles/import', { method: 'POST', body: { data: this.imp.data, names: this.imp.names, conflict: this.imp.conflict } }));
+      if (r) { this.imp.result = r; await this.loadProfiles(); }
     },
     profileSummary(s) {
       const parts = [COLOR_LABELS[s.scan.color].split(' (')[0], `${s.scan.resolution} dpi`,

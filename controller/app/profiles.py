@@ -91,6 +91,8 @@ def normalize(settings: dict) -> dict:
     sc["extra_length_mm"] = max(0.0, min(50.0, float(sc.get("extra_length_mm") if sc.get("extra_length_mm") not in (None, "") else 10)))
     sc["auto_length"] = bool(sc.get("auto_length", True))
     sc["fit_format"] = bool(sc.get("fit_format", True))
+    if not isinstance(s.get("preset"), str) or not s.get("preset"):
+        s.pop("preset", None)
     for k in ("brightness", "contrast"):
         sc[k] = max(-127, min(127, int(sc.get(k) or 0)))
     if sc["color"] not in ("bw", "gray", "color", "lineart", "halftone"):
@@ -105,10 +107,18 @@ def normalize(settings: dict) -> dict:
     return s
 
 
+def preset_key(name: str) -> str:
+    import re
+    t = name.lower().replace("ä", "ae").replace("ö", "oe").replace("ü", "ue").replace("ß", "ss")
+    return re.sub(r"[^a-z0-9]+", "-", t).strip("-")
+
+
 def presets() -> list[dict]:
     def p(name, desc, **scan_proc):
+        key = preset_key(name)
         s = merge(DEFAULT_SETTINGS, scan_proc)
-        return {"name": name, "description": desc, "settings": s}
+        s["preset"] = key   # Herkunft merken: Vorlage lässt sich später wieder entfernen
+        return {"key": key, "name": name, "description": desc, "settings": s}
 
     return [
         p("S/W Dokument", "Text-Dokumente, Schwarz/Weiß, Rückseite automatisch erkennen (bisher Funktion 1).",

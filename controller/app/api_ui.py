@@ -355,10 +355,130 @@ def update_profile(pid: int, body: ProfileIn, s: Session = Depends(db.get_sessio
 @router.post("/profiles/{pid}/duplicate")
 def duplicate_profile(pid: int, s: Session = Depends(db.get_session)):
     p = s.get(Profile, pid) or _404()
-    c = Profile(name=f"{p.name} (Kopie)", description=p.description, settings=p.settings, scanner_ids=p.scanner_ids)
+    st = {k: v for k, v in (p.settings or {}).items() if k != "preset"}   # Kopie ist keine Vorlage mehr
+    c = Profile(name=f"{p.name} (Kopie)", description=p.description, settings=st, scanner_ids=p.scanner_ids)
     s.add(c)
     s.commit()
     return {"id": c.id}
+
+
+# ----------------------------------------------------- Vorlagen einzeln
+def _unique_name(s: Session, name: str, suffix: str) -> str:
+    names = {n for (n,) in s.execute(select(Profile.name))}
+    if name not in names:
+        return name
+    i = 1
+    while True:
+        cand = f"{name} ({suffix}{'' if i == 1 else ' ' + str(i)})"
+        if cand not in names:
+            return cand
+        i += 1
+
+
+@router.post("/presets/{key}")
+def add_preset(key: str, s: Session = Depends(db.get_session)):
+    pr = next((x for x in presets() if x["key"] == key), None) or _404()
+    p = Profile(name=_unique_name(s, pr["name"], "Vorlage"), description=pr["description"],
+                settings=normalize(pr["settings"]), scanner_ids=[])
+    s.add(p)
+    db.bump_config_version(s)
+    s.commit()
+    return {"id": p.id, "name": p.name}
+
+
+# ------------------------------------------------- Export / Import
+EXPORT_FORMAT = "smart-scan-profiles"
+
+
+@router.get("/profiles/export")
+def export_profiles(ids: str = "", s: Session = Depends(db.get_session)):
+    """Profile als portable JSON-Datei. Speicherziele und Scanner werden über ihren Namen
+    referenziert (keine IDs, keine Zugangsdaten), damit der Import auf einer anderen Installation passt."""
+    sel = {int(x) for x in ids.split(",") if x.strip().isdigit()}
+    targets = {t.id: t for t in s.scalars(select(Target))}
+    scanners = {sc.id: sc for sc in s.scalars(select(Scanner))}
+    out = []
+    for p in s.scalars(select(Profile).order_by(Profile.name)):
+        if sel and p.id not in sel:
+            continue
+        st = normalize(p.settings)
+        st["output"]["targets"] = [
+            {"target": {"name": targets[int(t["target_id"])].name, "type": targets[int(t["target_id"])].type}, "path": t.get("path", "")}
+            for t in st["output"]["targets"] if int(t.get("target_id") or 0) in targets]
+        out.append({"name": p.name, "description": p.description, "settings": st,
+                    "scanners": [scanners[i].name for i in (p.scanner_ids or []) if i in scanners]})
+    data = {"format": EXPORT_FORMAT, "version": 1, "app_version": VERSION, "exported_at": utcnow().isoformat() + "Z",
+            "profiles": out}
+    fname = f"smart-scan-profile-{datetime.now().strftime('%Y%m%d-%H%M')}.json"
+    return Response(json.dumps(data, ensure_ascii=False, indent=2), media_type="application/json",
+                    headers={"Content-Disposition": f'attachment; filename="{fname}"'})
+
+
+class ImportIn(BaseModel):
+    data: dict
+    names: list[str] | None = None      # nur diese Profile (Name aus der Datei); None = alle
+    conflict: str = "copy"              # copy = als Kopie anlegen | replace = gleichnamiges überschreiben | skip
+
+
+@router.post("/profiles/import")
+def import_profiles(body: ImportIn, s: Session = Depends(db.get_session)):
+    d = body.data
+    if d.get("format") != EXPORT_FORMAT or not isinstance(d.get("profiles"), list):
+        raise HTTPException(400, "Keine smart-scan-Profildatei")
+    if int(d.get("version") or 0) > 1:
+        raise HTTPException(400, "Die Datei stammt aus einer neueren smart-scan-Version")
+    targets = list(s.scalars(select(Target)))
+    scanners = list(s.scalars(select(Scanner)))
+    created, replaced, skipped, warnings = [], [], [], []
+    for item in d["profiles"]:
+        name = str(item.get("name") or "").strip()[:120]
+        if not name or (body.names is not None and name not in body.names):
+            continue
+        st = dict(item.get("settings") or {})
+        out = dict(st.get("output") or {})
+        mapped = []
+        for t in out.get("targets") or []:
+            ref = t.get("target") or {}
+            hit = next((x for x in targets if x.name == ref.get("name") and (not ref.get("type") or x.type == ref.get("type"))), None)
+            if hit:
+                mapped.append({"target_id": hit.id, "path": t.get("path", "")})
+            else:
+                warnings.append(f"„{name}“: Speicherziel „{ref.get('name')}“ gibt es hier nicht – Ablage entfernt")
+        out["targets"] = mapped
+        st["output"] = out
+        sc_ids = []
+        for sn in item.get("scanners") or []:
+            hit = next((x for x in scanners if x.name == sn), None)
+            if hit:
+                sc_ids.append(hit.id)
+            else:
+                warnings.append(f"„{name}“: Scanner „{sn}“ gibt es hier nicht")
+        if item.get("scanners") and not sc_ids:
+            warnings.append(f"„{name}“: gilt jetzt für alle Scanner")
+        try:
+            settings = normalize(st)
+            naming.render_basename(settings["output"]["filename"], now=utcnow(), profile="x", scanner="y", job="z")
+        except ValueError as exc:
+            warnings.append(f"„{name}“ übersprungen: {exc}")
+            continue
+        existing = s.scalars(select(Profile).where(Profile.name == name)).first()
+        if existing and body.conflict == "skip":
+            skipped.append(name)
+            continue
+        if existing and body.conflict == "replace":
+            existing.description, existing.settings, existing.scanner_ids = str(item.get("description") or ""), settings, sc_ids
+            replaced.append(name)
+            continue
+        new_name = _unique_name(s, name, "Import") if existing else name
+        if settings.get("preset") and any((x.settings or {}).get("preset") == settings["preset"] for x in s.scalars(select(Profile))):
+            settings.pop("preset")   # Vorlage ist schon vorhanden – Kopie zählt nicht als Vorlage
+        s.add(Profile(name=new_name, description=str(item.get("description") or ""), settings=settings, scanner_ids=sc_ids))
+        s.flush()
+        created.append(new_name)
+    if created or replaced:
+        db.bump_config_version(s)
+    s.commit()
+    return {"created": created, "replaced": replaced, "skipped": skipped, "warnings": warnings}
 
 
 @router.delete("/profiles/{pid}")

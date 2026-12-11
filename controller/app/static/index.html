@@ -116,7 +116,9 @@
       <template x-if="route === 'profiles'"><div class="nc-tools-left"><h1>Profile</h1></div></template>
       <template x-if="route === 'profiles'">
         <div class="ncg">
-          <button class="ncg-btn" @click="createPresetProfiles()" title="Empfohlene Vorlagen anlegen"><span x-html="ic('bolt')" style="display:contents"></span><span class="ncg-l">Vorlagen</span></button>
+          <button class="ncg-btn" @click="presetsOpen = true" title="Vorlagen hinzufügen oder entfernen"><span x-html="ic('bolt')" style="display:contents"></span><span class="ncg-l">Vorlagen</span></button>
+          <button class="ncg-btn" @click="openExport()" :disabled="!profiles.length" title="Profile exportieren"><span x-html="ic('download')" style="display:contents"></span><span class="ncg-l">Export</span></button>
+          <button class="ncg-btn" @click="$refs.importFile.click()" title="Profile importieren"><span x-html="ic('upload')" style="display:contents"></span><span class="ncg-l">Import</span></button>
           <button class="ncg-btn primary" @click="newProfileWizard()"><span x-html="ic('plus')" style="display:contents"></span><span>Profil</span></button>
         </div>
       </template>
@@ -447,8 +449,11 @@
 
   <!-- ========================================================== Profile -->
   <section x-show="route === 'profiles'">
-    <div class="empty" x-show="!profiles.length"><h2>Noch keine Profile</h2><p>Am schnellsten über „Vorlagen“ die empfohlenen Profile anlegen.</p>
-      <button class="btn primary" style="margin-top:14px" @click="createPresetProfiles()">Empfohlene Vorlagen anlegen</button></div>
+    <input type="file" accept="application/json,.json" x-ref="importFile" hidden @change="readImport($event)">
+    <div class="empty" x-show="!profiles.length"><h2>Noch keine Profile</h2><p>Am schnellsten über „Vorlagen“ passende Profile hinzufügen – oder eine exportierte Profildatei importieren.</p>
+      <div style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap; margin-top:14px">
+        <button class="btn primary" @click="presetsOpen = true">Vorlagen anzeigen</button>
+        <button class="btn" @click="$refs.importFile.click()">Importieren</button></div></div>
     <template x-for="g in profileGroups()" :key="g.scanner ? g.scanner.id : (g.orphan ? 'orphan' : 'all')">
       <div class="section" x-show="profiles.length">
         <div class="section-head" :class="g.scanner ? statusClass(g.scanner.status) : ''">
@@ -545,6 +550,91 @@
     </div>
   </section>
   </main></div>
+</div>
+</template>
+
+<!-- ======================================================= Sheet: Vorlagen -->
+<template x-if="presetsOpen">
+<div class="sheet-bg" @click.self="presetsOpen = false" @keydown.escape.window="presetsOpen = false">
+  <div class="sheet">
+    <div class="sheet-head"><h2>Vorlagen</h2><button class="iconbtn ghost" @click="presetsOpen = false" x-html="ic('x')"></button></div>
+    <div class="sheet-body">
+      <p class="small muted" style="margin-top:0">Vorlagen einzeln als Profil hinzufügen. Hinzugefügte Vorlagen lassen sich hier wieder entfernen – auch wenn du das Profil inzwischen angepasst hast.</p>
+      <div class="list">
+        <template x-for="pr in defaults.presets" :key="pr.key">
+          <div class="row">
+            <span class="ico tint" :style="`--tc:${presetProfile(pr) ? '#237a4b' : '#5a6878'}`" x-html="ic(presetProfile(pr) ? 'check' : 'sliders')"></span>
+            <span class="main"><strong x-text="pr.name"></strong><span x-text="pr.description"></span>
+              <span class="badges"><span class="badge" x-text="profileSummary(pr.settings)"></span>
+                <template x-if="presetProfile(pr)"><span class="badge ok" x-text="presetProfile(pr).name === pr.name ? 'hinzugefügt' : 'hinzugefügt als „' + presetProfile(pr).name + '“'"></span></template></span></span>
+            <span class="acts">
+              <template x-if="!presetProfile(pr)"><button class="btn small primary" @click="addPreset(pr)" :disabled="busyPreset === pr.key"><span x-html="ic('plus')" style="display:contents"></span>Hinzufügen</button></template>
+              <template x-if="presetProfile(pr)"><button class="btn small danger" @click="removePreset(pr)" :disabled="busyPreset === pr.key"><span x-html="ic('trash')" style="display:contents"></span>Entfernen</button></template>
+            </span>
+          </div>
+        </template>
+      </div>
+    </div>
+    <div class="sheet-foot"><span class="spacer"></span><button class="btn" @click="presetsOpen = false">Schließen</button></div>
+  </div>
+</div>
+</template>
+
+<!-- ======================================================== Sheet: Export -->
+<template x-if="exp">
+<div class="sheet-bg" @click.self="exp = null" @keydown.escape.window="exp = null">
+  <div class="sheet">
+    <div class="sheet-head"><h2>Profile exportieren</h2><button class="iconbtn ghost" @click="exp = null" x-html="ic('x')"></button></div>
+    <div class="sheet-body">
+      <p class="small muted" style="margin-top:0">Speicherziele und Scanner werden nur mit ihrem Namen exportiert – ohne Zugangsdaten. Beim Import auf einer anderen Installation werden sie über den Namen zugeordnet.</p>
+      <label class="switch first"><span><b>Alle auswählen</b></span><input type="checkbox" :checked="exp.ids.length === profiles.length" @change="exp.ids = $event.target.checked ? profiles.map(p => p.id) : []"></label>
+      <template x-for="p in profiles" :key="p.id">
+        <label class="switch"><span><b x-text="p.name"></b><small x-text="profileSummary(p.settings)"></small></span>
+          <input type="checkbox" :checked="exp.ids.includes(p.id)" @change="$event.target.checked ? exp.ids.push(p.id) : exp.ids.splice(exp.ids.indexOf(p.id), 1)"></label>
+      </template>
+    </div>
+    <div class="sheet-foot"><button class="btn" @click="exp = null">Abbrechen</button><span class="spacer"></span>
+      <button class="btn primary" :disabled="!exp.ids.length" @click="doExport()"><span x-html="ic('download')" style="display:contents"></span><span x-text="exp.ids.length + ' exportieren'"></span></button></div>
+  </div>
+</div>
+</template>
+
+<!-- ======================================================== Sheet: Import -->
+<template x-if="imp">
+<div class="sheet-bg" @click.self="imp = null" @keydown.escape.window="imp = null">
+  <div class="sheet">
+    <div class="sheet-head"><h2>Profile importieren</h2><button class="iconbtn ghost" @click="imp = null" x-html="ic('x')"></button></div>
+    <div class="sheet-body">
+      <p class="small muted" style="margin-top:0" x-text="imp.file + (imp.data.exported_at ? ' · exportiert ' + new Date(imp.data.exported_at).toLocaleString('de-DE') : '') + (imp.data.app_version ? ' · smart-scan ' + imp.data.app_version : '')"></p>
+      <template x-if="!imp.result">
+        <div>
+          <template x-for="p in imp.data.profiles" :key="p.name">
+            <label class="switch"><span><b x-text="p.name"></b>
+              <small x-text="(profiles.some(x => x.name === p.name) ? 'Name existiert bereits · ' : '') + ((p.settings.output || {}).targets || []).map(t => '→ ' + t.target.name).join(', ')"></small></span>
+              <input type="checkbox" :checked="imp.names.includes(p.name)" @change="$event.target.checked ? imp.names.push(p.name) : imp.names.splice(imp.names.indexOf(p.name), 1)"></label>
+          </template>
+          <div class="field" style="margin-top:12px" x-show="imp.data.profiles.some(p => profiles.some(x => x.name === p.name))"><span>Wenn der Name schon existiert</span>
+            <template x-for="(l, k) in { copy: 'Als Kopie anlegen (Name + „(Import)“)', replace: 'Vorhandenes Profil überschreiben', skip: 'Überspringen' }">
+              <button type="button" class="pick" :aria-pressed="imp.conflict === k" @click="imp.conflict = k"><span class="box"></span><span><b x-text="l"></b></span></button>
+            </template>
+          </div>
+        </div>
+      </template>
+      <template x-if="imp.result">
+        <div>
+          <div class="notice ok" x-show="imp.result.created.length" x-text="'Angelegt: ' + imp.result.created.join(', ')"></div>
+          <div class="notice ok" x-show="imp.result.replaced.length" x-text="'Überschrieben: ' + imp.result.replaced.join(', ')"></div>
+          <div class="notice" x-show="imp.result.skipped.length" x-text="'Übersprungen: ' + imp.result.skipped.join(', ')"></div>
+          <template x-for="w in imp.result.warnings"><div class="notice warn" x-text="w"></div></template>
+        </div>
+      </template>
+    </div>
+    <div class="sheet-foot">
+      <template x-if="!imp.result"><div style="display:contents"><button class="btn" @click="imp = null">Abbrechen</button><span class="spacer"></span>
+        <button class="btn primary" :disabled="!imp.names.length" @click="doImport()" x-text="imp.names.length + ' importieren'"></button></div></template>
+      <template x-if="imp.result"><div style="display:contents"><span class="spacer"></span><button class="btn primary" @click="imp = null">Fertig</button></div></template>
+    </div>
+  </div>
 </div>
 </template>
 

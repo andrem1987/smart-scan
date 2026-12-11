@@ -156,6 +156,8 @@ svg.i { width: 20px; height: 20px; flex: none; }
 .empty { text-align: center; padding: 40px 20px; color: var(--ink-2); }
 .empty h2 { color: var(--ink); margin-bottom: 8px; }
 .notice { padding: 12px 14px; border-radius: var(--r-m); background: color-mix(in srgb, var(--accent) 12%, var(--surface)); font-size: .9rem; margin: 10px 0; }
+.notice.ok { background: color-mix(in srgb, var(--plus) 12%, var(--surface)); }
+.notice + .notice { margin-top: 8px; }
 .notice.warn { background: color-mix(in srgb, var(--warn) 14%, var(--surface)); }
 .notice.err { background: color-mix(in srgb, var(--minus) 14%, var(--surface)); }
 
