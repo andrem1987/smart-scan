@@ -110,6 +110,14 @@ def presets() -> list[dict]:
           scan={"color": "color"}),
         p("Graustufen", "Graustufen, Rückseite automatisch erkennen (bisher Funktion 3).",
           scan={"color": "gray"}),
+        p("Halbton / Kreuzschraffur",
+          "Schwarz/Weiß mit Rasterung direkt im Scanner (geordnetes Dither-Muster, wirkt wie Kreuzschraffur) – "
+          "für Fotos und Grafiken in S/W, entspricht der bisherigen Funktion 4. Für reinen Text ist „S/W Dokument“ besser.",
+          scan={"color": "halftone", "device_options": {
+              **DEFAULT_SETTINGS["scan"]["device_options"],
+              "ht-type": "Dither",     # Dither = geordnetes Raster (Schraffur); Diffusion = körnige Fehlerdiffusion
+              "ht-pattern": 0,         # Rastermuster 0 … n (fi-6130: mehrere eingebaute Muster)
+          }}),
         p("S/W Stapel mit Trennblatt", "Mehrere Dokumente auf einmal; ein komplett leeres Blatt trennt die Dokumente.",
           scan={"color": "bw"}, processing={"split": "blank_sheet"}),
         p("Belege / Auto-Länge", "Kassenbons und Formate ungleich A4 – Papierlänge wird automatisch erkannt (bisher Funktion 5).",
