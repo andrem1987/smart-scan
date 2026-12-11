@@ -568,7 +568,7 @@ function app() {
     suggestScriptMapping() {
       // Belegung wie im bisherigen scanbd-Script: Scan + Funktion 1–5
       const byName = n => (this.profiles.find(p => p.name === n) || {}).id;
-      const four = byName('Halbton / Kreuzschraffur') ? 'Halbton / Kreuzschraffur' : 'S/W Stapel mit Trennblatt';
+      const four = ['Halbton (Diffusion)', 'Kreuzschraffur (Dither)', 'Halbton / Kreuzschraffur'].find(n => byName(n)) || 'S/W Stapel mit Trennblatt';
       const plan = [[1, 'S/W Dokument'], [2, 'Farbe'], [3, 'Graustufen'], [4, four], [5, 'Belege / Auto-Länge']];
       const missing = plan.filter(([, n]) => !byName(n)).map(([, n]) => n);
       if (missing.length === plan.length) return this.toast('Zuerst unter Profile → „Vorlagen“ die empfohlenen Profile anlegen', 'error');

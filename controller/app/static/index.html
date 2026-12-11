@@ -748,7 +748,7 @@
           <template x-for="(l, k) in COLOR_LABELS"><button type="button" class="pick" :aria-pressed="pw.data.settings.scan.color === k" @click="pw.data.settings.scan.color = k"><span class="box"></span><span><b x-text="l"></b>
             <small x-show="k === 'bw'">Scanner liefert Graustufen, der Processor wandelt mit Hintergrundausgleich in S/W um: bessere OCR, kein Durchscheinen.</small>
             <small x-show="k === 'lineart'">Kleinere Übertragung, aber Lochungen erscheinen schwarz und Durchscheinen wird zu Punkten.</small>
-            <small x-show="k === 'halftone'">Rasterung im Scanner für Fotos/Grafiken in S/W. Muster über die Geräte-Optionen <code>ht-type</code> (Dither = Schraffur, Diffusion = körnig) und <code>ht-pattern</code>. OCR funktioniert damit schlechter.</small></span></button></template>
+            <small x-show="k === 'halftone'">Der Scanner rastert selbst (keine Nachbearbeitung). Verfahren über die Geräte-Option <code>ht-type</code>: <code>Diffusion</code> = körnig, <code>Dither</code> = regelmäßiges Schraffur-Raster mit Muster <code>ht-pattern</code>. OCR funktioniert damit schlechter.</small></span></button></template>
         </div>
         <div class="field"><span>Seiten</span>
           <template x-for="(l, k) in DUPLEX_LABELS"><button type="button" class="pick" :aria-pressed="pw.data.settings.scan.duplex === k" @click="pw.data.settings.scan.duplex = k"><span class="box"></span><span><b x-text="l"></b></span></button></template>
