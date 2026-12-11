@@ -1,0 +1,75 @@
+"""Processor-Dienst: holt Jobs vom Controller und verarbeitet sie."""
+from __future__ import annotations
+
+import logging
+import os
+import socket
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+from smartscan_common import VERSION
+from smartscan_common.client import ControllerClient
+
+from .pipeline import Pipeline
+
+logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),
+                    format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+log = logging.getLogger("smartscan.processor")
+
+
+def main():
+    url = os.environ.get("CONTROLLER_URL", "http://controller:8080")
+    token = os.environ["NODE_TOKEN"]
+    name = os.environ.get("WORKER_NAME") or socket.gethostname()
+    concurrency = int(os.environ.get("WORKER_CONCURRENCY", "1"))
+    ocr_jobs = int(os.environ.get("OCR_JOBS", str(max(1, (os.cpu_count() or 2) // concurrency))))
+    work = os.environ.get("WORK_DIR", "/work")
+    os.makedirs(work, exist_ok=True)
+
+    client = ControllerClient(url, token, node_id=f"worker:{name}", timeout=60)
+    pool = ThreadPoolExecutor(max_workers=concurrency)
+    active = threading.Semaphore(concurrency)
+    log.info("smart-scan Processor %s startet: %s, %d parallel, %d OCR-Threads", VERSION, name, concurrency, ocr_jobs)
+
+    while True:
+        if not active.acquire(timeout=5):
+            _heartbeat(client, name, concurrency, busy=True)
+            continue
+        try:
+            r = client.request("POST", "/api/worker/claim",
+                               json={"name": name, "version": VERSION, "slots": concurrency})
+            if r.status_code == 200 and r.content:
+                job = r.json().get("job")
+            else:
+                job = None
+                if r.status_code not in (200, 204):
+                    log.warning("Claim: HTTP %s %s", r.status_code, r.text[:200])
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Controller nicht erreichbar: %s", exc)
+            job = None
+        if not job:
+            active.release()
+            time.sleep(float(os.environ.get("POLL_INTERVAL", "3")))
+            continue
+        log.info("Job %s übernommen (%s, %d Seiten)", job["id"], job["profile_name"], len(job["pages"]))
+
+        def run(j=job):
+            try:
+                Pipeline(client, j, work, ocr_jobs).run()
+            finally:
+                active.release()
+
+        pool.submit(run)
+
+
+def _heartbeat(client, name, slots, busy):
+    try:
+        client.request("POST", "/api/worker/heartbeat", json={"name": name, "version": VERSION, "slots": slots,
+                                                                "busy": busy}, timeout=10)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,547 @@
+"""API für die Weboberfläche."""
+from __future__ import annotations
+
+import os
+import shutil
+from datetime import timedelta
+
+from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi.responses import FileResponse, StreamingResponse
+from pydantic import BaseModel
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from smartscan_common import VERSION, naming
+from smartscan_common import targets as tmod
+
+from . import config, db, debug_bundle
+from .db import Job, Node, Page, Profile, Scanner, Target, utcnow
+from .events import bus
+from .profiles import DEFAULT_SETTINGS, PAPER_SIZES, normalize, presets
+from .security import (COOKIE, check_login, make_session_cookie, mask_target_config, require_user,
+                       reveal_target_config, store_target_config)
+from .services import (ACTIVE_STATES, FINAL_STATES, add_event, agent_job_payload, create_job, job_dir, job_summary,
+                       node_online, push_command, scanner_status, update_job)
+
+public = APIRouter(prefix="/api", tags=["auth"])
+router = APIRouter(prefix="/api", tags=["ui"], dependencies=[Depends(require_user)])
+
+
+# ------------------------------------------------------------------ Login
+class LoginIn(BaseModel):
+    username: str
+    password: str
+
+
+@public.post("/login")
+def login(body: LoginIn, response: Response):
+    if not check_login(body.username, body.password):
+        raise HTTPException(401, "Benutzername oder Passwort falsch")
+    response.set_cookie(COOKIE, make_session_cookie(body.username), httponly=True, samesite="lax",
+                        max_age=14 * 86400)
+    return {"ok": True}
+
+
+@public.post("/logout")
+def logout(response: Response):
+    response.delete_cookie(COOKIE)
+    return {"ok": True}
+
+
+@public.get("/me")
+def me(user: str = Depends(require_user)):
+    return {"user": user, "auth_disabled": config.AUTH_DISABLED, "version": VERSION}
+
+
+@router.get("/events")
+async def events():
+    return StreamingResponse(bus.stream(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+# ----------------------------------------------------------------- Status
+def _node_dict(n: Node) -> dict:
+    return {"id": n.id, "kind": n.kind, "name": n.name, "version": n.version, "hostname": n.hostname,
+            "online": node_online(n), "last_seen": n.last_seen.isoformat(),
+            "devices": (n.info or {}).get("devices", []), "states": (n.info or {}).get("states", {}),
+            "busy": (n.info or {}).get("busy"), "slots": (n.info or {}).get("slots")}
+
+
+def _scanner_dict(sc: Scanner, agents: dict[str, Node]) -> dict:
+    agent = agents.get(sc.agent_id)
+    return {"id": sc.id, "name": sc.name, "agent_id": sc.agent_id, "agent_name": agent.name if agent else sc.agent_id,
+            "device": sc.device, "vendor": sc.vendor, "model": sc.model, "enabled": sc.enabled,
+            "buttons": sc.buttons or [], "paper_trigger": sc.paper_trigger or {}, "overrides": sc.overrides or {},
+            "default_profile_id": sc.default_profile_id, "status": scanner_status(sc, agent)}
+
+
+@router.get("/status")
+def status(s: Session = Depends(db.get_session)):
+    nodes = s.scalars(select(Node)).all()
+    agents = {n.id: n for n in nodes if n.kind == "agent"}
+    counts = dict(s.execute(select(Job.state, func.count()).where(Job.state.in_(ACTIVE_STATES)).group_by(Job.state)).all())
+    return {
+        "version": VERSION,
+        "agents": [_node_dict(n) for n in nodes if n.kind == "agent"],
+        "workers": [_node_dict(n) for n in nodes if n.kind == "worker"],
+        "scanners": [_scanner_dict(sc, agents) for sc in s.scalars(select(Scanner).order_by(Scanner.name))],
+        "queue": counts,
+    }
+
+
+@router.get("/setup-info")
+def setup_info():
+    return {"node_token": config.NODE_TOKEN, "version": VERSION}
+
+
+# ----------------------------------------------------------------- Agents
+@router.delete("/nodes/{node_id:path}")
+def delete_node(node_id: str, s: Session = Depends(db.get_session)):
+    n = s.get(Node, node_id)
+    if n:
+        s.delete(n)
+        s.commit()
+    return {"ok": True}
+
+
+@router.post("/agents/{agent_id:path}/discover")
+def discover(agent_id: str):
+    push_command(agent_id, {"type": "discover"})
+    return {"ok": True}
+
+
+class DescribeIn(BaseModel):
+    device: str
+
+
+@router.post("/agents/{agent_id:path}/describe")
+def describe(agent_id: str, body: DescribeIn):
+    push_command(agent_id, {"type": "describe", "device": body.device})
+    return {"ok": True}
+
+
+class SimButtonIn(BaseModel):
+    button: str = "scan"
+    function: int | None = None
+
+
+@router.post("/agents/{agent_id:path}/simulate-button")
+def simulate_button(agent_id: str, body: SimButtonIn):
+    """Nur wirksam, wenn der Agent mit SMARTSCAN_SIMULATE=1 läuft."""
+    push_command(agent_id, {"type": "sim_button", "button": body.button, "function": body.function})
+    return {"ok": True}
+
+
+@router.get("/agents/{agent_id:path}/options")
+def agent_options(agent_id: str, device: str, s: Session = Depends(db.get_session)):
+    n = s.get(Node, agent_id)
+    if not n:
+        raise HTTPException(404)
+    return (n.info or {}).get("options", {}).get(device) or {}
+
+
+# --------------------------------------------------------------- Scanner
+class ScannerIn(BaseModel):
+    name: str
+    agent_id: str
+    device: str
+    vendor: str = ""
+    model: str = ""
+    enabled: bool = True
+    buttons: list[dict] = []
+    paper_trigger: dict = {}
+    overrides: dict = {}
+    default_profile_id: int | None = None
+
+
+def _validate_buttons(s: Session, buttons: list[dict]):
+    seen = set()
+    for b in buttons:
+        if not b.get("button") or not b.get("profile_id"):
+            raise HTTPException(400, "Jede Tastenbelegung braucht Taste und Profil")
+        if not s.get(Profile, int(b["profile_id"])):
+            raise HTTPException(400, f"Profil {b['profile_id']} existiert nicht")
+        key = (b["button"], b.get("function"))
+        if key in seen:
+            raise HTTPException(400, f"Taste {b['button']} / Funktion {b.get('function')} ist doppelt belegt")
+        seen.add(key)
+
+
+@router.get("/scanners")
+def list_scanners(s: Session = Depends(db.get_session)):
+    agents = {n.id: n for n in s.scalars(select(Node).where(Node.kind == "agent"))}
+    return [_scanner_dict(sc, agents) for sc in s.scalars(select(Scanner).order_by(Scanner.name))]
+
+
+@router.post("/scanners")
+def create_scanner(body: ScannerIn, s: Session = Depends(db.get_session)):
+    _validate_buttons(s, body.buttons)
+    if s.scalars(select(Scanner).where(Scanner.agent_id == body.agent_id, Scanner.device == body.device)).first():
+        raise HTTPException(400, "Dieser Scanner ist bereits eingerichtet")
+    sc = Scanner(**body.model_dump())
+    s.add(sc)
+    db.bump_config_version(s)
+    s.commit()
+    return {"id": sc.id}
+
+
+@router.put("/scanners/{sid}")
+def update_scanner(sid: int, body: ScannerIn, s: Session = Depends(db.get_session)):
+    sc = s.get(Scanner, sid) or _404()
+    _validate_buttons(s, body.buttons)
+    for k, v in body.model_dump().items():
+        setattr(sc, k, v)
+    db.bump_config_version(s)
+    s.commit()
+    return {"ok": True}
+
+
+@router.delete("/scanners/{sid}")
+def delete_scanner(sid: int, s: Session = Depends(db.get_session)):
+    sc = s.get(Scanner, sid) or _404()
+    s.delete(sc)
+    db.bump_config_version(s)
+    s.commit()
+    return {"ok": True}
+
+
+def _404():
+    raise HTTPException(404, "Nicht gefunden")
+
+
+# --------------------------------------------------------------- Profile
+class ProfileIn(BaseModel):
+    name: str
+    description: str = ""
+    settings: dict = {}
+    scanner_ids: list[int] = []
+
+
+def _profile_dict(p: Profile) -> dict:
+    return {"id": p.id, "name": p.name, "description": p.description, "settings": normalize(p.settings),
+            "scanner_ids": p.scanner_ids or [], "updated_at": p.updated_at.isoformat()}
+
+
+@router.get("/profile-defaults")
+def profile_defaults():
+    return {"defaults": DEFAULT_SETTINGS, "presets": presets(), "paper_sizes": list(PAPER_SIZES) + ["auto"]}
+
+
+@router.get("/profiles")
+def list_profiles(s: Session = Depends(db.get_session)):
+    return [_profile_dict(p) for p in s.scalars(select(Profile).order_by(Profile.name))]
+
+
+def _check_profile(s: Session, body: ProfileIn) -> dict:
+    try:
+        settings = normalize(body.settings)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    for t in settings["output"]["targets"]:
+        if not s.get(Target, int(t.get("target_id") or 0)):
+            raise HTTPException(400, f"Speicherziel {t.get('target_id')} existiert nicht")
+        try:
+            naming.render(t.get("path") or "", now=utcnow(), profile="x", scanner="y", job="z")
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+    try:
+        naming.render_filename(settings["output"]["filename"], now=utcnow(), profile="x", scanner="y", job="z")
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return settings
+
+
+@router.post("/profiles")
+def create_profile(body: ProfileIn, s: Session = Depends(db.get_session)):
+    settings = _check_profile(s, body)
+    p = Profile(name=body.name, description=body.description, settings=settings, scanner_ids=body.scanner_ids)
+    s.add(p)
+    db.bump_config_version(s)
+    s.commit()
+    return {"id": p.id}
+
+
+@router.put("/profiles/{pid}")
+def update_profile(pid: int, body: ProfileIn, s: Session = Depends(db.get_session)):
+    p = s.get(Profile, pid) or _404()
+    p.settings = _check_profile(s, body)
+    p.name, p.description, p.scanner_ids = body.name, body.description, body.scanner_ids
+    db.bump_config_version(s)
+    s.commit()
+    return {"ok": True}
+
+
+@router.post("/profiles/{pid}/duplicate")
+def duplicate_profile(pid: int, s: Session = Depends(db.get_session)):
+    p = s.get(Profile, pid) or _404()
+    c = Profile(name=f"{p.name} (Kopie)", description=p.description, settings=p.settings, scanner_ids=p.scanner_ids)
+    s.add(c)
+    s.commit()
+    return {"id": c.id}
+
+
+@router.delete("/profiles/{pid}")
+def delete_profile(pid: int, s: Session = Depends(db.get_session)):
+    p = s.get(Profile, pid) or _404()
+    users = [sc.name for sc in s.scalars(select(Scanner))
+             if any(int(b.get("profile_id") or 0) == pid for b in sc.buttons or [])
+             or (sc.paper_trigger or {}).get("profile_id") == pid]
+    if users:
+        raise HTTPException(400, f"Profil ist noch Tasten zugeordnet: {', '.join(users)}")
+    s.delete(p)
+    db.bump_config_version(s)
+    s.commit()
+    return {"ok": True}
+
+
+# --------------------------------------------------------- Speicherziele
+class TargetIn(BaseModel):
+    name: str
+    type: str
+    config: dict = {}
+
+
+class TargetTestIn(BaseModel):
+    type: str
+    config: dict = {}
+    id: int | None = None
+
+
+@router.get("/target-types")
+def target_types():
+    return tmod.schema()
+
+
+@router.get("/targets")
+def list_targets(s: Session = Depends(db.get_session)):
+    return [{"id": t.id, "name": t.name, "type": t.type, "config": mask_target_config(t.type, t.config)}
+            for t in s.scalars(select(Target).order_by(Target.name))]
+
+
+@router.post("/targets")
+def create_target(body: TargetIn, s: Session = Depends(db.get_session)):
+    tmod.get(body.type)
+    t = Target(name=body.name, type=body.type, config=store_target_config(body.type, body.config))
+    s.add(t)
+    s.commit()
+    return {"id": t.id}
+
+
+@router.put("/targets/{tid}")
+def update_target(tid: int, body: TargetIn, s: Session = Depends(db.get_session)):
+    t = s.get(Target, tid) or _404()
+    old = t.config if t.type == body.type else {}
+    t.name, t.type, t.config = body.name, body.type, store_target_config(body.type, body.config, old)
+    s.commit()
+    return {"ok": True}
+
+
+@router.delete("/targets/{tid}")
+def delete_target(tid: int, s: Session = Depends(db.get_session)):
+    t = s.get(Target, tid) or _404()
+    users = [p.name for p in s.scalars(select(Profile))
+             if any(int(x.get("target_id") or 0) == tid for x in (p.settings or {}).get("output", {}).get("targets", []))]
+    if users:
+        raise HTTPException(400, f"Ziel wird noch von Profilen verwendet: {', '.join(users)}")
+    s.delete(t)
+    s.commit()
+    return {"ok": True}
+
+
+@router.post("/targets/test")
+def test_target(body: TargetTestIn, s: Session = Depends(db.get_session)):
+    old = {}
+    if body.id:
+        t = s.get(Target, body.id)
+        if t and t.type == body.type:
+            old = t.config
+    cfg = reveal_target_config(body.type, store_target_config(body.type, body.config, old))
+    try:
+        return {"ok": True, "message": tmod.get(body.type).test(cfg)}
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "message": f"{type(exc).__name__}: {exc}"}
+
+
+# ------------------------------------------------------------------ Jobs
+@router.get("/jobs")
+def list_jobs(limit: int = 50, state: str | None = None, scanner_id: int | None = None,
+              s: Session = Depends(db.get_session)):
+    q = select(Job).order_by(Job.created_at.desc()).limit(min(limit, 500))
+    if state == "active":
+        q = q.where(Job.state.in_(ACTIVE_STATES + ("delivering",)))
+    elif state:
+        q = q.where(Job.state == state)
+    if scanner_id:
+        q = q.where(Job.scanner_id == scanner_id)
+    return [job_summary(j) for j in s.scalars(q)]
+
+
+@router.get("/jobs/{job_id}")
+def get_job(job_id: str, s: Session = Depends(db.get_session)):
+    j = s.get(Job, job_id) or _404()
+    d = job_summary(j)
+    d.update({
+        "settings": j.settings, "scan_info": j.scan_info, "analysis": j.analysis, "files_purged": j.files_purged,
+        "pages": [{"index": p.index, "side": p.side, "sheet": p.sheet, "override": p.override,
+                   "feedback": p.feedback, "analysis": p.analysis,
+                   "has_overlay": os.path.exists(os.path.join(job_dir(j.id), "preview", f"overlay_{p.index}.jpg")),
+                   "has_thumb": os.path.exists(os.path.join(job_dir(j.id), "preview", f"thumb_{p.index}.jpg"))}
+                  for p in j.pages],
+        "events": [{"ts": e.ts.isoformat(), "level": e.level, "step": e.step, "message": e.message}
+                   for e in j.events][-300:],
+    })
+    return d
+
+
+class ScanIn(BaseModel):
+    scanner_id: int
+    profile_id: int
+
+
+@router.post("/scan")
+def start_scan(body: ScanIn, s: Session = Depends(db.get_session)):
+    sc = s.get(Scanner, body.scanner_id) or _404()
+    p = s.get(Profile, body.profile_id) or _404()
+    agent = s.get(Node, sc.agent_id)
+    st = scanner_status(sc, agent)
+    if st["state"] in ("off", "unknown"):
+        raise HTTPException(409, f"Scanner nicht bereit: {st['label']}")
+    if st["state"] == "busy":
+        raise HTTPException(409, "Scanner scannt gerade")
+    job = create_job(s, sc, p, source="web")
+    push_command(sc.agent_id, {"type": "scan", "job": agent_job_payload(job, sc, p)})
+    update_job(s, job, message="Scan-Auftrag an Agent gesendet – bitte Papier einlegen", step="pending")
+    return {"id": job.id}
+
+
+@router.post("/jobs/{job_id}/cancel")
+def cancel_job(job_id: str, s: Session = Depends(db.get_session)):
+    j = s.get(Job, job_id) or _404()
+    if j.state in FINAL_STATES:
+        return {"ok": True}
+    sc = s.get(Scanner, j.scanner_id) if j.scanner_id else None
+    if sc and j.state in ("pending", "scanning"):
+        push_command(sc.agent_id, {"type": "cancel", "job_id": j.id})
+    update_job(s, j, state="cancelled", message="Vom Benutzer abgebrochen", level="warning")
+    return {"ok": True}
+
+
+@router.post("/jobs/{job_id}/reprocess")
+def reprocess(job_id: str, s: Session = Depends(db.get_session)):
+    j = s.get(Job, job_id) or _404()
+    if j.files_purged:
+        raise HTTPException(410, "Rohdaten wurden bereits gelöscht")
+    if j.state in ("pending", "scanning", "uploading", "processing", "delivering"):
+        raise HTTPException(409, "Job läuft noch")
+    if not j.pages:
+        raise HTTPException(400, "Job hat keine Seiten")
+    # Aktuelle Profileinstellungen übernehmen (z. B. geänderte Schwellwerte)
+    p = s.get(Profile, j.profile_id) if j.profile_id else None
+    if p:
+        j.settings = normalize(p.settings) | {"scan": j.settings.get("scan", {})}
+    j.deliveries, j.error = [], ""
+    update_job(s, j, state="queued", step="queued", percent=0, message="Neu eingereiht (erneute Verarbeitung)")
+    return {"ok": True}
+
+
+@router.delete("/jobs/{job_id}")
+def delete_job(job_id: str, s: Session = Depends(db.get_session)):
+    j = s.get(Job, job_id) or _404()
+    if j.state in ("scanning", "uploading", "processing", "delivering"):
+        raise HTTPException(409, "Job läuft noch – zuerst abbrechen")
+    s.delete(j)
+    s.commit()
+    shutil.rmtree(job_dir(job_id), ignore_errors=True)
+    bus.publish("job_deleted", {"id": job_id})
+    return {"ok": True}
+
+
+class PagePatch(BaseModel):
+    override: str | None = "unchanged"
+    feedback_expected: str | None = None   # blank | content | None
+    feedback_note: str | None = None
+
+
+@router.patch("/jobs/{job_id}/pages/{index}")
+def patch_page(job_id: str, index: int, body: PagePatch, s: Session = Depends(db.get_session)):
+    p = s.scalars(select(Page).where(Page.job_id == job_id, Page.index == index)).first() or _404()
+    if body.override != "unchanged":
+        if body.override not in (None, "keep", "remove"):
+            raise HTTPException(400, "override muss keep, remove oder null sein")
+        p.override = body.override
+    if body.feedback_expected is not None or body.feedback_note is not None:
+        if body.feedback_expected in ("", "none"):
+            p.feedback = {}
+        else:
+            p.feedback = {"expected": body.feedback_expected or (p.feedback or {}).get("expected"),
+                          "note": body.feedback_note if body.feedback_note is not None else (p.feedback or {}).get("note", ""),
+                          "at": utcnow().isoformat()}
+    s.commit()
+    return {"ok": True}
+
+
+def _file(path: str, media: str):
+    if not os.path.exists(path):
+        raise HTTPException(404)
+    return FileResponse(path, media_type=media, headers={"Cache-Control": "private, max-age=300"})
+
+
+@router.get("/jobs/{job_id}/pages/{index}/{kind}")
+def page_image(job_id: str, index: int, kind: str, s: Session = Depends(db.get_session)):
+    if kind in ("thumb", "overlay"):
+        return _file(os.path.join(job_dir(job_id), "preview", f"{kind}_{index}.jpg"), "image/jpeg")
+    if kind == "raw":
+        p = s.scalars(select(Page).where(Page.job_id == job_id, Page.index == index)).first() or _404()
+        return _file(os.path.join(job_dir(job_id), "raw", p.filename), p.content_type)
+    raise HTTPException(404)
+
+
+@router.get("/jobs/{job_id}/documents/{n}")
+def document(job_id: str, n: int, s: Session = Depends(db.get_session)):
+    j = s.get(Job, job_id) or _404()
+    doc = next((d for d in j.documents or [] if d.get("n") == n), None) or _404()
+    path = os.path.join(job_dir(job_id), "documents", f"doc_{n}.pdf")
+    if not os.path.exists(path):
+        raise HTTPException(404)
+    return FileResponse(path, media_type="application/pdf", filename=doc.get("filename") or f"scan_{n}.pdf")
+
+
+def _options_lookup(s: Session):
+    def f(job: Job):
+        sc = s.get(Scanner, job.scanner_id) if job.scanner_id else None
+        n = s.get(Node, sc.agent_id) if sc else None
+        return ((n.info or {}).get("options", {}).get(sc.device) or {}).get("options") if n else None
+    return f
+
+
+@router.get("/jobs/{job_id}/debug-bundle")
+def job_debug_bundle(job_id: str, images: str = "pixelated", s: Session = Depends(db.get_session)):
+    j = s.get(Job, job_id) or _404()
+    if images not in ("full", "pixelated", "none"):
+        raise HTTPException(400)
+    data = debug_bundle.build([j], images=images, options_lookup=_options_lookup(s))
+    return Response(data, media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="smartscan-debug-{j.id[:8]}.zip"'})
+
+
+@router.get("/debug-bundle")
+def feedback_debug_bundle(days: int = 30, images: str = "pixelated", s: Session = Depends(db.get_session)):
+    since = utcnow() - timedelta(days=days)
+    job_ids = {p.job_id for p in s.scalars(select(Page).join(Job).where(Job.created_at >= since))
+               if p.feedback}
+    jobs = [s.get(Job, jid) for jid in job_ids]
+    if not jobs:
+        raise HTTPException(404, "Keine Seiten mit Feedback im gewählten Zeitraum")
+    data = debug_bundle.build(jobs, images=images, only_feedback=True, options_lookup=_options_lookup(s))
+    return Response(data, media_type="application/zip",
+                    headers={"Content-Disposition": 'attachment; filename="smartscan-debug-feedback.zip"'})
+
+
+@router.get("/stats")
+def stats(s: Session = Depends(db.get_session)):
+    since = utcnow() - timedelta(days=30)
+    rows = s.execute(select(Job.state, func.count(), func.sum(Job.page_count), func.sum(Job.pages_kept))
+                     .where(Job.created_at >= since).group_by(Job.state)).all()
+    fb = sum(1 for p in s.scalars(select(Page).join(Job).where(Job.created_at >= since)) if p.feedback)
+    return {"jobs": {r[0]: r[1] for r in rows}, "pages_scanned": sum(r[2] or 0 for r in rows),
+            "pages_kept": sum(r[3] or 0 for r in rows), "feedback_pages": fb or 0}

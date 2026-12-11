@@ -1,0 +1,49 @@
+# smart-scan – alles auf einem Gerät (z. B. Raspberry Pi 4/5 mit 4 GB+).
+# Für getrennten Betrieb siehe deploy/agent, deploy/processor, deploy/controller.
+#
+#   cp .env.example .env   # Werte anpassen
+#   docker compose up -d
+#   → http://<host>:8080
+
+services:
+  controller:
+    image: ghcr.io/andrem1987/smart-scan-controller:latest
+    build: { context: ., dockerfile: controller/Dockerfile }
+    restart: unless-stopped
+    ports: ["8080:8080"]
+    env_file: .env
+    environment:
+      TZ: ${TZ:-Europe/Berlin}
+    volumes:
+      - ./data/controller:/data
+
+  processor:
+    image: ghcr.io/andrem1987/smart-scan-processor:latest
+    build: { context: ., dockerfile: processor/Dockerfile }
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      TZ: ${TZ:-Europe/Berlin}
+      CONTROLLER_URL: http://controller:8080
+      WORKER_NAME: ${WORKER_NAME:-local-processor}
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-1}
+    volumes:
+      - ./data/output:/output        # für Speicherziel "Lokaler Ordner"
+    depends_on: [controller]
+
+  agent:
+    image: ghcr.io/andrem1987/smart-scan-agent:latest
+    build: { context: ., dockerfile: agent/Dockerfile }
+    restart: unless-stopped
+    privileged: true                 # USB-Zugriff auf den Scanner
+    env_file: .env
+    environment:
+      TZ: ${TZ:-Europe/Berlin}
+      CONTROLLER_URL: http://controller:8080
+      AGENT_NAME: ${AGENT_NAME:-scanner-pi}
+      SMARTSCAN_SIMULATE: ${SMARTSCAN_SIMULATE:-0}   # 1 = Testmodus ohne Scanner
+    volumes:
+      - /dev/bus/usb:/dev/bus/usb
+      - /run/udev:/run/udev:ro
+      - ./data/spool:/spool
+    depends_on: [controller]

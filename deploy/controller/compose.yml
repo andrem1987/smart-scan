@@ -1,0 +1,15 @@
+# Nur Weboberfläche + Koordination (Controller).
+services:
+  controller:
+    image: ghcr.io/andrem1987/smart-scan-controller:latest
+    restart: unless-stopped
+    ports: ["8080:8080"]
+    environment:
+      TZ: Europe/Berlin
+      NODE_TOKEN: bitte-aendern
+      SECRET_KEY: bitte-aendern
+      ADMIN_USER: admin
+      ADMIN_PASSWORD: bitte-aendern
+      RETENTION_DAYS: 14
+    volumes:
+      - ./data:/data

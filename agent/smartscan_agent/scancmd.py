@@ -1,0 +1,167 @@
+"""Übersetzt Profil-Einstellungen in einen scanimage-Aufruf – passend zu den
+Optionen, die das jeweilige Gerät tatsächlich anbietet."""
+from __future__ import annotations
+
+import shlex
+
+PAPER = {"A4": (210, 297), "A5": (148, 210), "A6": (105, 148), "Letter": (215.9, 279.4), "Legal": (215.9, 355.6)}
+
+MODE_ALIASES = {
+    "bw": ["Gray", "Grayscale", "Gray[8]", "True Gray"],      # S/W: Graustufen scannen, Processor binarisiert
+    "gray": ["Gray", "Grayscale", "Gray[8]", "True Gray"],
+    "color": ["Color", "24bit Color", "Color[24]"],
+    "lineart": ["Lineart", "Binary", "Black & White", "Lineart[1]"],
+    "halftone": ["Halftone", "Dithered"],
+}
+SRC_DUPLEX = ["ADF Duplex", "Duplex", "ADF Duplex/Both", "Automatic Document Feeder Duplex"]
+SRC_SIMPLEX = ["ADF Front", "ADF", "Automatic Document Feeder", "ADF Simplex", "Document Feeder"]
+
+
+def _pick(choices: list, wanted: list[str]):
+    lower = {str(c).lower(): c for c in choices}
+    for w in wanted:
+        if w.lower() in lower:
+            return lower[w.lower()]
+    for w in wanted:
+        for c in choices:
+            if w.lower() in str(c).lower():
+                return c
+    return None
+
+
+def _fmt(v) -> str:
+    if isinstance(v, float):
+        return f"{v:.3f}".rstrip("0").rstrip(".")
+    return str(v)
+
+
+def _clamp(o: dict, v: float) -> float:
+    r = o.get("range")
+    if r:
+        v = max(r["min"], min(r["max"], v))
+    return v
+
+
+def build(device: str, scan: dict, options: list[dict], out_pattern: str) -> tuple[list[str], list[str], dict]:
+    """→ (Befehl, Warnungen, Infos)"""
+    opts = {o["name"]: o for o in options if o.get("name")}
+    cmd = ["scanimage", "-d", device, "--format=png", f"--batch={out_pattern}", "--batch-print"]
+    warn: list[str] = []
+    info: dict = {}
+
+    def has(name):
+        return name in opts
+
+    def setopt(name, value):
+        o = opts[name]
+        if o["type"] == "bool":
+            cmd.append(f"--{name}={'yes' if value in (True, 'yes', 'true', 1, '1', 'on', 'On') else 'no'}")
+            return
+        if "choices" in o and o["choices"] and o["type"] == "string":
+            m = _pick(o["choices"], [str(value)])
+            if m is None:
+                warn.append(f"Wert „{value}“ für --{name} nicht erlaubt ({', '.join(map(str, o['choices']))})")
+                return
+            value = m
+        elif o["type"] in ("int", "fixed"):
+            try:
+                value = _clamp(o, float(value))
+                value = int(round(value)) if o["type"] == "int" else value
+            except (TypeError, ValueError):
+                warn.append(f"Ungültiger Zahlenwert {value} für --{name}")
+                return
+        short = {"tl-x": "-l", "tl-y": "-t"}.get(name)
+        if short:
+            cmd.extend([short, _fmt(value)])
+        else:
+            cmd.extend([f"--{name}", _fmt(value)])
+
+    # Farbmodus
+    color = scan.get("color", "bw")
+    if has("mode"):
+        m = _pick(opts["mode"].get("choices") or [], MODE_ALIASES.get(color, ["Gray"]))
+        if m is None:
+            warn.append(f"Farbmodus {color} wird vom Gerät nicht unterstützt")
+        else:
+            cmd += ["--mode", str(m)]
+            info["mode"] = m
+
+    # Quelle / Duplex
+    duplex = scan.get("duplex", "auto")
+    if has("source"):
+        m = _pick(opts["source"].get("choices") or [], SRC_DUPLEX if duplex in ("duplex", "auto") else SRC_SIMPLEX)
+        if m is None and duplex in ("duplex", "auto"):
+            warn.append("Gerät kann kein Duplex – es wird nur die Vorderseite gescannt")
+            m = _pick(opts["source"].get("choices") or [], SRC_SIMPLEX)
+            duplex = "simplex"
+        if m is not None:
+            cmd += ["--source", str(m)]
+            info["source"] = m
+    info["duplex"] = duplex
+
+    # Auflösung
+    res = int(scan.get("resolution") or 300)
+    if has("resolution"):
+        o = opts["resolution"]
+        if o.get("choices"):
+            res = min(o["choices"], key=lambda c: abs(float(c) - res))
+        else:
+            res = _clamp(o, res)
+        cmd += ["--resolution", _fmt(int(res))]
+    info["resolution"] = int(res)
+
+    # Papierformat / automatische Länge
+    paper = scan.get("paper", "A4")
+    if paper == "auto":
+        if has("ald"):
+            setopt("ald", True)
+        else:
+            warn.append("Gerät kennt keine automatische Längenerkennung (ald)")
+        for n in ("page-width", "page-height"):
+            if has(n) and opts[n].get("range"):
+                setopt(n, opts[n]["range"]["max"])
+        if has("swcrop"):
+            setopt("swcrop", True)
+        if has("tl-x"):
+            setopt("tl-x", 0)
+            setopt("tl-y", 0)
+        for n, flag in (("br-x", "-x"), ("br-y", "-y")):
+            if has(n) and opts[n].get("range"):
+                cmd += [flag, _fmt(opts[n]["range"]["max"])]
+    else:
+        w, h = PAPER.get(paper, PAPER["A4"])
+        if has("page-width"):
+            setopt("page-width", w)
+        if has("page-height"):
+            setopt("page-height", h)
+        if has("tl-x"):
+            setopt("tl-x", 0)
+            setopt("tl-y", 0)
+        if has("br-x"):
+            cmd += ["-x", _fmt(_clamp(opts["br-x"], w))]
+        if has("br-y"):
+            cmd += ["-y", _fmt(_clamp(opts["br-y"], h))]
+
+    # Helligkeit / Kontrast / Schwelle
+    for name in ("brightness", "contrast"):
+        v = scan.get(name)
+        if v not in (None, "", 0) and has(name):
+            setopt(name, v)
+    if color == "lineart" and scan.get("threshold") not in (None, "") and has("threshold"):
+        setopt("threshold", scan["threshold"])
+
+    # Geräte-spezifische Optionen (nur wenn vorhanden)
+    for name, value in (scan.get("device_options") or {}).items():
+        if value in (None, ""):
+            continue
+        if name == "swskip":
+            warn.append("swskip wird ignoriert – die Leerseitenerkennung übernimmt der Processor")
+            continue
+        if has(name):
+            setopt(name, value)
+        else:
+            info.setdefault("skipped_options", []).append(name)
+
+    if scan.get("extra_args"):
+        cmd += shlex.split(scan["extra_args"])
+    return cmd, warn, info

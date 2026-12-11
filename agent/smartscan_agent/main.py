@@ -1,0 +1,170 @@
+"""smart-scan Agent: läuft am Scanner (z. B. Raspberry Pi), meldet Geräte,
+reagiert auf Tasten und führt Scans aus."""
+from __future__ import annotations
+
+import logging
+import os
+import socket
+import threading
+import time
+from datetime import datetime, timezone
+
+from smartscan_common import VERSION
+from smartscan_common.client import ControllerClient
+
+from .device import DeviceWorker, new_job_id
+from .spool import Spool
+
+logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),
+                    format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+log = logging.getLogger("smartscan.agent")
+
+
+class Agent:
+    def __init__(self):
+        self.version = VERSION
+        self.name = os.environ.get("AGENT_NAME") or socket.gethostname()
+        self.node_id = f"agent:{self.name}"
+        self.client = ControllerClient(os.environ.get("CONTROLLER_URL", "http://controller:8080"),
+                                       os.environ["NODE_TOKEN"], self.node_id, timeout=20)
+        self.spool = Spool(os.environ.get("SPOOL_DIR", "/spool"), self.client)
+        self.button_interval = float(os.environ.get("BUTTON_POLL_INTERVAL", "0.25"))
+        self.poll_interval = float(os.environ.get("POLL_INTERVAL", "2"))
+        self.discovery_interval = float(os.environ.get("DISCOVERY_INTERVAL", "20"))
+        self.ignore = [x.strip() for x in os.environ.get("IGNORE_DEVICES", "").split(",") if x.strip()]
+        if os.environ.get("SMARTSCAN_SIMULATE", "").lower() in ("1", "true", "yes"):
+            from .backends import SimBackend
+            self.backend = SimBackend()
+        else:
+            from .backends import SaneBackend
+            self.backend = SaneBackend()
+        self.devices: dict[str, DeviceWorker] = {}
+        self.config = self.spool.load_config()
+        self.config_version = None
+        self.discover_now = threading.Event()
+
+    # ------------------------------------------------------------ Geräte
+    def discovery_loop(self):
+        while True:
+            try:
+                found = [d for d in self.backend.list_devices()
+                         if not any(d["name"].startswith(p) for p in self.ignore)]
+                names = {d["name"] for d in found}
+                for d in found:
+                    w = self.devices.get(d["name"])
+                    if not w:
+                        log.info("Neues Gerät: %s (%s %s)", d["name"], d["vendor"], d["model"])
+                        w = DeviceWorker(self, d)
+                        self.devices[d["name"]] = w
+                        w.start()
+                    w.present = True
+                for name, w in self.devices.items():
+                    if name not in names and w.present and not w.busy:
+                        log.info("Gerät verschwunden (ausgeschaltet?): %s", name)
+                        w.present = False
+            except Exception as exc:  # noqa: BLE001
+                log.warning("Geräteerkennung fehlgeschlagen: %s", exc)
+            self.discover_now.wait(self.discovery_interval)
+            self.discover_now.clear()
+
+    def scanner_config(self, device: str) -> dict | None:
+        for sc in self.config.get("scanners", []):
+            if sc["device"] == device:
+                return sc
+        return None
+
+    # ------------------------------------------------------------- Tasten
+    def on_button(self, worker: DeviceWorker, button: str, function):
+        job_id = new_job_id()
+        try:
+            r = self.client.post_json("/api/agent/button", {"device": worker.name_, "button": button,
+                                                            "function": function, "job_id": job_id})
+            job = r.get("job")
+            if job:
+                worker.enqueue_scan(job)
+            else:
+                log.info("Taste %s/%s an %s ist nicht belegt", button, function, worker.name_)
+            return
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Controller nicht erreichbar (%s) – nutze Offline-Konfiguration", exc)
+        cfg = self.scanner_config(worker.name_)
+        if not cfg:
+            return
+        mapping = None
+        if button == "paper":
+            pid = (cfg.get("paper_trigger") or {}).get("profile_id")
+            mapping = {"profile_id": pid} if pid else None
+        else:
+            cands = [b for b in cfg.get("buttons", []) if b.get("button") == button]
+            exact = [b for b in cands if b.get("function") not in (None, "") and function is not None
+                     and int(b["function"]) == int(function)]
+            anyf = [b for b in cands if b.get("function") in (None, "")]
+            mapping = (exact or anyf or [None])[0]
+        prof = (cfg.get("profiles") or {}).get(str(mapping["profile_id"])) if mapping else None
+        if not prof:
+            return
+        worker.enqueue_scan({"job_id": job_id, "device": worker.name_, "scan": prof["scan"], "offline": True,
+                             "profile_id": mapping["profile_id"], "trigger": {"button": button, "function": function},
+                             "created_at": datetime.now(timezone.utc).replace(tzinfo=None).isoformat()})
+
+    # --------------------------------------------------------- Hauptloop
+    def poll_loop(self):
+        while True:
+            try:
+                r = self.client.post_json("/api/agent/poll", {
+                    "name": self.name, "version": self.version, "hostname": socket.gethostname(),
+                    "devices": [dict(w.info) for w in self.devices.values() if w.present],
+                    "states": {n: w.state() for n, w in self.devices.items() if w.present},
+                })
+                if r.get("config_version") != self.config_version:
+                    cfg = self.client.get_json("/api/agent/config")
+                    self.config = cfg
+                    self.config_version = cfg.get("config_version")
+                    self.spool.save_config(cfg)
+                    log.info("Konfiguration %s geladen (%d Scanner)", self.config_version, len(cfg.get("scanners", [])))
+                for cmd in r.get("commands", []):
+                    self.handle(cmd)
+            except Exception as exc:  # noqa: BLE001
+                log.debug("Poll fehlgeschlagen: %s", exc)
+            time.sleep(self.poll_interval)
+
+    def handle(self, cmd: dict):
+        t = cmd.get("type")
+        if t == "scan":
+            job = cmd["job"]
+            w = self.devices.get(job["device"])
+            if not w or not w.present:
+                self.client.request("POST", f"/api/agent/jobs/{job['job_id']}/state",
+                                    json={"state": "failed", "message": "Scanner ist nicht verbunden/ausgeschaltet",
+                                          "level": "error"})
+                return
+            w.enqueue_scan(job)
+        elif t == "cancel":
+            for w in self.devices.values():
+                w.cancel(cmd["job_id"])
+        elif t == "discover":
+            self.discover_now.set()
+        elif t == "describe":
+            w = self.devices.get(cmd["device"])
+            if w:
+                w.describe_now()
+            else:
+                self.client.post_json("/api/agent/options", {"device": cmd["device"], "options": [],
+                                                             "error": "Gerät nicht gefunden"})
+        elif t == "sim_button" and hasattr(self.backend, "press"):
+            self.backend.press(cmd.get("button", "scan"), cmd.get("function"))
+
+    def run(self):
+        log.info("smart-scan Agent %s startet als %s (Backend: %s)", self.version, self.node_id, self.backend.name)
+        threading.Thread(target=self.discovery_loop, daemon=True, name="discovery").start()
+        threading.Thread(target=self.spool.loop, daemon=True, name="uploader").start()
+        self.spool.wake.set()
+        self.poll_loop()
+
+
+def main():
+    Agent().run()
+
+
+if __name__ == "__main__":
+    main()

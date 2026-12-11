@@ -1,0 +1,113 @@
+"""Profil-Standardwerte und Vorlagen.
+
+Die Fujitsu-Vorgaben basieren auf dem bisherigen scanbd-Script, wurden aber
+überarbeitet (siehe docs/fujitsu-fi-6130.md):
+
+* ``swskip`` wird nicht mehr genutzt – die eigene Leerseitenerkennung im
+  Processor ignoriert Lochungen, Randschatten und Durchscheinen.
+* „S/W“ wird standardmäßig in Graustufen gescannt und im Processor mit
+  Hintergrundausgleich binarisiert (bessere OCR, kaum Durchscheinen,
+  Lochungen auf der Rückseite erscheinen nicht mehr als schwarze Flecken).
+  Hardware-Lineart bleibt als Option erhalten.
+* Helligkeit/Kontrast 0 (Bereich −127…127); die Normalisierung übernimmt
+  der Processor. Für Hardware-Lineart ist ``threshold`` die wichtigere Größe.
+* ``buffermode=On`` (Seiten werden im Scanner zwischengespeichert → zügigerer
+  Einzug), ``prepick=On``, ``df-action=Stop`` (Ultraschall-Doppeleinzug stoppt
+  statt still eine Seite zu verlieren).
+"""
+from __future__ import annotations
+
+import copy
+
+DEFAULT_SETTINGS = {
+    "scan": {
+        "color": "bw",              # bw | gray | color | lineart | halftone
+        "resolution": 300,
+        "duplex": "auto",           # simplex | duplex | auto
+        "paper": "A4",              # A4 | A5 | A6 | Letter | Legal | auto
+        "brightness": 0,
+        "contrast": 0,
+        "threshold": None,          # nur Hardware-Lineart
+        "device_options": {         # werden nur gesetzt, wenn der Scanner sie kennt
+            "prepick": "On",
+            "buffermode": "On",
+            "sleeptimer": 5,
+            "df-action": "Stop",
+        },
+        "extra_args": "",
+    },
+    "blank": {
+        "sensitivity": "normal",    # niedrig | normal | hoch
+        "check_fronts": False,
+        "margin_mm": 4,
+        "remove_holes": True,
+        "ocr_verify": True,
+        "ink_ratio": None,
+        "block_density": None,
+        "text_components": None,
+    },
+    "processing": {
+        "ocr": True,
+        "languages": "deu+eng",
+        "deskew": True,
+        "rotate": True,
+        "clean": False,
+        "pdfa": True,
+        "optimize": 1,
+        "jpeg_quality": 80,
+        "split": "none",            # none | blank_sheet
+    },
+    "output": {
+        "filename": "{date}_{time}_{profile}",
+        "targets": [],              # [{target_id, path}]
+    },
+}
+
+PAPER_SIZES = {"A4": (210, 297), "A5": (148, 210), "A6": (105, 148), "Letter": (215.9, 279.4),
+               "Legal": (215.9, 355.6)}
+
+
+def merge(base: dict, over: dict) -> dict:
+    out = copy.deepcopy(base)
+    for k, v in (over or {}).items():
+        if isinstance(v, dict) and isinstance(out.get(k), dict) and k != "device_options":
+            out[k] = merge(out[k], v)
+        else:
+            out[k] = copy.deepcopy(v)
+    return out
+
+
+def normalize(settings: dict) -> dict:
+    s = merge(DEFAULT_SETTINGS, settings or {})
+    sc = s["scan"]
+    sc["resolution"] = int(sc.get("resolution") or 300)
+    for k in ("brightness", "contrast"):
+        sc[k] = max(-127, min(127, int(sc.get(k) or 0)))
+    if sc["color"] not in ("bw", "gray", "color", "lineart", "halftone"):
+        raise ValueError("Ungültiger Farbmodus")
+    if sc["duplex"] not in ("simplex", "duplex", "auto"):
+        raise ValueError("Ungültiger Duplex-Modus")
+    if sc["paper"] not in (*PAPER_SIZES, "auto"):
+        raise ValueError("Ungültiges Papierformat")
+    return s
+
+
+def presets() -> list[dict]:
+    def p(name, desc, **scan_proc):
+        s = merge(DEFAULT_SETTINGS, scan_proc)
+        return {"name": name, "description": desc, "settings": s}
+
+    return [
+        p("S/W Dokument", "Text-Dokumente, Schwarz/Weiß, Rückseite automatisch erkennen (bisher Funktion 1).",
+          scan={"color": "bw"}),
+        p("Farbe", "Farbdokumente, Rückseite automatisch erkennen (bisher Funktion 2).",
+          scan={"color": "color"}),
+        p("Graustufen", "Graustufen, Rückseite automatisch erkennen (bisher Funktion 3).",
+          scan={"color": "gray"}),
+        p("S/W Stapel mit Trennblatt", "Mehrere Dokumente auf einmal; ein komplett leeres Blatt trennt die Dokumente.",
+          scan={"color": "bw"}, processing={"split": "blank_sheet"}),
+        p("Belege / Auto-Länge", "Kassenbons und Formate ungleich A4 – Papierlänge wird automatisch erkannt (bisher Funktion 5).",
+          scan={"color": "gray", "paper": "auto"}),
+        p("Nur Vorderseite S/W", "Explizit einseitig, keine Rückseitenerkennung.",
+          scan={"color": "bw", "duplex": "simplex"}),
+    ]

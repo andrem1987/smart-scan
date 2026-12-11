@@ -1,0 +1,12 @@
+fastapi>=0.115
+uvicorn[standard]>=0.30
+sqlalchemy>=2.0
+cryptography>=42
+itsdangerous>=2.1
+python-multipart>=0.0.9
+pillow>=10
+requests>=2.31
+# für "Verbindung testen" der Speicherziele
+paramiko>=3.4
+smbprotocol>=1.13
+boto3>=1.34

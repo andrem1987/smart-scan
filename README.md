@@ -1,0 +1,127 @@
+# smart-scan
+
+Netzwerk-Scanlösung für Dokumentenscanner (entwickelt für den **Fujitsu fi-6130**, funktioniert mit jedem SANE-Scanner) – komplett in Docker, mit Weboberfläche, Tastenbelegung, zuverlässiger Leerseitenerkennung, OCR und Ablage in Nextcloud, SMB, SFTP & Co.
+
+```
+┌──────────────────────┐        ┌───────────────────────────┐        ┌────────────────────────┐
+│ Agent (Raspberry Pi) │  HTTP  │ Controller (Web-App + API)│  HTTP  │ Processor (OCR-Server) │
+│ SANE · Tasten · Scan │ ─────► │ Profile · Jobs · Status   │ ◄───── │ Leerseiten · OCR · PDF │
+│ Offline-Puffer       │        │ SQLite · Debug-Pakete     │        │ Ablage in Speicherziele│
+└──────────────────────┘        └───────────────────────────┘        └────────────────────────┘
+   1…n pro Standort                   genau 1                          0…n, teilen sich die Queue
+```
+
+Alle drei Dienste sind eigene Container. Sie können zusammen auf einem Gerät laufen (`docker-compose.yml`) oder beliebig verteilt werden (`deploy/*`). Agents und Processoren melden sich selbst beim Controller an – es muss nur `CONTROLLER_URL` und `NODE_TOKEN` stimmen.
+
+## Funktionen
+
+- **Mehrere Scanner** an einem oder mehreren Agents, automatische Erkennung.
+- **Alle Tasten nutzbar**: beim fi-6130 „Scan“ und „Send to“, jeweils kombiniert mit der Funktionsnummer am Display → z. B. Scan + 1 = S/W, Scan + 2 = Farbe, Send to + 1 = Belege … Tasten werden im Scanner-Wizard **live erkannt**, wenn man sie drückt.
+- **Ein-/Aus-Status** jedes Scanners in der Oberfläche (eingeschaltet, Energiesparmodus, scannt, Papier eingelegt, ausgeschaltet/nicht verbunden, Agent offline).
+- **Optional automatisch scannen**, sobald Papier eingelegt wird.
+- **Profile** (per Wizard): Farbmodus, Auflösung, Papierformat/automatische Länge, Seitenmodus *nur Vorderseite / immer beidseitig / Rückseite automatisch erkennen*, Leerseiten-Empfindlichkeit, OCR-Sprachen, Begradigen, Drehen, PDF/A, Dateinamen-Vorlage, mehrere Speicherziele mit eigenem Unterordner, Aufteilen eines Stapels per Trennblatt.
+- **Leerseitenerkennung**, die Lochungen (auch 4-fach und als Ring), Randschatten, Staub und Durchscheinen ignoriert – Details unten.
+- **Speicherziele**: WebDAV/Nextcloud, SMB/Samba, SFTP/SSH (optional mit Befehl nach dem Upload), FTP/FTPS, E-Mail, Paperless-ngx (API), S3/MinIO, HTTP-Webhook, lokaler Ordner. Mit „Verbindung testen“, Zugangsdaten verschlüsselt gespeichert.
+- **Fortschritt live** (Server-Sent Events): Scannen → Übertragen → Leerseiten → OCR → Ablage, mit Protokoll.
+- **Seitenvorschau** mit Analyse-Overlay; Seiten manuell behalten/entfernen und **neu verarbeiten**.
+- **Debug-Pakete für Claude**: falsch erkannte Seiten markieren, ZIP mit Kennzahlen, Overlays, Einstellungen und Anleitung herunterladen und im Chat an Claude schicken (Bilder wahlweise verpixelt).
+- **Offline-fähig**: Ist der Controller nicht erreichbar, scannt der Agent per Taste mit der zuletzt bekannten Konfiguration weiter und liefert später nach.
+- Wiederholte Zustellung, Neu-Einreihen bei abgestürztem Worker, automatische Löschung der Rohdaten nach `RETENTION_DAYS`.
+
+## Schnellstart (alles auf einem Gerät)
+
+```bash
+git clone https://github.com/andrem1987/smart-scan.git && cd smart-scan
+cp .env.example .env        # NODE_TOKEN, SECRET_KEY, ADMIN_PASSWORD setzen
+docker compose up -d        # zieht die Images von ghcr.io (oder: docker compose build)
+```
+
+Dann `http://<host>:8080` öffnen und:
+
+1. **Profile → „Empfohlene Vorlagen anlegen“** (oder eigenes Profil per Wizard).
+2. **Speicherziele →** z. B. Nextcloud (WebDAV-URL `https://cloud…/remote.php/dav/files/BENUTZER/`, App-Passwort) und **Verbindung testen**.
+3. Im Profil unter „Ablage“ das Ziel zuordnen.
+4. **Scanner → Scanner hinzufügen** → Gerät wählen → Tasten drücken und Profile zuordnen.
+
+### Umstieg vom bisherigen scanbd-Setup
+
+Auf dem Pi darf kein anderer Dienst den Scanner belegen:
+
+```bash
+sudo systemctl disable --now scanbd scanbm.socket saned.socket 2>/dev/null
+```
+
+## Verteilter Betrieb
+
+| Rolle | Wo | Datei |
+|---|---|---|
+| Agent | Raspberry Pi mit Scanner(n) | `deploy/agent/compose.yml` |
+| Processor | leistungsstarker Server (beliebig viele) | `deploy/processor/compose.yml` |
+| Controller | Server/NAS, erreichbar für Browser, Agents und Processoren | `deploy/controller/compose.yml` |
+
+Die fertigen Ausschnitte inkl. Token zeigt die Weboberfläche unter **System & Debug**. Ein Pi 4/5 schafft auch die OCR selbst – nur langsamer. Läuft kein Processor, bleiben Scans in der Warteschlange und werden verarbeitet, sobald einer verbunden ist.
+
+Für den Zugriff von außen den Controller hinter einen Reverse-Proxy mit TLS stellen. Mit `AUTH_DISABLED=true` kann die eingebaute Anmeldung abgeschaltet werden, wenn der Proxy authentifiziert (z. B. oauth2-proxy vor Keycloak) – die Agent/Processor-API bleibt über `NODE_TOKEN` geschützt.
+
+## Profile: global oder pro Scanner?
+
+Profile sind **global** und können an jedem Scanner verwendet werden – bei Bedarf lässt sich ein Profil auf bestimmte Scanner beschränken. Die **Tastenbelegung** gehört dagegen zum Scanner, ebenso optionale **Geräte-Overrides** (z. B. abweichendes `df-action`). Geräteoptionen im Profil werden nur gesetzt, wenn der jeweilige Scanner sie kennt; so bleibt ein Profil auch mit einem anderen Scannermodell nutzbar.
+
+## Leerseitenerkennung
+
+Im Modus *Rückseite automatisch erkennen* wird immer vollständig duplex gescannt; der Processor entscheidet pro Rückseite:
+
+1. Papierhelligkeit schätzen und Bild normalisieren – leichtes Durchscheinen verschwindet.
+2. Rand (Standard 4 mm) ignorieren.
+3. Zusammenhängende dunkle Flächen klassifizieren: **Lochungen** (rund, 3,5–9,5 mm, randnah; auch angeschnitten oder nur als Ring), **Randlinien/Schatten**, **Staub** → ignoriert.
+4. Kennzahlen: Tintenanteil, höchste Dichte in einem 10×10-mm-Fenster, Anzahl textähnlicher Flächen. Erreicht **eine** davon ihren Schwellwert, bleibt die Seite.
+5. Grenzfälle werden optional per Tesseract gegengeprüft. Im Zweifel bleibt die Seite.
+
+Warum nicht mehr `--swskip`? Das SANE-Backend wertet eine Seite als beschrieben, sobald *ein einziger* ½-Zoll-Block über dem Schwellwert liegt. Ein schwarzes Lochungsloch füllt rund 18 % eines Blocks – bei `swskip 8` bleibt die Rückseite also immer erhalten. Außerdem blendet das Backend nur den linken und oberen Rand aus; auf der Rückseite liegen die Löcher aber rechts. Siehe [docs/fujitsu-fi-6130.md](docs/fujitsu-fi-6130.md).
+
+Falsch erkannte Seiten in der Job-Ansicht mit **„Falsch erkannt“** markieren, dann unter **System & Debug → Debug-Paket herunterladen** und das ZIP an Claude schicken.
+
+## Dateinamen
+
+`{date}_{time}_{profile}` → `2026-12-11_104812_S_W Dokument.pdf`. Platzhalter: `{date} {time} {year} {month} {day} {profile} {scanner} {job} {pages} {n}` und `{now:%d.%m.%Y}` (beliebiges strftime-Format). Gleiche Platzhalter funktionieren im Unterordner eines Speicherziels, z. B. `{year}/{month}`. Existiert eine Datei bereits, wird `_2`, `_3` … angehängt.
+
+## Ohne Scanner ausprobieren
+
+```bash
+docker compose build --build-arg WITH_SIMULATOR=true agent
+SMARTSCAN_SIMULATE=1 docker compose up -d
+```
+
+Der Simulator meldet einen „fi-6130 (Simulator)“ mit Scan- und Send-to-Taste und liefert Testseiten (Text vorne, gelochte leere Rückseiten, eine Rückseite mit Notiz). Im Scanner-Wizard gibt es dann Knöpfe zum Auslösen der Tasten.
+
+## Entwicklung
+
+```bash
+# Controller
+cd controller && pip install -r requirements.txt && DATA_DIR=/tmp/ss ADMIN_PASSWORD=test NODE_TOKEN=dev PYTHONPATH=../common uvicorn app.main:app --reload --port 8080
+# Processor
+cd processor && pip install -r requirements.txt && CONTROLLER_URL=http://localhost:8080 NODE_TOKEN=dev WORK_DIR=/tmp/work PYTHONPATH=../common:. python -m smartscan_processor.main
+# Agent (Simulator)
+cd agent && CONTROLLER_URL=http://localhost:8080 NODE_TOKEN=dev SPOOL_DIR=/tmp/spool SMARTSCAN_SIMULATE=1 PYTHONPATH=../common:. python -m smartscan_agent.main
+# Tests
+PYTHONPATH=processor pytest tests/
+```
+
+API-Dokumentation: `http://<host>:8080/api/docs`.
+
+## Umgebungsvariablen
+
+| Variable | Dienst | Standard | Bedeutung |
+|---|---|---|---|
+| `NODE_TOKEN` | alle | – | gemeinsames Geheimnis für Agents/Processoren |
+| `SECRET_KEY` | Controller | wird erzeugt | Sitzungen + Verschlüsselung der Zugangsdaten (nicht ändern!) |
+| `ADMIN_USER` / `ADMIN_PASSWORD` | Controller | admin / wird erzeugt | Login; erzeugte Werte stehen in `/data/secrets.env` |
+| `AUTH_DISABLED` | Controller | false | Login abschalten (nur hinter authentifizierendem Proxy) |
+| `RETENTION_DAYS` | Controller | 14 | Rohdaten-Aufbewahrung |
+| `CONTROLLER_URL` | Agent, Processor | http://controller:8080 | Adresse des Controllers |
+| `AGENT_NAME` | Agent | Hostname | Anzeigename, muss pro Agent eindeutig sein |
+| `BUTTON_POLL_INTERVAL` | Agent | 0.25 | Sekunden zwischen Tastenabfragen |
+| `IGNORE_DEVICES` | Agent | – | Gerätepräfixe ignorieren, z. B. `v4l:,net:` |
+| `WORKER_NAME` | Processor | Hostname | Anzeigename |
+| `WORKER_CONCURRENCY` | Processor | 1 | parallele Jobs |
+| `OCR_JOBS` | Processor | CPU / Concurrency | Threads pro OCR-Job |
