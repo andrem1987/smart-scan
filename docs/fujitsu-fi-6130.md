@@ -12,7 +12,7 @@ Grundlage: das bisherige scanbd-Script und der Quelltext des SANE-Backends `fuji
 | `--brightness` / `--contrast` | 15 / 7 | 0 / 0 | Bereich ist −127…127; die Werte waren also sehr dezent. Der Processor normalisiert ohnehin auf die Papierhelligkeit. Für Hardware-Lineart ist `--threshold` der wirksamere Regler. |
 | `--prepick` | On | On | Nächstes Blatt wird vorgezogen → höherer Durchsatz. |
 | `--sleeptimer` | 5 | 5 | Minuten bis zum Energiesparmodus; der Tastendruck weckt den Scanner zuverlässig. |
-| `--buffermode` | – | **On** | Scanner liest Seiten zügig in den internen Speicher → gleichmäßiger Einzug, besonders bei Duplex über USB 2.0 am Pi. |
+| `--buffermode` | – | **Off** | Mit „On“ liest der Scanner Blätter in seinen Speicher voraus, der Pi holt sie erst danach ab. Ein in dieser Zeit neu eingelegtes Blatt rutscht dann noch in denselben Scan. Der Agent erzwingt deshalb „Off“ (abschaltbar mit `STOP_ON_EMPTY_FEEDER=0`, falls Tempo wichtiger ist). |
 | `--df-action` | – | **Stop** | Der fi-6130 hat Ultraschall-Doppeleinzugserkennung. Mit „Stop“ hält er an, statt still eine Seite zu verlieren. Bei Dokumenten mit aufgeklebten Belegen/Post-its im Profil auf `Continue` stellen. |
 | `--page-width/-height`, `-x/-y` | 210/297 | 210 / 297 **+ 10 mm**, dazu `--ald=yes` | Exakt 297 mm schneidet unten ab, weil Blätter nie millimetergenau einlaufen. Mit Zugabe und automatischer Längenerkennung stoppt der Scanner am echten Papierende. Ohne `ald` entfernt der Processor eine leere Zugabe wieder. Beides im Profil einstellbar. |
 

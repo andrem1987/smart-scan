@@ -142,6 +142,7 @@ API-Dokumentation: `http://<host>:8080/api/docs`.
 | `AGENT_NAME` | Agent | Hostname | Anzeigename (in der Oberfläche änderbar) |
 | `AGENT_ID` | Agent | wird erzeugt | feste Kennung; sonst automatisch in `spool/agent-id` |
 | `BUTTON_POLL_INTERVAL` | Agent | 0.25 | Sekunden zwischen Tastenabfragen |
+| `STOP_ON_EMPTY_FEEDER` | Agent | 1 | Scan endet, sobald der Einzug leer ist – kurz danach eingelegte Blätter gehören zum nächsten Scan (erzwingt `buffermode=Off`; `0` = schneller, aber Nachzügler rutschen mit) |
 | `SANE_BACKENDS` | Agent | alle | nur diese SANE-Backends laden, z. B. `fujitsu,canon_dr` – siehe [Übersicht](docs/sane-backends.md) |
 | `DISCOVERY_TIMEOUT` | Agent | 60 | Abbruch der Gerätesuche in Sekunden |
 | `SCAN_FORMAT` | Agent | png | `tiff` spart CPU auf schwachen Pis (z. B. Pi 2), größerer Upload |

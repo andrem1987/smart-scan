@@ -11,9 +11,10 @@ Die Fujitsu-Vorgaben basieren auf dem bisherigen scanbd-Script, wurden aber
   Hardware-Lineart bleibt als Option erhalten.
 * Helligkeit/Kontrast 0 (Bereich −127…127); die Normalisierung übernimmt
   der Processor. Für Hardware-Lineart ist ``threshold`` die wichtigere Größe.
-* ``buffermode=On`` (Seiten werden im Scanner zwischengespeichert → zügigerer
-  Einzug), ``prepick=On``, ``df-action=Stop`` (Ultraschall-Doppeleinzug stoppt
-  statt still eine Seite zu verlieren).
+* ``buffermode=Off``: Mit Zwischenspeicher liest der Scanner Blätter voraus, und ein kurz nach
+  dem Scan eingelegtes Blatt rutscht noch in denselben Scan (der Agent erzwingt Off, solange
+  ``STOP_ON_EMPTY_FEEDER`` aktiv ist). ``prepick=On``, ``df-action=Stop`` (Ultraschall-
+  Doppeleinzug stoppt statt still eine Seite zu verlieren).
 """
 from __future__ import annotations
 
@@ -25,15 +26,15 @@ DEFAULT_SETTINGS = {
         "resolution": 300,
         "duplex": "auto",           # simplex | duplex | auto
         "paper": "A4",              # A4 | A5 | A6 | Letter | Legal | auto
-        "extra_length_mm": 10,
-        "fit_format": True,         # Ergebnis exakt auf das Papierformat bringen (Zugabe wieder entfernen)      # Zugabe unten bei festen Formaten (Einzug ist nie millimetergenau)
+        "extra_length_mm": 10,      # Zugabe unten bei festen Formaten (Einzug ist nie millimetergenau)
+        "fit_format": True,         # Ergebnis exakt auf das Papierformat bringen (Zugabe wieder entfernen)
         "auto_length": True,        # Papierende vom Scanner erkennen lassen (ald), wenn verfügbar
         "brightness": 0,
         "contrast": 0,
         "threshold": None,          # nur Hardware-Lineart
         "device_options": {         # werden nur gesetzt, wenn der Scanner sie kennt
             "prepick": "On",
-            "buffermode": "On",
+            "buffermode": "Off",
             "sleeptimer": 5,
             "df-action": "Stop",
         },

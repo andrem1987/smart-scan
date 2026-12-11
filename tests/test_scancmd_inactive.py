@@ -23,3 +23,21 @@ def test_strip_and_parse():
     cmd = ["scanimage", "--mode", "Halftone", "--ht-type", "Dither", "--ald=yes", "--ht-pattern=0"]
     assert scancmd.strip_option(cmd, "ht-type") == ["scanimage", "--mode", "Halftone", "--ald=yes", "--ht-pattern=0"]
     assert scancmd.strip_option(cmd, "ht-pattern")[-1] == "--ald=yes"
+
+
+def test_buffermode_forced_off():
+    opts = OPTS + [{"name": "buffermode", "type": "string", "choices": ["Default", "Off", "On"]}]
+    scan = {"color": "gray", "device_options": {"buffermode": "On", "prepick": "On"}}
+    cmd, _, info = scancmd.build("fujitsu:x", scan, opts, "/tmp/p_%04d.png")
+    i = cmd.index("--buffermode")
+    assert cmd[i + 1] == "Off" and info.get("notes")
+    old = scancmd.STOP_ON_EMPTY_FEEDER
+    try:
+        scancmd.STOP_ON_EMPTY_FEEDER = False
+        cmd, _, _ = scancmd.build("fujitsu:x", scan, opts, "/tmp/p_%04d.png")
+        assert cmd[cmd.index("--buffermode") + 1] == "On"
+    finally:
+        scancmd.STOP_ON_EMPTY_FEEDER = old
+    # Gerät ohne buffermode (z. B. Canon): nichts setzen
+    cmd, _, _ = scancmd.build("canon_dr:x", scan, OPTS, "/tmp/p_%04d.png")
+    assert "--buffermode" not in cmd
