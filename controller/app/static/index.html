@@ -45,6 +45,7 @@
       <span style="display:contents" x-html="ic('chevronDown', 'chev')"></span>
     </button>
     <span class="nc-sp"></span>
+    <button type="button" class="head-act" x-show="route === 'dashboard' && !editMode" @click="startEdit()" title="Übersicht bearbeiten"><span x-html="ic('layout')" style="display:contents"></span><span class="ncg-l">Bearbeiten</span></button>
     <a class="head-act" href="#jobs" x-show="activeJobs().length" title="Laufende Scans"><span class="spin"></span><span x-text="activeJobs().length"></span><span class="ncg-l">laufend</span></a>
     <button type="button" class="avatar-btn" @click="userOpen = !userOpen; appsOpen = false" :aria-expanded="userOpen" aria-label="Menü">
       <span class="avatar" x-text="(me.user || 'A').charAt(0).toUpperCase()"></span>
@@ -78,12 +79,9 @@
   </div>
 
   <!-- ===================================================== Werkzeugleiste -->
-  <div class="nc-tools">
+  <div class="nc-tools" :class="{ off: route === 'dashboard' && !editMode }">
     <div class="nc-tools-row">
-      <template x-if="route === 'dashboard'"><div class="nc-tools-left"><h1>Übersicht</h1></div></template>
-      <template x-if="route === 'dashboard' && !editMode">
-        <div class="ncg"><button class="ncg-btn" @click="startEdit()"><span x-html="ic('layout')" style="display:contents"></span><span class="ncg-l">Bearbeiten</span></button></div>
-      </template>
+      <template x-if="route === 'dashboard'"><div class="nc-tools-left"><h1>Übersicht bearbeiten</h1></div></template>
       <template x-if="route === 'dashboard' && editMode">
         <div class="ncg">
           <button class="ncg-btn" @click="openAddTile()" title="Kachel hinzufügen"><span x-html="ic('plus')" style="display:contents"></span><span class="ncg-l">Kachel</span></button>
@@ -138,18 +136,25 @@
       <span x-html="ic('layout')" style="display:contents"></span>
       <span class="sp">Kacheln frei in jede Spalte ziehen – darunterliegende Kacheln rücken lückenlos nach. <b>1/4 … 4/4</b> ändert die Breite, <b>×</b> entfernt die Kachel.</span>
     </div>
-    <div class="empty" x-show="!tiles.length && !editMode"><h2>Keine Kacheln</h2><p>Über „Bearbeiten“ Kacheln hinzufügen.</p></div>
+    <div class="empty" x-show="!tiles.length && !editMode"><h2>Keine Kacheln</h2><p>Über „Bearbeiten“ oben rechts Kacheln hinzufügen.</p></div>
 
     <div id="tilegrid" class="tiles" :class="{ editing: editMode }">
       <div id="tileghost" class="tile-drop"></div>
       <template x-for="t in tiles" :key="t.id">
         <div class="tile" :data-id="t.id" :data-w="t.w" @pointerdown="startDrag($event, t)"
-             :class="{ sp: t.type === 'scanprofile', missing: t.type === 'scanprofile' && (!scannerById(t.config.scanner_id) || !profileById(t.config.profile_id)) }">
+             :class="{ hd: t.type === 'heading', sp: t.type === 'scanprofile', missing: t.type === 'scanprofile' && (!scannerById(t.config.scanner_id) || !profileById(t.config.profile_id)) }">
           <template x-if="editMode"><span class="tile-grip" x-html="ic('grip')"></span></template>
           <template x-if="editMode">
             <div class="tile-tools">
-              <button type="button" @click="resizeTile(t)" :title="'Breite ' + t.w + '/4'" x-text="t.w + '/4'"></button>
+              <template x-if="t.type !== 'heading'"><button type="button" @click="resizeTile(t)" :title="'Breite ' + t.w + '/4'" x-text="t.w + '/4'"></button></template>
               <button type="button" class="rm" @click="removeTile(t)" title="Entfernen" x-html="ic('x')"></button>
+            </div>
+          </template>
+
+          <template x-if="t.type === 'heading'">
+            <div class="tile-heading">
+              <h2 x-show="!editMode" x-text="t.config.text || 'Überschrift'"></h2>
+              <input x-show="editMode" class="input tile-edit" x-model="t.config.text" placeholder="Überschrift eingeben …" maxlength="120" @pointerdown.stop @keydown.enter="$event.target.blur()">
             </div>
           </template>
 
@@ -548,6 +553,9 @@
     <div class="sheet-body">
       <template x-for="tt in TILE_TYPES" :key="tt.type">
         <button type="button" class="pick" :aria-pressed="at.type === tt.type" @click="at.type = tt.type"><span class="box"></span><span><b x-text="tt.label"></b><small x-text="tt.desc"></small></span></button>
+      </template>
+      <template x-if="at.type === 'heading'">
+        <label class="field" style="margin-top:8px"><span>Text</span><input class="input" x-model="at.text" placeholder="z. B. Büro, Belege, Archiv …" maxlength="120"></label>
       </template>
       <template x-if="at.type === 'scanprofile' || at.type === 'scanner'">
         <div style="margin-top:8px">

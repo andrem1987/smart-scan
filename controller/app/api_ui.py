@@ -100,7 +100,7 @@ def status(s: Session = Depends(db.get_session)):
 
 
 # -------------------------------------------------------------- Dashboard
-TILE_TYPES = {"welcome", "scanner", "scanprofile", "progress", "recent_jobs", "services", "stats", "buttons"}
+TILE_TYPES = {"heading", "welcome", "scanner", "scanprofile", "progress", "recent_jobs", "services", "stats", "buttons"}
 
 
 class DashboardIn(BaseModel):
@@ -122,6 +122,11 @@ def put_dashboard(body: DashboardIn, s: Session = Depends(db.get_session)):
         w = max(1, min(4, int(t.get("w") or 1)))
         x = t.get("x")
         x = None if x in (None, "") else max(0, min(4 - w, int(x)))   # Startspalte im 4er-Raster
+        cfg = t.get("config") or {}
+        if t["type"] == "heading":   # Überschrift: immer ganze Zeile, Text begrenzt
+            w, x = 4, 0
+            cfg = {"text": str(cfg.get("text") or "")[:120]}
+        t["config"] = cfg
         tiles.append({"id": str(t.get("id") or ""), "type": t["type"], "w": w, "x": x, "config": t.get("config") or {}})
     s.merge(KV(key="dashboard", value=json.dumps(tiles)))
     s.commit()

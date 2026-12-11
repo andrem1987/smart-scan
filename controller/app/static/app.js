@@ -101,6 +101,7 @@ function app() {
       { type: 'services', label: 'Dienste', desc: 'Status von Agents und Processoren.', w: 2 },
       { type: 'stats', label: 'Statistik', desc: 'Seiten und Jobs der letzten 30 Tage.', w: 1 },
       { type: 'buttons', label: 'Tastendrücke', desc: 'Zuletzt gedrückte Scanner-Tasten (live).', w: 1 },
+      { type: 'heading', label: 'Überschrift', desc: 'Eigener Text über die ganze Zeile, z. B. zum Gruppieren von Kacheln.', w: 4 },
       { type: 'welcome', label: 'Willkommen / Erste Schritte', desc: 'Kurzanleitung zur Einrichtung mit Fortschritt.', w: 4 },
     ],
 
@@ -220,23 +221,47 @@ function app() {
       if (!this._grid) return 4;
       return getComputedStyle(this._grid).gridTemplateColumns.split(' ').filter(Boolean).length || 4;
     },
-    // 4-Spalten-Position auf die aktuelle Spaltenzahl abbilden (Tablet 2, Handy 1)
+    // 4-Spalten-Position auf die aktuelle Spaltenzahl abbilden
     mapTile(t, cols) {
+      if (t.type === 'heading') return { w: cols, x: 0 };   // Überschrift: immer ganze Zeile
       const w = Math.min(t.w || 1, cols);
       let x = (t.x === undefined || t.x === null) ? null : t.x;
-      if (x !== null && cols !== 4) x = Math.round(x * cols / 4);
       if (x !== null) x = Math.max(0, Math.min(x, cols - w));
       return { w, x };
     },
     computeLayout(list, cols, heights) {
-      const GAP = 12, bottoms = new Array(cols).fill(0), pos = {};
+      if (cols >= 4) return this.layout4(list, heights);
+      // Weniger Spalten (Handy/Tablet): Reihenfolge wie auf dem Desktop lesen
+      // (oben nach unten, links nach rechts) und dann lückenlos auffüllen.
+      // So landet z. B. bei drei Kacheln nebeneinander die dritte links in der nächsten Reihe.
+      const desk = this.layout4(list, heights, true);
+      const order = [...list].sort((a, b) => (desk[a.id].top - desk[b.id].top) || (desk[a.id].x - desk[b.id].x));
+      const GAP = 12, bottoms = new Array(cols).fill(0), pos = {}, TOL = 24;
+      for (const t of order) {
+        const { w } = this.mapTile(t, cols);
+        let x = 0, bestTop = Infinity;
+        for (let c = 0; c <= cols - w; c++) {
+          const top = Math.max(...bottoms.slice(c, c + w));
+          if (top < bestTop - TOL) { bestTop = top; x = c; }   // bei fast gleicher Höhe links bevorzugen
+        }
+        if (t.type === 'heading') x = 0;
+        const top = Math.max(...bottoms.slice(x, x + w));
+        const h = heights[t.id] || 0;
+        pos[t.id] = { x, w, top, h };
+        for (let c = x; c < x + w; c++) bottoms[c] = top + h + GAP;
+      }
+      return pos;
+    },
+    // Desktop-Layout (4 Spalten); readonly: keine Startspalten festschreiben
+    layout4(list, heights, readonly = false) {
+      const cols = 4, GAP = 12, bottoms = new Array(cols).fill(0), pos = {};
       for (const t of list) {
         let { w, x } = this.mapTile(t, cols);
         if (x === null) {   // noch keine Spalte: kürzeste passende Stelle
           let best = 0, bestTop = Infinity;
           for (let c = 0; c <= cols - w; c++) { const top = Math.max(...bottoms.slice(c, c + w)); if (top < bestTop) { bestTop = top; best = c; } }
           x = best;
-          if (cols === 4) t.x = best;
+          if (!readonly) t.x = best;
         }
         const top = Math.max(...bottoms.slice(x, x + w));
         const h = heights[t.id] || 0;
@@ -266,7 +291,7 @@ function app() {
 
     // Freies Ziehen im Bearbeitungsmodus (Maus und Touch über Pointer Events)
     startDrag(ev, t) {
-      if (!this.editMode || (ev.button !== undefined && ev.button > 0) || ev.target.closest('.tile-tools')) return;
+      if (!this.editMode || (ev.button !== undefined && ev.button > 0) || ev.target.closest('.tile-tools, .tile-edit')) return;
       const el = ev.currentTarget, r = el.getBoundingClientRect();
       ev.preventDefault();
       const d = { t, el, grabX: ev.clientX - r.left, grabY: ev.clientY - r.top, sx: ev.clientX, sy: ev.clientY,
@@ -308,16 +333,16 @@ function app() {
       const nx = Math.max(0, Math.min(Math.round(left / (colW + GAP)), cols - w));
       const x4 = cols === 4 ? nx : Math.max(0, Math.min(Math.round(nx * 4 / cols), 4 - Math.min(d.t.w, 4)));
       const others = this.tiles.filter(x => x.id !== d.t.id);
-      const me = { id: d.t.id, w: d.t.w, x: x4 };
+      const me = { id: d.t.id, type: d.t.type, w: d.t.w, x: d.t.type === 'heading' ? 0 : x4 };
       let best = null;
       for (let i = 0; i <= others.length; i++) {
-        const list = [...others.slice(0, i), me, ...others.slice(i)].map(x => ({ id: x.id, w: x.w, x: x.x }));
+        const list = [...others.slice(0, i), me, ...others.slice(i)].map(x => ({ id: x.id, type: x.type, w: x.w, x: x.x }));
         const pos = this.computeLayout(list, cols, heights);
         // Abstand der Oberkante zur Zeigerposition; bei Gleichstand möglichst wenig umsortieren
         const score = Math.abs(pos[me.id].top - top) + Math.abs(i - d.idx) * 0.01;
         if (!best || score < best.score) best = { score, list, pos };
       }
-      d.order = best.list.map(x => x.id); d.x = x4;
+      d.order = best.list.map(x => x.id); d.x = me.x;
       this.applyLayout(best.pos);
       const p = best.pos[me.id], ghost = document.getElementById('tileghost');
       ghost.style.gridColumn = `${p.x + 1} / span ${p.w}`;
@@ -372,7 +397,7 @@ function app() {
       this.relayout();
     },
     tileTypeInfo(type) { return this.TILE_TYPES.find(x => x.type === type) || { label: type }; },
-    openAddTile() { this.at = { type: 'scanprofile', scanner_id: (this.status.scanners[0] || {}).id || '', profile_id: '', label: '', color: '' }; },
+    openAddTile() { this.at = { type: 'scanprofile', text: '', scanner_id: (this.status.scanners[0] || {}).id || '', profile_id: '', label: '', color: '' }; },
     addTile() {
       const a = this.at, info = this.tileTypeInfo(a.type), config = {};
       if (a.type === 'scanprofile' || a.type === 'scanner') {
@@ -385,7 +410,11 @@ function app() {
         if (a.label) config.label = a.label;
         if (a.color) config.color = a.color;
       }
-      this.tiles.push({ id: this.tileId(), type: a.type, w: info.w, config });
+      if (a.type === 'heading') {
+        if (!(a.text || '').trim()) return this.toast('Bitte einen Text eingeben', 'error');
+        config.text = a.text.trim();
+      }
+      this.tiles.push({ id: this.tileId(), type: a.type, w: info.w, ...(a.type === 'heading' ? { x: 0 } : {}), config });
       this.at = null;
       this.relayout();
       this.$nextTick(() => { const el = document.getElementById('tilegrid'); if (el) el.lastElementChild?.scrollIntoView({ behavior: 'smooth', block: 'center' }); });
