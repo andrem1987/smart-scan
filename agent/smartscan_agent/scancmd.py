@@ -2,6 +2,7 @@
 Optionen, die das jeweilige Gerät tatsächlich anbietet."""
 from __future__ import annotations
 
+import re
 import shlex
 
 PAPER = {"A4": (210, 297), "A5": (148, 210), "A6": (105, 148), "Letter": (215.9, 279.4), "Legal": (215.9, 355.6)}
@@ -13,6 +14,34 @@ MODE_ALIASES = {
     "lineart": ["Lineart", "Binary", "Black & White", "Lineart[1]"],
     "halftone": ["Halftone", "Dithered"],
 }
+# Optionen, die der Treiber nur in einem bestimmten Farbmodus freischaltet. In anderen Modi
+# meldet SANE sie als inaktiv, und scanimage bricht beim Setzen ab („attempted to set inactive option“).
+MODE_ONLY = {"ht-type": {"halftone"}, "ht-pattern": {"halftone"}, "threshold": {"lineart"},
+             "threshold-curve": {"lineart"}, "variance": {"lineart"}, "smoothing": {"lineart", "halftone"}}
+INACTIVE_RE = re.compile(r"attempted to set inactive option ([\w-]+)")
+
+
+def strip_option(cmd: list[str], name: str) -> list[str]:
+    """Option --name (mit Wert) aus einem scanimage-Befehl entfernen."""
+    out, skip = [], False
+    for c in cmd:
+        if skip:
+            skip = False
+            continue
+        if c == f"--{name}":
+            skip = True
+            continue
+        if c.startswith(f"--{name}="):
+            continue
+        out.append(c)
+    return out
+
+
+def inactive_option(stderr: str) -> str | None:
+    m = INACTIVE_RE.search(stderr or "")
+    return m.group(1) if m else None
+
+
 SRC_DUPLEX = ["ADF Duplex", "Duplex", "ADF Duplex/Both", "Automatic Document Feeder Duplex"]
 SRC_SIMPLEX = ["ADF Front", "ADF", "Automatic Document Feeder", "ADF Simplex", "Document Feeder"]
 
@@ -170,6 +199,9 @@ def build(device: str, scan: dict, options: list[dict], out_pattern: str, fmt: s
             continue
         if name == "swskip":
             warn.append("swskip wird ignoriert – die Leerseitenerkennung übernimmt der Processor")
+            continue
+        if name in MODE_ONLY and color not in MODE_ONLY[name]:
+            info.setdefault("skipped_options", []).append(f"{name} (nur im Modus {'/'.join(sorted(MODE_ONLY[name]))})")
             continue
         if has(name):
             setopt(name, value)

@@ -186,6 +186,18 @@ class DeviceWorker(threading.Thread):
                                     "agent_version": self.agent.version, **info})
             log.info("Scan %s: %s", job_id[:8], " ".join(cmd))
             pages, rc, stderr = self.agent.backend.run_scan(self, cmd, d, job_id)
+            # Treiber lehnt eine (modusabhängige) Option als inaktiv ab: ohne sie erneut versuchen.
+            # scanimage prüft alle Optionen vor dem ersten Blatt, es wurde also noch nichts eingezogen.
+            for _ in range(4):
+                bad = scancmd.inactive_option(stderr)
+                if rc == 0 or not bad or f"--{bad}" not in " ".join(cmd) or any(re.match(r"page_\d+", f) for f in os.listdir(d)):
+                    break
+                self._report(job_id, "scanning", f"Hinweis: Option --{bad} ist bei diesem Gerät/Modus nicht aktiv – "
+                             "Scan wird ohne sie wiederholt", level="warning")
+                cmd = scancmd.strip_option(cmd, bad)
+                info.setdefault("skipped_options", []).append(f"{bad} (vom Treiber als inaktiv abgelehnt)")
+                log.info("Scan %s ohne --%s wiederholt: %s", job_id[:8], bad, " ".join(cmd))
+                pages, rc, stderr = self.agent.backend.run_scan(self, cmd, d, job_id)
             duplex = info.get("duplex", "simplex") in ("duplex", "auto")
             files = sorted(f for f in os.listdir(d) if re.match(r"page_\d+\.(png|tif)$", f))
             meta["pages"] = [{"index": i, "file": f,

@@ -109,6 +109,10 @@ class SimBackend:
         import cv2
         import numpy as np
         args = dict(zip(cmd, cmd[1:]))
+        # Wie der echte Fujitsu-Treiber: ht-* nur im Halbton-Modus und nur mit Diffusions-Hardware aktiv
+        for opt in ("--ht-type", "--ht-pattern"):
+            if opt in cmd and (args.get("--mode") != "Halftone" or os.environ.get("SIM_HT_INACTIVE")):
+                return [], 1, f"scanimage: attempted to set inactive option {opt[2:]}\n"
         dpi = int(args.get("--resolution", 300))
         duplex = "Duplex" in args.get("--source", "")
         color = args.get("--mode", "Gray")
