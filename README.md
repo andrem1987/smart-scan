@@ -14,6 +14,7 @@ Netzwerk-Scanlösung für Dokumentenscanner (entwickelt für den **Fujitsu fi-61
 Alle drei Dienste sind eigene Container. Sie können zusammen auf einem Gerät laufen (`docker-compose.yml`) oder beliebig verteilt werden (`deploy/*`). Agents und Processoren melden sich selbst beim Controller an – es muss nur `CONTROLLER_URL` und `NODE_TOKEN` stimmen.
 
 📖 **[Installationsanleitung](docs/anleitung.md)** – Betrieb auf einem Gerät und verteilt auf drei Geräte.
+🖨️ **[SANE-Backends](docs/sane-backends.md)** – welcher Treiber für welchen Scanner (Fujitsu, Canon, Epson, HP, Netzwerkgeräte …).
 
 ## Funktionen
 
@@ -136,7 +137,7 @@ API-Dokumentation: `http://<host>:8080/api/docs`.
 | `AGENT_NAME` | Agent | Hostname | Anzeigename (in der Oberfläche änderbar) |
 | `AGENT_ID` | Agent | wird erzeugt | feste Kennung; sonst automatisch in `spool/agent-id` |
 | `BUTTON_POLL_INTERVAL` | Agent | 0.25 | Sekunden zwischen Tastenabfragen |
-| `SANE_BACKENDS` | Agent | alle | nur diese SANE-Backends laden, z. B. `fujitsu` (schnellere Suche) |
+| `SANE_BACKENDS` | Agent | alle | nur diese SANE-Backends laden, z. B. `fujitsu,canon_dr` – siehe [Übersicht](docs/sane-backends.md) |
 | `DISCOVERY_TIMEOUT` | Agent | 60 | Abbruch der Gerätesuche in Sekunden |
 | `SCAN_FORMAT` | Agent | png | `tiff` spart CPU auf schwachen Pis (z. B. Pi 2), größerer Upload |
 | `IGNORE_DEVICES` | Agent | – | Gerätepräfixe ignorieren, z. B. `v4l:,net:` |

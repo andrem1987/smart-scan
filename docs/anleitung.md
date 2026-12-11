@@ -242,7 +242,7 @@ smart-scan arbeitet mit jedem Scanner, den SANE unterstützt. Ein zusätzlicher 
    `device 'canon_dr:libusb:001:007' is a CANON DR-C225 sheetfed scanner` → **canon_dr**.
 
    Übliche Canon-Backends: `canon_dr` (Dokumentenscanner imageFORMULA DR-…), `pixma` (PIXMA/MAXIFY-Multifunktionsgeräte), `genesys` (viele CanoScan LiDE), `canon_lide70`, `plustek`.
-   Ob ein Modell unterstützt wird, steht unter <http://www.sane-project.org/sane-supported-devices.html>.
+   Alle Backends mit Erklärung: **[docs/sane-backends.md](sane-backends.md)**. Ob ein bestimmtes Modell unterstützt wird, steht unter <http://www.sane-project.org/sane-supported-devices.html>.
 
 2. **Backends eintragen** (Komma-getrennt) und den Agent neu starten:
    ```yaml
