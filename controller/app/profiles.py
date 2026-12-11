@@ -137,7 +137,7 @@ def presets() -> list[dict]:
           "Doppeleinzug stoppt. Für farbige Stempel/Markierungen auf „Farbe“ umstellen.",
           scan={"color": "gray", "resolution": 300, "duplex": "auto", "paper": "A4"},
           blank={"sensitivity": "hoch", "ocr_verify": True, "remove_holes": True},
-          processing={"ocr": True, "languages": "deu+eng", "deskew": True, "rotate": True, "clean": False,
+          processing={"ocr": True, "languages": "deu+eng", "deskew": True, "rotate": True, "clean": False, "background": "leicht",
                       "pdfa": True, "optimize": 1, "jpeg_quality": 85, "split": "none"},
           output={"filename": "{date}_{title:.50}", "formats": ["pdf"]}),
         p("Halbton (Diffusion)",
