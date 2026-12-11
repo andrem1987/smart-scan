@@ -5,10 +5,10 @@ smart-scan besteht aus drei Diensten. Sie können zusammen auf **einem Gerät** 
 | Dienst | Aufgabe | braucht |
 |---|---|---|
 | **Agent** | erkennt Scanner, fragt Tasten ab, scannt | USB-Zugriff auf den Scanner |
-| **Processor** | Leerseiten, OCR, PDF, Ablage in Speicherziele | CPU (OCR ist rechenintensiv) |
-| **Controller** | Weboberfläche, Profile, Warteschlange | wenig Ressourcen, Speicher für Rohdaten |
+| **Processor** | Leerseiten, Bildaufbereitung, OCR, PDF | CPU (OCR ist rechenintensiv) |
+| **Controller** | Weboberfläche, Profile, Warteschlange, **Ablage in Speicherziele** | wenig Ressourcen, Speicher für Rohdaten, Netzwerkzugriff auf die Speicherziele |
 
-Agent und Processor bauen die Verbindung **zum Controller** auf (HTTP, Port 8080). Der Controller muss die anderen Geräte nicht erreichen können.
+Agent und Processor bauen die Verbindung **zum Controller** auf (HTTP, Port 8080). Der Controller muss die anderen Geräte nicht erreichen können – wohl aber die Speicherziele (Nextcloud, NAS, SFTP …). Die Zugangsdaten der Ziele verlassen den Controller nicht.
 
 - [Teil A – Alles auf einem Gerät](#teil-a--alles-auf-einem-gerät)
 - [Teil B – Verteilt auf drei Geräte](#teil-b--verteilt-auf-drei-geräte)
@@ -77,7 +77,7 @@ fujitsu:fi-6130dj:12345 geöffnet – Tasten: ['email', 'scan']
 
 ### A5. Speicherziel „Lokaler Ordner“ (optional)
 
-Der Ordner `./data/output` ist im Processor als `/output` eingebunden. Ein Speicherziel vom Typ „Lokaler Ordner“ mit Basisordner `/output` legt die PDFs dort ab – praktisch z. B. für einen per NFS/SMB gemounteten NAS-Ordner.
+Der Ordner `./data/output` ist im Controller als `/output` eingebunden (die Ablage übernimmt der Controller). Ein Speicherziel vom Typ „Lokaler Ordner“ mit Basisordner `/output` legt die PDFs dort ab – praktisch z. B. für einen per NFS/SMB gemounteten NAS-Ordner.
 
 ---
 
@@ -122,6 +122,8 @@ curl http://localhost:8080/healthz     # → {"ok":true}
 ```
 
 Port 8080 muss von Gerät 2 und 3 aus erreichbar sein (Firewall!). Test von dort: `curl http://192.168.1.10:8080/healthz`.
+
+Der Controller legt die fertigen Dateien in den Speicherzielen ab – er braucht also Netzwerkzugriff auf Nextcloud, NAS usw. Das Ziel „Lokaler Ordner“ bezieht sich auf `./output` auf **diesem** Gerät.
 
 #### Optional: Reverse-Proxy mit HTTPS
 
@@ -176,8 +178,7 @@ docker compose logs -f
 In der Weboberfläche unter **System** erscheint der Processor jetzt als „online“.
 
 Hinweise:
-- Speicherziele werden **vom Processor aus** angesprochen – er braucht also Netzwerkzugriff auf Nextcloud, NAS usw.
-- Das Ziel „Lokaler Ordner“ bezieht sich auf `./output` auf **diesem** Gerät.
+- Der Processor braucht nur den Controller – Speicherziele spricht ausschließlich der Controller an, Zugangsdaten bekommt der Processor nicht.
 - Es dürfen beliebig viele Processoren laufen (z. B. einer auf dem Pi als Reserve und einer auf dem Server) – sie teilen sich die Warteschlange.
 - Weitere OCR-Sprachen: Image selbst bauen mit `docker build -f processor/Dockerfile --build-arg EXTRA_LANGS="fra ita" -t smart-scan-processor .`
 

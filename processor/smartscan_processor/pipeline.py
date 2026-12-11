@@ -190,7 +190,15 @@ class Pipeline:
             if len(docs) > 1 and not naming.uses(template, "n"):
                 base = f"{base}_{n:02d}"
             files = self._export(n, base, formats, final, imgs, text, dpi, proc, out_cfg, ctx, template, ran_ocr)
-            results.append({"n": n, "pages": len(doc), "filename": files[0]["name"], "files": files})
+            # Unterordner je Speicherziel vorberechnen (nur hier ist die erste Textzeile bekannt);
+            # abgelegt wird anschließend vom Controller
+            folders = {}
+            for t in self.job.get("targets", []):
+                try:
+                    folders[str(t["id"])] = naming.render(t.get("path") or "", **ctx)
+                except ValueError as exc:
+                    self.progress("ocr", 100 * n / len(docs), f"Unterordner-Vorlage ungültig: {exc}", "warning")
+            results.append({"n": n, "pages": len(doc), "filename": files[0]["name"], "files": files, "folders": folders})
         self.progress("ocr", 100, f"{sum(len(d['files']) for d in results)} Datei(en) erstellt")
 
         # 5) Ergebnis an Controller (Archiv/Download)
@@ -198,7 +206,7 @@ class Pipeline:
         try:
             meta_docs = []
             for d in results:
-                entry = {"n": d["n"], "pages": d["pages"], "filename": d["filename"], "files": []}
+                entry = {"n": d["n"], "pages": d["pages"], "filename": d["filename"], "files": [], "folders": d["folders"]}
                 for i, f in enumerate(d["files"]):
                     fh = open(f["path"], "rb")
                     handles.append(fh)
@@ -213,41 +221,9 @@ class Pipeline:
             for fh in handles:
                 fh.close()
 
-        # 6) Ablage in alle Ziele
-        deliveries = []
-        tlist = self.job.get("targets", [])
-        total = max(1, len(tlist) * len(results))
-        done = 0
-        for t in tlist:
-            tgt = targets.get(t["type"])
-            for d in results:
-                self.progress("delivery", 100 * done / total, f"{d['filename']} → {t['name']}")
-                folder = naming.render(t.get("path") or "", **dict(base_ctx, pages=d["pages"], n=d["n"]))
-                pending = [(f["path"], f["name"]) for f in d["files"]]
-                res = []
-                for attempt in range(3):
-                    out = tgt.upload_many(t["config"], pending, folder)
-                    res += [x for x in out if x["ok"]]
-                    failed = {x["file"] for x in out if not x["ok"]}
-                    pending = [p for p in pending if p[1] in failed]
-                    if not pending:
-                        break
-                    if attempt == 2:
-                        res += [x for x in out if not x["ok"]]
-                    else:
-                        time.sleep(2 * (attempt + 1))
-                for x in res:
-                    deliveries.append({"target_id": t["id"], "target": t["name"], "document": x["file"],
-                                       "ok": x["ok"], "location": x.get("location"), "error": x.get("error")})
-                done += 1
-                bad = [x for x in res if not x["ok"]]
-                self.progress("delivery", 100 * done / total,
-                              (f"✗ {t['name']}: " + "; ".join(f"{x['file']}: {x['error']}" for x in bad)) if bad
-                              else f"✓ {t['name']}: {len(res)} Datei(en) abgelegt" + (f" ({res[0].get('location')})" if len(res) == 1 else ""),
-                              level="error" if bad else "info")
-
+        # 6) Ablage in die Speicherziele übernimmt der Controller
         self.c.post_json(f"/api/worker/jobs/{self.jid}/complete",
-                         {"deliveries": deliveries, "documents": len(results), "pages_kept": kept,
+                         {"documents": len(results), "pages_kept": kept,
                           "duration_s": round(time.time() - t0, 1)}, retries=5)
 
     # ------------------------------------------------------------ Export

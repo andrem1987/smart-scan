@@ -18,6 +18,8 @@ RETENTION_DAYS = int(_env("RETENTION_DAYS", "14"))
 NODE_OFFLINE_AFTER = int(_env("NODE_OFFLINE_AFTER", "20"))
 PENDING_SCAN_TIMEOUT = int(_env("PENDING_SCAN_TIMEOUT", "120"))
 STALE_PROCESSING_MINUTES = int(_env("STALE_PROCESSING_MINUTES", "30"))
+DELIVERY_WORKERS = max(1, int(_env("DELIVERY_WORKERS", "2")))   # parallele Ablagen (Jobs)
+DELIVERY_RETRIES = max(1, int(_env("DELIVERY_RETRIES", "3")))   # Versuche je Datei und Ziel
 
 
 def ensure_secrets():

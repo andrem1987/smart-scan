@@ -625,6 +625,7 @@ function app() {
       if (r) await this.loadJobs();
     },
     async cancelJob(j) { await this.run(() => api(`/api/jobs/${j.id}/cancel`, { method: 'POST' }), 'Abgebrochen'); },
+    async redeliverJob(j) { await this.run(() => api(`/api/jobs/${j.id}/redeliver`, { method: 'POST' }), 'Ablage wird wiederholt'); this.openJob(j.id); },
     async reprocessJob(j) { await this.run(() => api(`/api/jobs/${j.id}/reprocess`, { method: 'POST' }), 'Neu eingereiht'); this.openJob(j.id); },
     async deleteJob(j) {
       if (!confirm('Job inkl. Rohdaten löschen?')) return;

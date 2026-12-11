@@ -1,6 +1,6 @@
 # Ablauf eines Scans
 
-Ein Scan läuft über drei Stationen: Der **Agent** am Raspberry Pi scannt, der **Controller** koordiniert und zeigt den Fortschritt, der **Processor** bereitet auf und legt ab. Am Beispiel eines Tastendrucks am fi-6130:
+Ein Scan läuft über drei Stationen: Der **Agent** am Raspberry Pi scannt, der **Processor** bereitet auf, der **Controller** koordiniert, zeigt den Fortschritt und legt die fertigen Dateien in den Speicherzielen ab. Am Beispiel eines Tastendrucks am fi-6130:
 
 ```mermaid
 flowchart TD
@@ -10,7 +10,7 @@ flowchart TD
     D["4 · Hochladen<br/><small>Seiten an den Controller</small>"]:::agent
     E["5 · Leerseiten prüfen<br/><small>Rückseiten und Trennblätter</small>"]:::processor
     F["6 · Aufbereiten und OCR<br/><small>Bild verbessern, PDF erzeugen</small>"]:::processor
-    G["7 · Ablegen<br/><small>Nextcloud, SMB, Paperless …</small>"]:::processor
+    G["7 · Ablegen<br/><small>Nextcloud, SMB, Paperless …</small>"]:::controller
     A --> B --> C --> D --> E --> F --> G
 
     classDef agent fill:#E1F5EE,stroke:#0F6E56,color:#085041
@@ -51,7 +51,7 @@ Die Seiten gehen an den Controller. Ist er gerade nicht erreichbar, bleiben sie 
 
 ## 5. Leerseiten prüfen (Processor)
 
-Der Processor holt sich den Job beim Controller ab. Dabei bekommt er auch die Zugangsdaten der Speicherziele, die auf dem Controller verschlüsselt gespeichert sind. Danach bewertet er jede Seite:
+Der Processor holt sich den Job beim Controller ab – mit Seiten und Profileinstellungen, aber ohne Zugangsdaten der Speicherziele. Danach bewertet er jede Seite:
 
 - **Leere Rückseiten** werden entfernt. Lochungen, Randschatten, Staub und durchscheinende Schrift zählen dabei nicht als Inhalt.
 - **Grenzfälle** werden per Texterkennung geprüft. Findet Tesseract Wörter, bleibt die Seite.
@@ -73,13 +73,21 @@ Jede Seite durchläuft diese Kette, jeder Schritt abhängig vom Profil:
 | 6 | Auf Format bringen | Zugabe wieder entfernen, exakt A4 usw. |
 | 7 | S/W-Umwandlung | nur Modus „Schwarz/Weiß“: aus dem Graustufen-Scan |
 
-Danach wird das PDF erzeugt. `ocrmypdf` dreht quer liegende oder auf dem Kopf stehende Seiten, legt die Textebene an und erzeugt PDF/A. Zum Schluss entstehen die weiteren Formate (TIFF, JPG/PNG, TXT), und der Dateiname wird aus der Vorlage berechnet, z. B. `{date}_{title:.50}`.
+Danach wird das PDF erzeugt. `ocrmypdf` dreht quer liegende oder auf dem Kopf stehende Seiten, legt die Textebene an und erzeugt PDF/A. Zum Schluss entstehen die weiteren Formate (TIFF, JPG/PNG, TXT), und Dateiname sowie Unterordner je Speicherziel werden aus den Vorlagen berechnet, z. B. `{date}_{title:.50}` – hier ist die erste Textzeile bekannt.
 
-## 7. Ablegen (Processor)
+Alle Dateien gehen an den Controller; der Processor ist damit fertig und nimmt den nächsten Job.
 
-Die fertigen Dateien gehen zuerst an den Controller, damit sie in der Weboberfläche abrufbar sind. Danach gehen sie an jedes **Speicherziel** des Profils, jeweils in den eingestellten Unterordner. Schlägt eine Übertragung fehl, versucht der Processor es mehrfach erneut.
+## 7. Ablegen (Controller)
+
+Der Controller legt die Dateien selbst in jedem **Speicherziel** des Profils ab, jeweils im vorberechneten Unterordner. Die Zugangsdaten liegen verschlüsselt auf dem Controller und verlassen ihn nicht. *(Ablage)*
+
+- Schlägt eine Übertragung fehl, versucht er es erneut (`DELIVERY_RETRIES`, Standard 3, mit wachsender Pause).
+- Mehrere Jobs werden parallel abgelegt (`DELIVERY_WORKERS`, Standard 2).
+- Wird der Controller während der Ablage neu gestartet, setzt er sie danach automatisch fort.
 
 Ergebnis: *Fertig*, *Teilweise abgelegt* (mindestens ein Ziel ging nicht) oder *Fehler*.
+
+**Erneut ablegen:** Ist eine Ablage fehlgeschlagen (z. B. NAS aus, Passwort geändert), lässt sie sich in der Job-Ansicht wiederholen – ohne neue Verarbeitung. Dabei gelten die aktuellen Speicherziele des Profils; bereits erfolgreich abgelegte Dateien werden übersprungen.
 
 ## Nebenbei
 

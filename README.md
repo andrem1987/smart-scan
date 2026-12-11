@@ -5,10 +5,12 @@ Netzwerk-Scanlösung für Dokumentenscanner (entwickelt für den **Fujitsu fi-61
 ```
 ┌──────────────────────┐        ┌───────────────────────────┐        ┌────────────────────────┐
 │ Agent (Raspberry Pi) │  HTTP  │ Controller (Web-App + API)│  HTTP  │ Processor (OCR-Server) │
-│ SANE · Tasten · Scan │ ─────► │ Profile · Jobs · Status   │ ◄───── │ Leerseiten · OCR · PDF │
-│ Offline-Puffer       │        │ SQLite · Debug-Pakete     │        │ Ablage in Speicherziele│
-└──────────────────────┘        └───────────────────────────┘        └────────────────────────┘
-   1…n pro Standort                   genau 1                          0…n, teilen sich die Queue
+│ SANE · Tasten · Scan │ ─────► │ Profile · Jobs · Status   │ ◄───── │ Leerseiten · Bild · OCR│
+│ Offline-Puffer       │        │ Ablage in Speicherziele   │        │ PDF und Exportformate  │
+└──────────────────────┘        └─────────────┬─────────────┘        └────────────────────────┘
+   1…n pro Standort                   genau 1 │                        0…n, teilen sich die Queue
+                                              ▼
+                              Nextcloud · SMB · SFTP · Paperless …
 ```
 
 Alle drei Dienste sind eigene Container. Sie können zusammen auf einem Gerät laufen (`docker-compose.yml`) oder beliebig verteilt werden (`deploy/*`). Agents und Processoren melden sich selbst beim Controller an – es muss nur `CONTROLLER_URL` und `NODE_TOKEN` stimmen.
@@ -134,6 +136,8 @@ API-Dokumentation: `http://<host>:8080/api/docs`.
 | `ADMIN_USER` / `ADMIN_PASSWORD` | Controller | admin / wird erzeugt | Login; erzeugte Werte stehen in `/data/secrets.env` |
 | `AUTH_DISABLED` | Controller | false | Login abschalten (nur hinter authentifizierendem Proxy) |
 | `RETENTION_DAYS` | Controller | 14 | Rohdaten-Aufbewahrung |
+| `DELIVERY_WORKERS` | Controller | 2 | parallele Ablagen in Speicherziele |
+| `DELIVERY_RETRIES` | Controller | 3 | Versuche je Datei und Ziel (mit wachsender Pause) |
 | `CONTROLLER_URL` | Agent, Processor | http://controller:8080 | Adresse des Controllers |
 | `AGENT_NAME` | Agent | Hostname | Anzeigename (in der Oberfläche änderbar) |
 | `AGENT_ID` | Agent | wird erzeugt | feste Kennung; sonst automatisch in `spool/agent-id` |

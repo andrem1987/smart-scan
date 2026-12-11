@@ -12,8 +12,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from . import db
-from .db import Job, Node, Page, Scanner, Target, utcnow
-from .security import require_node, reveal_target_config
+from .db import Job, Node, Page, Scanner, utcnow
+from . import delivery
+from .security import require_node
 from .services import agent_label, job_dir, update_job
 
 router = APIRouter(prefix="/api/worker", tags=["worker"])
@@ -51,12 +52,10 @@ def claim(body: HeartbeatIn, node_id: str = Depends(require_node), s: Session = 
         job.worker = body.name
         update_job(s, job, state="processing", step="download", percent=0,
                    message=f"Verarbeitung durch Worker „{body.name}“ gestartet")
-    targets = []
-    for t in job.settings.get("output", {}).get("targets", []):
-        tgt = s.get(Target, t.get("target_id"))
-        if tgt:
-            targets.append({"id": tgt.id, "name": tgt.name, "type": tgt.type, "path": t.get("path", ""),
-                            "config": reveal_target_config(tgt.type, tgt.config)})
+    # Speicherziele nur mit Unterordner-Vorlage (für den Pfad mit erster Textzeile) – keine
+    # Zugangsdaten: die Ablage übernimmt der Controller selbst
+    targets = [{"id": int(t.get("target_id") or 0), "path": t.get("path", "")}
+               for t in job.settings.get("output", {}).get("targets", [])]
     sc = s.get(Scanner, job.scanner_id) if job.scanner_id else None
     meta = {"source": job.source, "button": (job.trigger or {}).get("button") or "",
             "function": (job.trigger or {}).get("function"), "seq": (job.trigger or {}).get("seq") or 0,
@@ -101,8 +100,7 @@ def progress(job_id: str, body: ProgressIn, node_id: str = Depends(require_node)
     job = _job(s, job_id)
     if job.state == "cancelled":
         raise HTTPException(409, "Job abgebrochen")
-    state = "delivering" if body.step == "delivery" else "processing"
-    update_job(s, job, state=state, step=body.step, percent=body.percent,
+    update_job(s, job, state="processing", step=body.step, percent=body.percent,
                message=body.message if body.message else None, level=body.level)
     return {"ok": True}
 
@@ -174,7 +172,7 @@ async def documents(job_id: str, request: Request, node_id: str = Depends(requir
 
 
 class CompleteIn(BaseModel):
-    deliveries: list[dict] = []
+    deliveries: list[dict] = []   # veraltet (Processor < 0.2 hat selbst abgelegt) – wird ignoriert
     documents: int = 0
     pages_kept: int = 0
     duration_s: float = 0
@@ -183,20 +181,20 @@ class CompleteIn(BaseModel):
 @router.post("/jobs/{job_id}/complete")
 def complete(job_id: str, body: CompleteIn, node_id: str = Depends(require_node),
              s: Session = Depends(db.get_session)):
+    """Processor ist fertig: Dateien liegen auf dem Controller – jetzt legt der Controller ab."""
     job = _job(s, job_id)
-    job.deliveries = body.deliveries
-    failed = [d for d in body.deliveries if not d.get("ok")]
-    if not body.deliveries:
-        state, msg = "done", "Fertig (kein Speicherziel konfiguriert – PDF nur im Webinterface)"
-    elif failed and len(failed) == len(body.deliveries):
-        state, msg = "failed", "Ablage in allen Zielen fehlgeschlagen"
-    elif failed:
-        state, msg = "partial", f"Teilweise abgelegt – {len(failed)} Ziel(e) fehlgeschlagen"
+    if job.state == "cancelled":
+        return {"ok": True}
+    if body.pages_kept:
+        job.pages_kept = body.pages_kept
+    job.deliveries = []
+    msg = f"Verarbeitung fertig: {body.documents} Dokument(e) in {body.duration_s:.0f}s"
+    if (job.settings or {}).get("output", {}).get("targets") and job.documents:
+        update_job(s, job, state="delivering", step="delivery", percent=0, message=msg + " – Ablage startet")
+        delivery.enqueue(job.id)
     else:
-        state, msg = "done", f"Fertig: {body.documents} Dokument(e), {body.pages_kept} Seiten in {body.duration_s:.0f}s"
-    update_job(s, job, state=state, step="done", percent=100, message=msg,
-               error="; ".join(f"{d['target']}: {d.get('error')}" for d in failed) if failed else "",
-               level="error" if failed else "info")
+        update_job(s, job, state="done", step="done", percent=100,
+                   message=msg + " (kein Speicherziel – Dateien nur im Webinterface)")
     return {"ok": True}
 
 

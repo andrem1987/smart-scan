@@ -104,6 +104,7 @@
       <template x-if="route === 'job' && job">
         <div class="ncg">
           <button class="ncg-btn danger" x-show="active(job)" @click="cancelJob(job)"><span x-html="ic('stop')" style="display:contents"></span><span class="ncg-l">Abbrechen</span></button>
+          <button class="ncg-btn" x-show="!active(job) && job.documents.length && job.deliveries.some(d => !d.ok)" @click="redeliverJob(job)" title="Nur fehlgeschlagene Ablagen wiederholen"><span x-html="ic('upload')" style="display:contents"></span><span class="ncg-l">Erneut ablegen</span></button>
           <button class="ncg-btn" x-show="!active(job) && !job.files_purged" @click="reprocessJob(job)" title="Neu verarbeiten"><span x-html="ic('refresh')" style="display:contents"></span><span class="ncg-l">Neu verarbeiten</span></button>
           <button class="ncg-btn danger" x-show="!active(job)" @click="deleteJob(job)" title="Löschen"><span x-html="ic('trash')" style="display:contents"></span></button>
         </div>
@@ -331,6 +332,9 @@
             <span class="main"><strong x-text="d.target + (d.document ? ' · ' + d.document : '')"></strong><span class="wrap" x-text="d.location || d.error"></span></span><span></span>
           </div>
         </template>
+        <div class="row no-ico" x-show="!active(job) && job.deliveries.some(d => !d.ok)">
+          <span class="main small muted">Fehlgeschlagene Ablagen lassen sich ohne neue Verarbeitung wiederholen – z. B. nachdem Zugangsdaten korrigiert wurden.</span>
+          <button class="btn small" @click="redeliverJob(job)"><span x-html="ic('upload')" style="display:contents"></span>Erneut ablegen</button></div>
         <div class="row no-ico" x-show="!job.documents.length && !job.deliveries.length"><span class="main muted small">Noch kein PDF erzeugt.</span><span></span></div>
       </div>
 

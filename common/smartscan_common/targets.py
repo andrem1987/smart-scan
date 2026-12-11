@@ -70,7 +70,7 @@ class LocalTarget(Target):
     label = "Lokaler Ordner / Volume"
     description = "Ablage in einem in den Container gemounteten Ordner (z. B. Paperless-Consume-Ordner, NAS-Mount)."
     fields = [_f("path", "Basisordner im Container", required=True, default="/output",
-                 help="Muss als Volume in den Processor-Container gemountet sein.")]
+                 help="Muss als Volume in den Controller-Container gemountet sein.")]
 
     def test(self, cfg):
         base = cfg["path"]

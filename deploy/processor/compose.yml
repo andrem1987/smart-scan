@@ -1,4 +1,5 @@
-# Nur der Processor (Leerseiten, OCR, Ablage) – auf einem leistungsstärkeren Server.
+# Nur der Processor (Leerseiten, Bildaufbereitung, OCR) – auf einem leistungsstärkeren Server.
+# Er braucht nur Zugriff auf den Controller; die Ablage in die Speicherziele macht der Controller.
 # Es können beliebig viele Processor-Instanzen laufen; sie teilen sich die Warteschlange.
 services:
   processor:
@@ -11,5 +12,3 @@ services:
       WORKER_NAME: ocr-server
       WORKER_CONCURRENCY: 2        # parallele Jobs
       # OCR_JOBS: 4                # Threads pro Job (Standard: CPU-Kerne / Concurrency)
-    volumes:
-      - ./output:/output

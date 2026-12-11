@@ -1,4 +1,5 @@
-# Nur Weboberfläche + Koordination (Controller).
+# Weboberfläche, Koordination und Ablage in die Speicherziele (Controller).
+# Braucht Netzwerkzugriff auf alle Speicherziele (Nextcloud, NAS, SFTP …).
 services:
   controller:
     image: ghcr.io/andrem1987/smart-scan-controller:latest
@@ -11,5 +12,8 @@ services:
       ADMIN_USER: admin
       ADMIN_PASSWORD: bitte-aendern
       RETENTION_DAYS: 14
+      # DELIVERY_WORKERS: 2        # parallele Ablagen
+      # DELIVERY_RETRIES: 3        # Versuche je Datei und Ziel
     volumes:
       - ./data:/data
+      - ./output:/output           # nur für Speicherziel "Lokaler Ordner"

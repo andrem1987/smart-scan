@@ -645,6 +645,25 @@ def reprocess(job_id: str, s: Session = Depends(db.get_session)):
     return {"ok": True}
 
 
+@router.post("/jobs/{job_id}/redeliver")
+def redeliver(job_id: str, s: Session = Depends(db.get_session)):
+    """Ablage wiederholen, ohne neu zu verarbeiten. Bereits erfolgreich abgelegte Dateien werden
+    übersprungen – es werden nur die Fehlschläge (und neu hinzugefügte Ziele) nachgeholt."""
+    from . import delivery
+    j = s.get(Job, job_id) or _404()
+    if j.state in ("pending", "scanning", "uploading", "queued", "processing", "delivering"):
+        raise HTTPException(409, "Job läuft noch")
+    if not j.documents:
+        raise HTTPException(400, "Keine fertigen Dateien vorhanden – bitte erneut verarbeiten")
+    p = s.get(Profile, j.profile_id) if j.profile_id else None
+    if p:   # aktuelle Ziele des Profils übernehmen (z. B. korrigierte Zugangsdaten, neues Ziel)
+        j.settings = dict(j.settings or {}, output=dict((j.settings or {}).get("output", {}),
+                                                          targets=normalize(p.settings)["output"]["targets"]))
+    update_job(s, j, state="delivering", step="delivery", percent=0, error="", message="Ablage wird wiederholt")
+    delivery.enqueue(j.id)
+    return {"ok": True}
+
+
 @router.delete("/jobs/{job_id}")
 def delete_job(job_id: str, s: Session = Depends(db.get_session)):
     j = s.get(Job, job_id) or _404()

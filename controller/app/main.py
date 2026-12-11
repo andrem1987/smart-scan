@@ -15,6 +15,7 @@ from .api_ui import public as public_router
 from .api_ui import router as ui_router
 from .api_worker import router as worker_router
 from .events import bus
+from . import delivery
 from .services import housekeeping_loop
 
 STATIC = os.path.join(os.path.dirname(__file__), "static")
@@ -26,6 +27,7 @@ async def lifespan(app: FastAPI):
     db.init()
     bus.attach(asyncio.get_running_loop())
     threading.Thread(target=housekeeping_loop, daemon=True, name="housekeeping").start()
+    delivery.start()   # Ablage in die Speicherziele übernimmt der Controller
     print(f"[smart-scan] Controller bereit. Admin-Benutzer: {config.ADMIN_USER}", flush=True)
     yield
 

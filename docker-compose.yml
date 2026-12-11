@@ -16,6 +16,7 @@ services:
       TZ: ${TZ:-Europe/Berlin}
     volumes:
       - ./data/controller:/data
+      - ./data/output:/output        # für Speicherziel "Lokaler Ordner" (Ablage macht der Controller)
 
   processor:
     image: ghcr.io/andrem1987/smart-scan-processor:latest
@@ -27,8 +28,6 @@ services:
       CONTROLLER_URL: http://controller:8080
       WORKER_NAME: ${WORKER_NAME:-local-processor}
       WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-1}
-    volumes:
-      - ./data/output:/output        # für Speicherziel "Lokaler Ordner"
     depends_on: [controller]
 
   agent:
