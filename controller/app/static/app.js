@@ -12,6 +12,19 @@ const STEP_LABELS = {
 };
 const COLOR_LABELS = { bw: 'Schwarz/Weiß (empfohlen für Text)', gray: 'Graustufen', color: 'Farbe',
   lineart: 'Hardware-Lineart (Scanner binarisiert)', halftone: 'Halbton (Raster)' };
+const COLOR_HINTS = {
+  bw: 'Graustufen-Scan, der Processor wandelt in S/W um: beste OCR, kein Durchscheinen.',
+  gray: 'Fotos, Bleistift, Stempel – Abstufungen bleiben erhalten.',
+  color: 'Farbige Dokumente, Logos, Textmarker.',
+  lineart: 'Scanner wandelt selbst in S/W um – Lochungen erscheinen schwarz.',
+  halftone: 'Scanner rastert selbst (ht-type: Diffusion/Dither). OCR schlechter.',
+};
+const FILENAME_TEMPLATES = [
+  { label: 'Datum + Uhrzeit + Profil', t: '{date}_{time}_{profile}' },
+  { label: 'Datum + erste Textzeile', t: '{date}_{title:.50}' },
+  { label: 'Ordner je Monat', t: '{year}/{month}/{date}_{title:.40}' },
+  { label: 'Fortlaufende Nummer', t: '{now:%Y%m%d}_{scanner}_{seq:05d}' },
+];
 const DUPLEX_LABELS = { auto: 'Automatisch erkennen, ob die Rückseite beschrieben ist',
   duplex: 'Immer beidseitig (alle Seiten behalten)', simplex: 'Nur Vorderseite' };
 
@@ -87,7 +100,7 @@ function app() {
     jobs: [], job: null, profiles: [], targets: [], targetTypes: [], defaults: null, stats: {},
     toasts: [], buttonEvents: [], quick: {}, setup: null,
     jobFilter: '', overlayFor: {}, debugImages: 'pixelated', feedbackDays: 30,
-    STATE_LABELS, STEP_LABELS, COLOR_LABELS, DUPLEX_LABELS, NAV, TILE_COLORS, STATE_TINT, EXPORT_FORMATS, ic,
+    STATE_LABELS, STEP_LABELS, COLOR_LABELS, COLOR_HINTS, FILENAME_TEMPLATES, DUPLEX_LABELS, NAV, TILE_COLORS, STATE_TINT, EXPORT_FORMATS, ic,
     appsOpen: false, userOpen: false, theme: 'auto', zoomSrc: null,
     sw: null, pw: null, tf: null,   // Wizards: Scanner, Profil, Speicherziel
     es: null,
@@ -647,7 +660,7 @@ function app() {
             default_profile_id: null },
       };
       if (!this.sw.data.overrides.device_options) this.sw.data.overrides.device_options = {};
-      if (existing) { this.sw.step = 2; this.loadScannerOptions(true); }
+      if (existing) { this.sw.step = 2; this.sw.maxStep = 5; this.loadScannerOptions(true); }
     },
     // Fujitsu: Funktionstaste am Display (1–9, C). Das Backend liefert eine Zahl 0–15;
     // zweistellige Werte entsprechen der Hex-Ziffer am Display (12 → „C“).
@@ -693,9 +706,34 @@ function app() {
       this.sw.data.buttons.sort((a, b) => (a.button + String(a.function ?? 0).padStart(2, '0')).localeCompare(b.button + String(b.function ?? 0).padStart(2, '0')));
       this.toast(`Belegung übernommen${missing.length ? ' – fehlende Profile: ' + missing.join(', ') : ''}`);
     },
-    swSteps() { return ['Gerät wählen', 'Name & Optionen', 'Tasten belegen', 'Geräte-Optionen', 'Prüfen']; },
-    pwVisibleSteps() { return this.pwSteps().map((n, i) => ({ n, i: i + 1 })).filter(x => x.i !== 3 || this.pwNeedsBlank()); },
-    pwStepPos() { const v = this.pwVisibleSteps(); return { pos: v.findIndex(x => x.i === this.pw.step) + 1, total: v.length }; },
+    swSteps() {
+      return [
+        { title: 'Gerät wählen', short: 'Gerät', desc: 'Scanner, den einer der verbundenen Agents gefunden hat.' },
+        { title: 'Allgemein', desc: 'Name, Status und Standard-Profil.' },
+        { title: 'Tasten belegen', short: 'Tasten', desc: 'Welche Taste (und Funktionsnummer am Display) welches Profil startet.' },
+        { title: 'Automatik & Geräte-Optionen', short: 'Automatik', desc: 'Scan beim Einlegen und Optionen nur für diesen Scanner.' },
+        { title: 'Prüfen & speichern', short: 'Prüfen', desc: 'Alles auf einen Blick – „Ändern“ springt direkt zum Schritt.' },
+      ];
+    },
+    // Im Bearbeitungsmodus jeder Schritt, sonst bereits besuchte; ohne Gerät nur Schritt 1
+    swCanGo(n) { return n >= 1 && n <= 5 && (n === 1 || !!this.sw.data.device) && (this.sw.edit || n <= (this.sw.maxStep || 1)); },
+    swGo(n) {
+      if (n < 1 || n > 5 || (!this.sw.data.device && n > 1)) return;
+      if (n > 1 && !this.sw.data.name) return this.toast('Bitte einen Namen eingeben', 'error');
+      this.sw.step = n; this.sw.maxStep = Math.max(this.sw.maxStep || 1, n);
+      this.$nextTick(() => document.querySelector('.sheet-body')?.scrollTo(0, 0));
+    },
+    swReview() {
+      const d = this.sw.data;
+      return [
+        { step: 2, label: 'Name', value: d.name + (d.enabled ? '' : ' (inaktiv)') },
+        { step: 1, label: 'Gerät', value: `${d.device} · Agent ${this.agentDisplay(d.agent_id)}` },
+        { step: 2, label: 'Standard-Profil', value: d.default_profile_id ? this.profileName(d.default_profile_id) : '–' },
+        { step: 3, label: 'Tasten', value: d.buttons.map(b => `${b.button} ${this.functionLabel(b.function)} → ${this.profileName(b.profile_id)}`).join(', ') || 'keine' },
+        { step: 4, label: 'Auto-Scan', value: d.paper_trigger.enabled ? `${this.profileName(d.paper_trigger.profile_id)} nach ${d.paper_trigger.delay_s || 3} s` : 'aus' },
+        { step: 4, label: 'Geräte-Optionen', value: Object.entries(d.overrides.device_options).map(([k, v]) => k + '=' + v).join(', ') || 'keine' },
+      ];
+    },
     unconfiguredDevices() {
       const used = new Set(this.status.scanners.filter(s => !this.sw || s.id !== this.sw.id).map(s => s.agent_id + '|' + s.device));
       const out = [];
@@ -708,7 +746,7 @@ function app() {
       Object.assign(this.sw.data, { agent_id: a.id, device: d.name, vendor: d.vendor, model: d.model,
         name: this.sw.data.name || (`${d.vendor} ${d.model}`.trim() + (multi ? ` (${a.display})` : '')) });
       this.sw.options = null;
-      this.sw.step = 2; this.loadScannerOptions(true);
+      this.sw.step = 2; this.sw.maxStep = Math.max(this.sw.maxStep || 1, 2); this.loadScannerOptions(true);
     },
     async loadScannerOptions(request = false) {
       if (!this.sw) return;
@@ -813,18 +851,54 @@ function app() {
     newProfileWizard(existing = null, forScanner = null) {
       const base = existing ? clone(existing) : { name: '', description: '', settings: clone(this.defaults.defaults), scanner_ids: forScanner ? [forScanner] : [] };
       if (!base.settings.output.formats) base.settings.output.formats = ['pdf'];
-      this.pw = { step: 1, edit: !!existing, id: existing ? existing.id : null, data: base, preview: null,
-        devKey: '', devVal: '', advanced: false, newTarget: { target_id: '', path: '{year}' } };
+      this.pw = { step: 1, maxStep: existing ? 8 : 1, edit: !!existing, id: existing ? existing.id : null, data: base, preview: null,
+        devKey: '', devVal: '', preset: null, varGroup: 'Datum & Zeit', openAdv: false, newTarget: { target_id: '', path: '{year}' } };
+      if (existing) this.refreshPreview();
     },
     applyPreset(p) {
+      this.pw.preset = p.key;
       this.pw.data.settings = clone(p.settings);
+      delete this.pw.data.settings.preset;   // eigenes Profil, keine Vorlage
       if (!this.pw.data.name) this.pw.data.name = p.name;
       if (!this.pw.data.description) this.pw.data.description = p.description;
     },
     pwNeedsBlank() { const s = this.pw.data.settings; return s.scan.duplex === 'auto' || s.processing.split === 'blank_sheet'; },
-    pwSteps() { return ['Grunddaten', 'Scan', 'Leerseiten', 'Verarbeitung', 'Ablage', 'Prüfen']; },
-    pwNext() { this.pw.step++; if (this.pw.step === 3 && !this.pwNeedsBlank()) this.pw.step++; if (this.pw.step >= 5) this.refreshPreview(); },
-    pwPrev() { this.pw.step--; if (this.pw.step === 3 && !this.pwNeedsBlank()) this.pw.step--; },
+    pwSteps() {
+      return [
+        { title: 'Grunddaten', desc: 'Name, optionale Vorlage und für welche Scanner das Profil gilt.' },
+        { title: 'Scannen', desc: 'Was der Scanner liefert: Farbe, Seiten, Auflösung und Format.' },
+        { title: 'Leerseiten & Stapel', short: 'Leerseiten', desc: 'Leere Rückseiten entfernen und Stapel in mehrere Dokumente aufteilen.' },
+        { title: 'Bild verbessern', short: 'Bild', desc: 'Ausrichten, Lochungen und Ränder entfernen, Farbe und Hintergrund.' },
+        { title: 'OCR & Formate', short: 'Formate', desc: 'Texterkennung und welche Dateien erzeugt werden.' },
+        { title: 'Dateiname', desc: 'Wie die Dateien heißen – mit Variablen wie Datum oder erster Textzeile.' },
+        { title: 'Ablage', desc: 'Wohin die fertigen Dateien geschickt werden.' },
+        { title: 'Prüfen & speichern', short: 'Prüfen', desc: 'Alles auf einen Blick – „Ändern“ springt direkt zum Schritt.' },
+      ];
+    },
+    pwCanGo(n) { return n >= 1 && n <= 8 && (this.pw.edit || n <= this.pw.maxStep); },
+    pwGo(n) {
+      if (n < 1 || n > 8) return;
+      if (n > 1 && !this.pw.data.name) return this.toast('Bitte einen Namen eingeben', 'error');
+      this.pw.step = n; this.pw.maxStep = Math.max(this.pw.maxStep, n);
+      if (n >= 6) this.refreshPreview();
+      this.$nextTick(() => document.querySelector('.sheet-body')?.scrollTo(0, 0));
+    },
+    pwReview() {
+      const s = this.pw.data.settings, pr = s.processing;
+      const img = [pr.deskew && 'ausrichten', pr.rotate && 'drehen', pr.holes && 'Lochungen entfernen', pr.edges && 'Ränder',
+        pr.clean && 'unpaper', s.scan.color === 'color' && pr.white_balance && 'Weißabgleich',
+        ['color', 'gray'].includes(s.scan.color) && pr.background !== 'aus' && `Hintergrund ${pr.background}`].filter(Boolean);
+      return [
+        { step: 1, label: 'Name', value: this.pw.data.name + (this.pw.data.description ? ' – ' + this.pw.data.description : '') },
+        { step: 1, label: 'Scanner', value: this.pw.data.scanner_ids.length ? this.pw.data.scanner_ids.map(id => (this.scannerById(id) || { name: '#' + id }).name).join(', ') : 'alle' },
+        { step: 2, label: 'Scannen', value: this.profileSummary(s) },
+        { step: 3, label: 'Leerseiten', value: (this.pwNeedsBlank() ? 'Empfindlichkeit ' + s.blank.sensitivity : 'keine Erkennung') + (pr.split === 'blank_sheet' ? ' · Stapel aufteilen' : '') },
+        { step: 4, label: 'Bild', value: img.join(', ') || 'unverändert' },
+        { step: 5, label: 'OCR & Formate', value: (pr.ocr ? 'OCR ' + pr.languages : 'ohne OCR') + ' · ' + s.output.formats.map(f => f.toUpperCase()).join(', ') + (pr.pdfa ? ' · PDF/A' : '') },
+        { step: 6, label: 'Dateiname', value: this.pw.preview && this.pw.preview.ok ? this.previewFiles().join(', ') : s.output.filename },
+        { step: 7, label: 'Ablage', value: s.output.targets.map(t => this.targetName(t.target_id) + (t.path ? ' / ' + t.path : '')).join(', ') || 'nur Webinterface' },
+      ];
+    },
     toggleFormat(id) {
       const f = this.pw.data.settings.output.formats, i = f.indexOf(id);
       if (i >= 0) { if (f.length > 1) f.splice(i, 1); else this.toast('Mindestens ein Format ist nötig', 'error'); }
@@ -843,9 +917,11 @@ function app() {
       return Object.entries(g).map(([name, vars]) => ({ name, vars }));
     },
     insertVar(name) {
-      const el = this.$refs.fname, o = this.pw.data.settings.output, tok = '{' + name + '}';
+      const el = this.$refs.fname, o = this.pw.data.settings.output;
       const start = el && el.selectionStart != null ? el.selectionStart : o.filename.length;
       const end = el && el.selectionEnd != null ? el.selectionEnd : start;
+      // direkt hinter einer anderen Variable mit „_“ trennen
+      const tok = (o.filename[start - 1] === '}' ? '_' : '') + '{' + name + '}';
       o.filename = o.filename.slice(0, start) + tok + o.filename.slice(end);
       this.$nextTick(() => { if (el) { el.focus(); el.setSelectionRange(start + tok.length, start + tok.length); } });
       this.refreshPreview();

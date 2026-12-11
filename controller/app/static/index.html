@@ -692,12 +692,17 @@
 <template x-if="sw">
 <div class="sheet-bg" @keydown.escape.window="sw = null">
   <div class="sheet wide">
-    <div class="sheet-head"><h2 x-text="sw.edit ? 'Scanner bearbeiten' : 'Scanner hinzufügen'"></h2><button class="iconbtn ghost" @click="sw = null" x-html="ic('x')"></button></div>
-    <div class="sheet-steps">
-      <div class="lbl"><span x-text="`Schritt ${sw.step} von 5`"></span><b x-text="swSteps()[sw.step - 1]"></b></div>
-      <div class="progress"><div :style="`width:${sw.step * 20}%`"></div></div>
-    </div>
+    <div class="sheet-head"><h2 x-text="sw.edit ? 'Scanner bearbeiten: ' + (sw.data.name || '') : 'Scanner hinzufügen'"></h2><button class="iconbtn ghost" @click="sw = null" x-html="ic('x')"></button></div>
+    <nav class="stepper" aria-label="Schritte">
+      <template x-for="(st, i) in swSteps()" :key="i">
+        <button type="button" class="st" :class="{ cur: sw.step === i + 1, done: i + 1 < sw.step || (sw.edit && sw.step !== i + 1) }"
+                :disabled="!swCanGo(i + 1)" @click="swGo(i + 1)" :aria-current="sw.step === i + 1 ? 'step' : null" :title="st.title">
+          <span class="n" x-text="i + 1"></span><span class="t" x-text="st.short || st.title"></span></button>
+      </template>
+    </nav>
     <div class="sheet-body">
+      <div class="step-title"><h3 x-text="swSteps()[sw.step - 1].title"></h3><p x-text="swSteps()[sw.step - 1].desc"></p></div>
+
       <div x-show="sw.step === 1">
         <p class="small muted" x-text="sw.edit ? 'Anderes Gerät oder anderen Agent (Raspberry Pi) wählen – Name und Tastenbelegung bleiben erhalten.' : 'Geräte, die von den verbundenen Agents gefunden wurden:'"></p>
         <template x-for="a in status.agents" :key="a.id">
@@ -720,25 +725,21 @@
       </div>
 
       <div x-show="sw.step === 2">
-        <label class="field"><span>Name</span><input class="input" x-model="sw.data.name"><small x-text="`${sw.data.device} · Agent ${agentDisplay(sw.data.agent_id)}`"></small></label>
-        <button class="linkbtn small" x-show="sw.edit" @click="sw.step = 1" style="margin:-6px 0 10px">Anderes Gerät / anderen Agent wählen …</button>
-        <label class="switch first"><span><b>Aktiv</b><small>Tasten und Scans aus dem Webinterface erlaubt</small></span><input type="checkbox" x-model="sw.data.enabled"></label>
-        <label class="field" style="margin-top:8px"><span>Standard-Profil für „Scannen“</span>
-          <select class="input" x-model="sw.data.default_profile_id"><option value="">–</option><template x-for="p in profiles"><option :value="p.id" x-text="p.name" :selected="p.id == sw.data.default_profile_id"></option></template></select></label>
-        <h3>Vom Gerät gemeldete Optionen</h3>
-        <p class="small muted" x-show="sw.optLoading">Optionen werden vom Agent abgefragt …</p>
+        <label class="field"><span>Name</span><input class="input" x-model="sw.data.name"></label>
+        <div class="info-card">
+          <span class="ico tint" style="--tc:#d0782a" x-html="ic('scanner')"></span>
+          <div><b x-text="`${sw.data.vendor || ''} ${sw.data.model || ''}`.trim() || sw.data.device"></b>
+            <div class="small muted" x-text="sw.data.device"></div>
+            <div class="small muted" x-text="'Agent: ' + agentDisplay(sw.data.agent_id)"></div>
+            <div class="small" style="margin-top:4px" x-show="sw.options && sw.options.options">Tasten/Sensoren: <b x-text="swSensors().map(o => o.name).join(', ') || '–'"></b></div>
+            <div class="small muted" x-show="sw.optLoading">Fähigkeiten werden vom Agent abgefragt …</div></div>
+          <button class="btn small" x-show="sw.edit" @click="swGo(1)">Ändern</button>
+        </div>
         <div class="notice err small" x-show="sw.options && sw.options.error" x-text="sw.options && sw.options.error"></div>
-        <template x-if="sw.options && sw.options.options && sw.options.options.length">
-          <div>
-            <p class="small">Tasten/Sensoren: <b x-text="swSensors().map(o => o.name).join(', ')"></b></p>
-            <button class="btn small" @click="sw.showAllOptions = !sw.showAllOptions" x-text="sw.showAllOptions ? 'Optionen ausblenden' : `Alle ${swSettable().length} Optionen anzeigen`"></button>
-            <div class="scroll-x" x-show="sw.showAllOptions" style="margin-top:8px">
-              <table class="plain"><thead><tr><th>Option</th><th>Wert</th><th>Erlaubt</th></tr></thead>
-                <template x-for="o in swSettable()"><tr :class="{ muted: !o.active }"><td><code x-text="o.name"></code><div class="xs muted" x-text="o.title"></div></td>
-                  <td x-text="o.value ?? ''"></td><td x-text="o.choices ? o.choices.join(' | ') : (o.range ? `${o.range.min} … ${o.range.max}` : o.type)"></td></tr></template></table>
-            </div>
-          </div>
-        </template>
+        <label class="switch first" style="margin-top:12px"><span><b>Aktiv</b><small>Tasten und Scans aus dem Webinterface erlaubt</small></span><input type="checkbox" x-model="sw.data.enabled"></label>
+        <label class="field" style="margin-top:8px"><span>Standard-Profil</span>
+          <select class="input" x-model="sw.data.default_profile_id"><option value="">–</option><template x-for="p in profiles"><option :value="p.id" x-text="p.name" :selected="p.id == sw.data.default_profile_id"></option></template></select>
+          <small>Wird für „Scannen“ im Webinterface vorgeschlagen.</small></label>
       </div>
 
       <div x-show="sw.step === 3">
@@ -759,7 +760,7 @@
             <button class="btn small" @click="simulateButton('scan', sw.manual.function || 1)">Scan</button>
             <button class="btn small" @click="simulateButton('email', sw.manual.function || 1)">Send to</button></div>
         </div>
-        <div class="section-head" style="margin:18px 2px 8px"><h3 style="margin:0">Belegung</h3>
+        <div class="section-head" style="margin:18px 2px 8px"><div class="grp" style="margin:0">Belegung</div>
           <button class="btn small" x-show="swHasFunction() || !sw.options" @click="suggestScriptMapping()" title="Scan + Funktion 1–5 wie im bisherigen scanbd-Script"><span x-html="ic('bolt')" style="display:contents"></span>Wie bisheriges Script</button></div>
         <div class="map-head"><span>Taste</span><span>Funktion</span><span>Profil</span><span></span></div>
         <div class="edit-rows">
@@ -787,16 +788,17 @@
         </div>
         <p class="small bad" style="margin:6px 2px 0" x-show="sw.data.buttons.some(b => isDuplicateMapping(b))">Rot markierte Zeilen belegen dieselbe Taste und Funktion doppelt – bitte eine davon ändern oder entfernen.</p>
         <p class="small muted" style="margin-top:10px">fi-6130: <code>scan</code> = „Scan“, <code>email</code> = „Send to“. Mit der Function-Taste (1–9, C) ergeben sich bis zu 20 Belegungen. „beliebig“ gilt für alle Anzeigen ohne eigene Belegung. Am zuverlässigsten: Ziffer am Display wählen und die Taste drücken – dann übernimmt der Wizard den exakten Wert.</p>
-        <h3>Automatisch scannen beim Einlegen</h3>
-        <label class="switch first"><span><b>Scan starten, sobald Papier im Einzug liegt</b><small>Sensor page-loaded</small></span><input type="checkbox" x-model="sw.data.paper_trigger.enabled"></label>
-        <div class="edit-row" x-show="sw.data.paper_trigger.enabled" style="grid-template-columns: minmax(0,1fr) 110px">
-          <select class="input sm" x-model="sw.data.paper_trigger.profile_id"><option value="">Profil …</option><template x-for="p in profiles"><option :value="p.id" x-text="p.name" :selected="p.id == sw.data.paper_trigger.profile_id"></option></template></select>
-          <input class="input sm" type="number" min="1" max="30" x-model.number="sw.data.paper_trigger.delay_s" title="Verzögerung in Sekunden">
-        </div>
       </div>
 
       <div x-show="sw.step === 4">
-        <p class="small">Optional: Geräte-Optionen <b>nur für diesen Scanner</b>, die die Werte aus dem Profil überschreiben (z. B. <code>df-action</code>). Unbekannte Optionen werden beim Scannen übersprungen.</p>
+        <div class="grp" style="margin-top:0">Automatisch scannen beim Einlegen</div>
+        <label class="switch first"><span><b>Scan starten, sobald Papier im Einzug liegt</b><small>Nutzt den Sensor <code>page-loaded</code> des Scanners</small></span><input type="checkbox" x-model="sw.data.paper_trigger.enabled"></label>
+        <div class="grid2" x-show="sw.data.paper_trigger.enabled" style="margin-top:8px">
+          <label class="field"><span>Profil</span><select class="input" x-model="sw.data.paper_trigger.profile_id"><option value="">Profil …</option><template x-for="p in profiles"><option :value="p.id" x-text="p.name" :selected="p.id == sw.data.paper_trigger.profile_id"></option></template></select></label>
+          <label class="field"><span>Verzögerung (Sekunden)</span><input class="input" type="number" min="1" max="30" x-model.number="sw.data.paper_trigger.delay_s"></label>
+        </div>
+        <div class="grp">Geräte-Optionen nur für diesen Scanner</div>
+        <p class="small muted" style="margin:0 2px 8px">Überschreiben die Werte aus dem Profil, z. B. <code>df-action</code>. Unbekannte Optionen werden beim Scannen übersprungen.</p>
         <div class="edit-rows">
           <template x-for="(v, k) in sw.data.overrides.device_options"><div class="edit-row"><code x-text="k" style="align-self:center"></code>
             <input class="input sm" x-model="sw.data.overrides.device_options[k]">
@@ -807,24 +809,32 @@
             <span class="draft-hint" title="Wird übernommen, sobald Option und Wert ausgefüllt sind" x-html="ic('plus')"></span>
           </div>
         </div>
+        <template x-if="sw.options && sw.options.options && sw.options.options.length">
+          <details class="adv">
+            <summary x-text="`Vom Gerät gemeldete Optionen (${swSettable().length})`"></summary>
+            <div class="scroll-x">
+              <table class="plain"><thead><tr><th>Option</th><th>Wert</th><th>Erlaubt</th></tr></thead>
+                <template x-for="o in swSettable()"><tr :class="{ muted: !o.active }"><td><code x-text="o.name"></code><div class="xs muted" x-text="o.title"></div></td>
+                  <td x-text="o.value ?? ''"></td><td x-text="o.choices ? o.choices.join(' | ') : (o.range ? `${o.range.min} … ${o.range.max}` : o.type)"></td></tr></template></table>
+            </div>
+          </details>
+        </template>
       </div>
 
       <div x-show="sw.step === 5">
-        <dl class="kv-list">
-          <dt>Name</dt><dd x-text="sw.data.name"></dd>
-          <dt>Gerät</dt><dd x-text="sw.data.device"></dd>
-          <dt>Agent</dt><dd x-text="agentDisplay(sw.data.agent_id)"></dd>
-          <dt>Tasten</dt><dd x-text="sw.data.buttons.map(b => `${b.button} ${functionLabel(b.function)} → ${profileName(b.profile_id)}`).join(', ') || 'keine'"></dd>
-          <dt>Auto-Scan</dt><dd x-text="sw.data.paper_trigger.enabled ? profileName(sw.data.paper_trigger.profile_id) : 'aus'"></dd>
-          <dt>Overrides</dt><dd x-text="Object.entries(sw.data.overrides.device_options).map(([k, v]) => k + '=' + v).join(', ') || 'keine'"></dd>
-        </dl>
+        <div class="review">
+          <template x-for="r in swReview()" :key="r.label">
+            <div class="review-row"><div class="rl" x-text="r.label"></div><div class="rv" x-text="r.value"></div>
+              <button type="button" class="linkbtn small" @click="swGo(r.step)">Ändern</button></div>
+          </template>
+        </div>
       </div>
     </div>
     <div class="sheet-foot">
-      <button class="btn" @click="sw.step--" x-show="sw.step > 1">Zurück</button>
+      <button class="btn" @click="swGo(sw.step - 1)" x-show="sw.step > 1">Zurück</button>
       <span class="spacer"></span>
       <button class="btn" @click="saveScanner()" x-show="sw.edit && sw.step < 5">Speichern</button>
-      <button class="btn primary" @click="sw.step++" x-show="sw.step > 1 && sw.step < 5" :disabled="!sw.data.name">Weiter</button>
+      <button class="btn primary" @click="swGo(sw.step + 1)" x-show="sw.step > 1 && sw.step < 5" :disabled="!sw.data.name">Weiter</button>
       <button class="btn primary" @click="saveScanner()" x-show="sw.step === 5">Speichern</button>
     </div>
   </div>
@@ -835,19 +845,28 @@
 <template x-if="pw">
 <div class="sheet-bg" @keydown.escape.window="pw = null">
   <div class="sheet wide">
-    <div class="sheet-head"><h2 x-text="pw.edit ? 'Profil bearbeiten' : 'Profil erstellen'"></h2><button class="iconbtn ghost" @click="pw = null" x-html="ic('x')"></button></div>
-    <div class="sheet-steps">
-      <div class="lbl"><span x-text="`Schritt ${pwStepPos().pos} von ${pwStepPos().total}`"></span><b x-text="pwSteps()[pw.step - 1]"></b></div>
-      <div class="progress"><div :style="`width:${pwStepPos().pos / pwStepPos().total * 100}%`"></div></div>
-    </div>
+    <div class="sheet-head"><h2 x-text="pw.edit ? 'Profil bearbeiten: ' + (pw.data.name || '') : 'Profil erstellen'"></h2><button class="iconbtn ghost" @click="pw = null" x-html="ic('x')"></button></div>
+    <nav class="stepper" aria-label="Schritte">
+      <template x-for="(st, i) in pwSteps()" :key="i">
+        <button type="button" class="st" :class="{ cur: pw.step === i + 1, done: i + 1 < pw.step || (pw.edit && pw.step !== i + 1) }"
+                :disabled="!pwCanGo(i + 1)" @click="pwGo(i + 1)" :aria-current="pw.step === i + 1 ? 'step' : null" :title="st.title">
+          <span class="n" x-text="i + 1"></span><span class="t" x-text="st.short || st.title"></span></button>
+      </template>
+    </nav>
     <div class="sheet-body">
+      <div class="step-title"><h3 x-text="pwSteps()[pw.step - 1].title"></h3><p x-text="pwSteps()[pw.step - 1].desc"></p></div>
+
+      <!-- 1 Grunddaten -->
       <div x-show="pw.step === 1">
+        <label class="field"><span>Name</span><input class="input" x-model="pw.data.name" placeholder="z. B. Briefe S/W"></label>
+        <label class="field"><span>Beschreibung <i class="muted">(optional)</i></span><input class="input" x-model="pw.data.description"></label>
         <template x-if="!pw.edit"><div>
-          <div class="grp" style="margin-top:0">Vorlage (optional)</div>
-          <template x-for="p in defaults.presets"><button type="button" class="pick" :aria-pressed="pw.data.name === p.name" @click="applyPreset(p)"><span class="box"></span><span><b x-text="p.name"></b><small x-text="p.description"></small></span></button></template>
+          <div class="grp">Mit einer Vorlage starten <i class="muted" style="text-transform:none; letter-spacing:0">(optional)</i></div>
+          <div class="preset-grid">
+            <template x-for="p in defaults.presets" :key="p.key"><button type="button" class="preset" :aria-pressed="pw.preset === p.key" @click="applyPreset(p)">
+              <b x-text="p.name"></b><small x-text="profileSummary(p.settings)"></small></button></template>
+          </div>
         </div></template>
-        <label class="field" style="margin-top:8px"><span>Name</span><input class="input" x-model="pw.data.name"></label>
-        <label class="field"><span>Beschreibung</span><input class="input" x-model="pw.data.description"></label>
         <div class="grp">Verfügbar für</div>
         <label class="switch first"><span><b>Alle Scanner</b><small>Profil erscheint unter jedem Scanner</small></span>
           <input type="checkbox" :checked="!pw.data.scanner_ids.length" @change="pw.data.scanner_ids = $event.target.checked ? [] : status.scanners.slice(0, 1).map(s => s.id)"></label>
@@ -857,39 +876,39 @@
         </template>
       </div>
 
+      <!-- 2 Scannen -->
       <div x-show="pw.step === 2">
-        <div class="field"><span>Farbmodus</span>
+        <div class="grp" style="margin-top:0">Farbmodus</div>
+        <div class="opt-grid">
           <template x-for="(l, k) in COLOR_LABELS"><button type="button" class="pick" :aria-pressed="pw.data.settings.scan.color === k" @click="pw.data.settings.scan.color = k"><span class="box"></span><span><b x-text="l"></b>
-            <small x-show="k === 'bw'">Scanner liefert Graustufen, der Processor wandelt mit Hintergrundausgleich in S/W um: bessere OCR, kein Durchscheinen.</small>
-            <small x-show="k === 'lineart'">Kleinere Übertragung, aber Lochungen erscheinen schwarz und Durchscheinen wird zu Punkten.</small>
-            <small x-show="k === 'halftone'">Der Scanner rastert selbst (keine Nachbearbeitung). Verfahren über die Geräte-Option <code>ht-type</code>: <code>Diffusion</code> = körnig, <code>Dither</code> = regelmäßiges Schraffur-Raster mit Muster <code>ht-pattern</code>. OCR funktioniert damit schlechter.</small></span></button></template>
+            <small x-text="COLOR_HINTS[k]"></small></span></button></template>
         </div>
-        <div class="field"><span>Seiten</span>
-          <template x-for="(l, k) in DUPLEX_LABELS"><button type="button" class="pick" :aria-pressed="pw.data.settings.scan.duplex === k" @click="pw.data.settings.scan.duplex = k"><span class="box"></span><span><b x-text="l"></b></span></button></template>
-        </div>
-        <div class="grid2">
+        <div class="grp">Seiten</div>
+        <template x-for="(l, k) in DUPLEX_LABELS"><button type="button" class="pick" :aria-pressed="pw.data.settings.scan.duplex === k" @click="pw.data.settings.scan.duplex = k"><span class="box"></span><span><b x-text="l"></b></span></button></template>
+        <div class="grid2" style="margin-top:6px">
           <label class="field"><span>Auflösung</span>
             <select class="input" x-model.number="pw.data.settings.scan.resolution"><template x-for="r in [150, 200, 240, 300, 400, 600]"><option :value="r" x-text="r + ' dpi' + (r === 300 ? ' (empfohlen)' : '')" :selected="r == pw.data.settings.scan.resolution"></option></template></select></label>
           <label class="field"><span>Papierformat</span>
             <select class="input" x-model="pw.data.settings.scan.paper"><template x-for="p in defaults.paper_sizes"><option :value="p" x-text="p === 'auto' ? 'Automatische Länge (Belege)' : p" :selected="p === pw.data.settings.scan.paper"></option></template></select></label>
         </div>
-        <button class="linkbtn" @click="pw.advanced = !pw.advanced" x-text="(pw.advanced ? '▾' : '▸') + ' Erweiterte Scan-Optionen'"></button>
-        <div x-show="pw.advanced" style="margin-top:10px">
+        <template x-if="pw.data.settings.scan.paper !== 'auto'"><div>
+          <div class="grp">Seitenlänge</div>
+          <label class="switch first"><span><b>Papierende automatisch erkennen</b><small>Der Scanner stoppt am tatsächlichen Blattende (<code>ald</code>) – unten wird nichts abgeschnitten.</small></span>
+            <input type="checkbox" x-model="pw.data.settings.scan.auto_length"></label>
+          <label class="switch"><span><b>Ergebnis exakt auf <span x-text="pw.data.settings.scan.paper"></span> bringen</b><small>Fehlende Millimeter werden in Papierfarbe ergänzt, leere Überlänge abgeschnitten.</small></span>
+            <input type="checkbox" x-model="pw.data.settings.scan.fit_format"></label>
+          <label class="field" style="margin-top:8px"><span>Zugabe unten (mm)</span><input class="input" type="number" min="0" max="50" step="1" x-model.number="pw.data.settings.scan.extra_length_mm" style="max-width:140px">
+            <small>Scanbereich ist so viel länger als das Format, damit schräg eingezogene Blätter vollständig erfasst werden. Standard 10, 0 = exakt.</small></label>
+        </div></template>
+        <details class="adv" :open="pw.openAdv">
+          <summary>Erweitert: Helligkeit, Kontrast, Geräte-Optionen</summary>
           <div class="grid2">
             <label class="field"><span>Helligkeit (−127…127)</span><input class="input" type="number" inputmode="numeric" min="-127" max="127" x-model="pw.data.settings.scan.brightness"></label>
             <label class="field"><span>Kontrast (−127…127)</span><input class="input" type="number" inputmode="numeric" min="-127" max="127" x-model="pw.data.settings.scan.contrast"></label>
             <label class="field" x-show="pw.data.settings.scan.color === 'lineart'"><span>Schwellwert (0…255)</span><input class="input" type="number" min="0" max="255" x-model="pw.data.settings.scan.threshold" placeholder="Gerät"></label>
           </div>
-          <div x-show="pw.data.settings.scan.paper !== 'auto'">
-            <label class="switch first"><span><b>Papierende automatisch erkennen</b><small>Der Scanner stoppt am tatsächlichen Blattende (Option <code>ald</code>) – nichts wird abgeschnitten, keine Leerfläche unten.</small></span>
-              <input type="checkbox" x-model="pw.data.settings.scan.auto_length"></label>
-            <label class="field"><span>Zugabe unten (mm)</span><input class="input" type="number" min="0" max="50" step="1" x-model.number="pw.data.settings.scan.extra_length_mm">
-              <small>Der Scanbereich ist um diesen Wert länger als das Format, damit schräg oder spät eingezogene Blätter unten vollständig erfasst werden. Standard 10 mm, 0 = exakt Formatlänge.</small></label>
-            <label class="switch"><span><b>Ergebnis exakt auf das Format bringen</b><small>Fehlende Millimeter werden in Papierfarbe ergänzt, leere Überlänge abgeschnitten – jede Seite ist danach genau <span x-text="pw.data.settings.scan.paper"></span>. Ausgeschaltet bleibt die Seite so lang, wie sie gescannt wurde (mit Zugabe bzw. tatsächlicher Blattlänge).</small></span>
-              <input type="checkbox" x-model="pw.data.settings.scan.fit_format"></label>
-          </div>
           <div class="grp">Geräte-Optionen</div>
-          <p class="small muted">Werden nur gesetzt, wenn der jeweilige Scanner die Option kennt.</p>
+          <p class="small muted" style="margin:0 2px 8px">Werden nur gesetzt, wenn der Scanner die Option kennt.</p>
           <div class="edit-rows">
             <template x-for="(v, k) in pw.data.settings.scan.device_options"><div class="edit-row"><code x-text="k" style="align-self:center"></code><input class="input sm" x-model="pw.data.settings.scan.device_options[k]">
               <button class="iconbtn danger" @click="delete pw.data.settings.scan.device_options[k]" x-html="ic('trash')"></button></div></template>
@@ -897,55 +916,116 @@
               <input class="input sm" placeholder="Wert" x-model="pw.devVal" @change="pw.devKey && pw.devVal !== '' && addDevOpt()">
               <span class="draft-hint" title="Wird übernommen, sobald Option und Wert ausgefüllt sind" x-html="ic('plus')"></span></div>
           </div>
-          <label class="field" style="margin-top:12px"><span>Zusätzliche scanimage-Argumente (Experten)</span><input class="input" x-model="pw.data.settings.scan.extra_args" placeholder="--swdespeck 2"></label>
-        </div>
+          <label class="field" style="margin-top:12px"><span>Zusätzliche scanimage-Argumente</span><input class="input" x-model="pw.data.settings.scan.extra_args" placeholder="--swdespeck 2"></label>
+        </details>
       </div>
 
+      <!-- 3 Leerseiten & Stapel -->
       <div x-show="pw.step === 3">
-        <p class="small">Ignoriert Lochungen, Randschatten, Staub und durchscheinende Schrift. Im Zweifel bleibt eine Seite erhalten.</p>
-        <div class="field"><span>Empfindlichkeit</span>
-          <div class="seg wide"><template x-for="k in ['niedrig', 'normal', 'hoch']"><button class="seg-btn" :aria-pressed="pw.data.settings.blank.sensitivity === k" @click="pw.data.settings.blank.sensitivity = k" x-text="k.charAt(0).toUpperCase() + k.slice(1)"></button></template></div>
-          <small x-text="{ niedrig: 'Entfernt mehr – nur deutlich beschriebene Rückseiten bleiben.', normal: 'Empfohlen.', hoch: 'Behält schon kleine Notizen, Stempel und Seitenzahlen.' }[pw.data.settings.blank.sensitivity]"></small>
-        </div>
-        <label class="switch first"><span><b>Lochungen ignorieren</b></span><input type="checkbox" x-model="pw.data.settings.blank.remove_holes"></label>
-        <label class="switch"><span><b>Grenzfälle per Texterkennung prüfen</b><small>Findet Tesseract Wörter, bleibt die Seite</small></span><input type="checkbox" x-model="pw.data.settings.blank.ocr_verify"></label>
-        <label class="switch"><span><b>Auch leere Vorderseiten entfernen</b></span><input type="checkbox" x-model="pw.data.settings.blank.check_fronts"></label>
-        <button class="linkbtn" @click="pw.advanced = !pw.advanced" x-text="(pw.advanced ? '▾' : '▸') + ' Schwellwerte'"></button>
-        <div x-show="pw.advanced" class="grid2" style="margin-top:10px">
-          <label class="field"><span>Ignorierter Rand (mm)</span><input class="input" type="number" step="0.5" x-model="pw.data.settings.blank.margin_mm"></label>
-          <label class="field"><span>Tintenanteil</span><input class="input" type="number" step="0.0001" placeholder="z. B. 0.0008" x-model="pw.data.settings.blank.ink_ratio"></label>
-          <label class="field"><span>Blockdichte 10×10 mm</span><input class="input" type="number" step="0.001" placeholder="z. B. 0.02" x-model="pw.data.settings.blank.block_density"></label>
-          <label class="field"><span>Textähnliche Flächen</span><input class="input" type="number" placeholder="z. B. 10" x-model="pw.data.settings.blank.text_components"></label>
-        </div>
+        <div class="grp" style="margin-top:0">Aufteilung</div>
+        <button type="button" class="pick" :aria-pressed="pw.data.settings.processing.split === 'none'" @click="pw.data.settings.processing.split = 'none'"><span class="box"></span><span><b>Ein Scan = ein Dokument</b></span></button>
+        <button type="button" class="pick" :aria-pressed="pw.data.settings.processing.split === 'blank_sheet'" @click="pw.data.settings.processing.split = 'blank_sheet'"><span class="box"></span><span><b>Stapel aufteilen</b><small>Ein beidseitig leeres Blatt trennt die Dokumente</small></span></button>
+        <template x-if="pwNeedsBlank()"><div>
+          <div class="grp">Leerseiten-Erkennung</div>
+          <p class="small muted" style="margin:0 2px 10px">Ignoriert Lochungen, Randschatten, Staub und durchscheinende Schrift. Im Zweifel bleibt eine Seite erhalten.</p>
+          <div class="field"><span>Empfindlichkeit</span>
+            <div><div class="seg"><template x-for="k in ['niedrig', 'normal', 'hoch']"><button type="button" class="seg-btn" :aria-pressed="pw.data.settings.blank.sensitivity === k" @click="pw.data.settings.blank.sensitivity = k" x-text="k.charAt(0).toUpperCase() + k.slice(1)"></button></template></div></div>
+            <small x-text="{ niedrig: 'Entfernt mehr – nur deutlich beschriebene Rückseiten bleiben.', normal: 'Empfohlen.', hoch: 'Behält schon kleine Notizen, Stempel und Seitenzahlen.' }[pw.data.settings.blank.sensitivity]"></small>
+          </div>
+          <label class="switch first"><span><b>Lochungen bei der Erkennung ignorieren</b></span><input type="checkbox" x-model="pw.data.settings.blank.remove_holes"></label>
+          <label class="switch"><span><b>Grenzfälle per Texterkennung prüfen</b><small>Findet Tesseract Wörter, bleibt die Seite</small></span><input type="checkbox" x-model="pw.data.settings.blank.ocr_verify"></label>
+          <label class="switch"><span><b>Auch leere Vorderseiten entfernen</b></span><input type="checkbox" x-model="pw.data.settings.blank.check_fronts"></label>
+          <details class="adv">
+            <summary>Schwellwerte für Experten</summary>
+            <div class="grid2">
+              <label class="field"><span>Ignorierter Rand (mm)</span><input class="input" type="number" step="0.5" x-model="pw.data.settings.blank.margin_mm"></label>
+              <label class="field"><span>Tintenanteil</span><input class="input" type="number" step="0.0001" placeholder="z. B. 0.0008" x-model="pw.data.settings.blank.ink_ratio"></label>
+              <label class="field"><span>Blockdichte 10×10 mm</span><input class="input" type="number" step="0.001" placeholder="z. B. 0.02" x-model="pw.data.settings.blank.block_density"></label>
+              <label class="field"><span>Textähnliche Flächen</span><input class="input" type="number" placeholder="z. B. 10" x-model="pw.data.settings.blank.text_components"></label>
+            </div>
+          </details>
+        </div></template>
+        <div class="notice small" x-show="!pwNeedsBlank()">Leerseiten-Erkennung ist nicht nötig: Unter „Seiten“ ist „<span x-text="DUPLEX_LABELS[pw.data.settings.scan.duplex]"></span>“ gewählt und Stapel werden nicht aufgeteilt.</div>
       </div>
 
+      <!-- 4 Bild verbessern -->
       <div x-show="pw.step === 4">
-        <label class="switch first"><span><b>OCR</b><small>PDF durchsuchbar machen</small></span><input type="checkbox" x-model="pw.data.settings.processing.ocr"></label>
-        <label class="field" x-show="pw.data.settings.processing.ocr"><span>Sprachen (Tesseract)</span><input class="input" x-model="pw.data.settings.processing.languages"><small>z. B. deu+eng</small></label>
-        <label class="switch" x-show="pw.data.settings.scan.color === 'color'"><span><b>Weißabgleich</b><small>Farbstich entfernen – das Papier wird neutral weiß, Farben bleiben erhalten. Deutlich farbiges Papier bleibt unverändert.</small></span><input type="checkbox" x-model="pw.data.settings.processing.white_balance"></label>
-        <div class="field" x-show="['color', 'gray'].includes(pw.data.settings.scan.color)"><span>Hintergrund aufhellen</span>
-          <div><div class="seg"><template x-for="v in ['aus', 'leicht', 'normal', 'stark']"><button type="button" class="seg-btn" :aria-pressed="pw.data.settings.processing.background === v" @click="pw.data.settings.processing.background = v" x-text="v.charAt(0).toUpperCase() + v.slice(1)"></button></template></div></div>
-          <small>Macht das Papier reinweiß und blendet durchscheinende Rückseiten aus. Text, Bleistift, Textmarker und farbige Flächen bleiben erhalten. Nebenbei werden die Dateien kleiner.</small></div>
-        <label class="switch"><span><b>Lochungen entfernen</b><small>Abheftlöcher am Rand (2- oder 4-fach, auch doppelt gelocht) werden mit Papier aufgefüllt; Linien durch das Loch laufen weiter.</small></span><input type="checkbox" x-model="pw.data.settings.processing.holes"></label>
-        <label class="switch"><span><b>Ränder bereinigen</b><small>Dunklen Scannerhintergrund hinter dem Blattende und an schräg eingezogenen Kanten entfernen (z. B. schwarze Streifen in S/W)</small></span><input type="checkbox" x-model="pw.data.settings.processing.edges"></label>
-        <label class="switch"><span><b>Gerade ausrichten</b><small>Schief eingezogene Seiten vor der OCR korrigieren (bis ±20°, auch quer liegende Seiten)</small></span><input type="checkbox" x-model="pw.data.settings.processing.deskew"></label>
-        <label class="switch"><span><b>Automatisch drehen</b><small>Auf dem Kopf / quer</small></span><input type="checkbox" x-model="pw.data.settings.processing.rotate"></label>
-        <label class="switch"><span><b>Bild säubern</b><small>unpaper vor der OCR</small></span><input type="checkbox" x-model="pw.data.settings.processing.clean"></label>
-        <label class="switch"><span><b>PDF/A</b><small>Für Langzeitarchivierung</small></span><input type="checkbox" x-model="pw.data.settings.processing.pdfa"></label>
+        <div class="grp" style="margin-top:0">Ausrichtung</div>
+        <label class="switch first"><span><b>Gerade ausrichten</b><small>Schief eingezogene Seiten korrigieren (bis ±20°)</small></span><input type="checkbox" x-model="pw.data.settings.processing.deskew"></label>
+        <label class="switch"><span><b>Automatisch drehen</b><small>Auf dem Kopf stehende oder quer liegende Seiten</small></span><input type="checkbox" x-model="pw.data.settings.processing.rotate"></label>
+        <div class="grp">Aufräumen</div>
+        <label class="switch first"><span><b>Lochungen entfernen</b><small>Abheftlöcher (2-/4-fach, auch doppelt gelocht) mit Papier auffüllen, Linien laufen weiter</small></span><input type="checkbox" x-model="pw.data.settings.processing.holes"></label>
+        <label class="switch"><span><b>Ränder bereinigen</b><small>Scannerhintergrund hinter dem Blattende und an schrägen Kanten entfernen</small></span><input type="checkbox" x-model="pw.data.settings.processing.edges"></label>
+        <label class="switch"><span><b>Bild säubern (unpaper)</b><small>Zusätzliche Bereinigung vor der OCR – verändert den Bildinhalt</small></span><input type="checkbox" x-model="pw.data.settings.processing.clean"></label>
+        <template x-if="['color', 'gray'].includes(pw.data.settings.scan.color)"><div>
+          <div class="grp">Farbe &amp; Hintergrund</div>
+          <label class="switch first" x-show="pw.data.settings.scan.color === 'color'"><span><b>Weißabgleich</b><small>Farbstich entfernen – das Papier wird neutral weiß, farbiges Papier bleibt</small></span><input type="checkbox" x-model="pw.data.settings.processing.white_balance"></label>
+          <div class="field" style="margin-top:8px"><span>Hintergrund aufhellen</span>
+            <div><div class="seg"><template x-for="v in ['aus', 'leicht', 'normal', 'stark']"><button type="button" class="seg-btn" :aria-pressed="pw.data.settings.processing.background === v" @click="pw.data.settings.processing.background = v" x-text="v.charAt(0).toUpperCase() + v.slice(1)"></button></template></div></div>
+            <small>Papier reinweiß, durchscheinende Rückseiten ausgeblendet. Text, Bleistift, Textmarker und Farbflächen bleiben.</small></div>
+        </div></template>
+      </div>
+
+      <!-- 5 OCR & Formate -->
+      <div x-show="pw.step === 5">
+        <div class="grp" style="margin-top:0">Texterkennung</div>
+        <label class="switch first"><span><b>OCR</b><small>Text erkennen und das PDF durchsuchbar machen</small></span><input type="checkbox" x-model="pw.data.settings.processing.ocr"></label>
+        <label class="field" x-show="pw.data.settings.processing.ocr" style="margin-top:8px"><span>Sprachen (Tesseract)</span><input class="input" x-model="pw.data.settings.processing.languages" style="max-width:220px"><small>z. B. deu+eng</small></label>
+        <div class="grp">Exportformate</div>
+        <div class="chips">
+          <template x-for="f in EXPORT_FORMATS" :key="f.id">
+            <button type="button" class="chip" :aria-pressed="pw.data.settings.output.formats.includes(f.id)" @click="toggleFormat(f.id)" :title="f.desc"><span x-text="f.label"></span></button>
+          </template>
+        </div>
+        <p class="small muted" style="margin:6px 2px 0" x-text="formatHint()"></p>
+        <label class="switch first" style="margin-top:8px" x-show="pw.data.settings.output.formats.some(f => f === 'jpg' || f === 'png')">
+          <span><b>Einzelseiten als ZIP bündeln</b><small>Statt einer Datei pro Seite ein ZIP je Dokument</small></span>
+          <input type="checkbox" x-model="pw.data.settings.output.zip_pages"></label>
+        <div class="grp">PDF</div>
+        <label class="switch first"><span><b>PDF/A</b><small>Archivformat für die Langzeitaufbewahrung</small></span><input type="checkbox" x-model="pw.data.settings.processing.pdfa"></label>
         <div class="grid2" style="margin-top:10px">
           <label class="field"><span>Optimierung</span><select class="input" x-model.number="pw.data.settings.processing.optimize">
             <option value="0">Aus</option><option value="1">Verlustfrei (empfohlen)</option><option value="2">Stärker</option><option value="3">Maximal</option></select></label>
           <label class="field"><span>JPEG-Qualität</span><input class="input" type="number" min="30" max="100" x-model="pw.data.settings.processing.jpeg_quality"></label>
         </div>
-        <div class="field"><span>Aufteilung</span>
-          <button type="button" class="pick" :aria-pressed="pw.data.settings.processing.split === 'none'" @click="pw.data.settings.processing.split = 'none'"><span class="box"></span><span><b>Ein Scan = ein PDF</b></span></button>
-          <button type="button" class="pick" :aria-pressed="pw.data.settings.processing.split === 'blank_sheet'" @click="pw.data.settings.processing.split = 'blank_sheet'"><span class="box"></span><span><b>Stapel aufteilen</b><small>Ein beidseitig leeres Blatt trennt die Dokumente</small></span></button>
+      </div>
+
+      <!-- 6 Dateiname -->
+      <div x-show="pw.step === 6">
+        <label class="field"><span>Dateiname</span>
+          <input class="input mono" x-ref="fname" x-model="pw.data.settings.output.filename" @input.debounce.300ms="refreshPreview()" @focus="refreshPreview()" spellcheck="false" autocapitalize="off"></label>
+        <div class="fname-preview" :class="{ bad: pw.preview && !pw.preview.ok }">
+          <template x-if="pw.preview && pw.preview.ok">
+            <div><template x-for="f in previewFiles()"><div><span x-html="ic('doc')" style="display:contents"></span><span x-text="f"></span></div></template></div>
+          </template>
+          <span x-show="pw.preview && !pw.preview.ok" x-text="pw.preview && pw.preview.error"></span>
+        </div>
+        <p class="small muted" style="margin:6px 2px 0">Endungen werden automatisch angehängt. <code>/</code> legt Unterordner an.</p>
+
+        <div class="grp">Schnellauswahl</div>
+        <div class="tpl-list">
+          <template x-for="tpl in FILENAME_TEMPLATES" :key="tpl.t">
+            <button type="button" class="tpl" :aria-pressed="pw.data.settings.output.filename === tpl.t" @click="pw.data.settings.output.filename = tpl.t; refreshPreview()">
+              <b x-text="tpl.label"></b><code x-text="tpl.t"></code></button></template>
+        </div>
+
+        <div class="grp">Variable einfügen</div>
+        <div class="var-box">
+          <div class="var-tabs">
+            <template x-for="g in variableGroups()" :key="g.name"><button type="button" class="seg-btn" :aria-pressed="pw.varGroup === g.name" @click="pw.varGroup = g.name" x-text="g.name"></button></template>
+          </div>
+          <div class="var-list">
+            <template x-for="v in (variableGroups().find(g => g.name === pw.varGroup) || variableGroups()[0] || { vars: [] }).vars" :key="v.name">
+              <button type="button" class="var-item" @click="insertVar(v.name)" title="An der Cursorposition einfügen"><code x-text="'{' + v.name + '}'"></code><span x-text="v.desc"></span></button>
+            </template>
+          </div>
+          <p class="xs muted" style="margin:8px 2px 0">Antippen fügt an der Cursorposition ein. Formate: <code>{title:.30}</code> kürzt auf 30 Zeichen, <code>{seq:05d}</code> füllt mit Nullen auf.</p>
         </div>
       </div>
 
-      <div x-show="pw.step === 5">
-        <div class="grp" style="margin-top:0">Speicherziele</div>
-        <p class="small muted" style="margin:0 2px 8px" x-show="targets.length">Antippen zum Auswählen – mehrere Ziele möglich. Ohne Auswahl bleibt das Ergebnis nur im Webinterface.</p>
+      <!-- 7 Ablage -->
+      <div x-show="pw.step === 7">
+        <p class="small muted" style="margin:0 2px 10px" x-show="targets.length">Antippen zum Auswählen – mehrere Ziele möglich. Ohne Auswahl bleibt das Ergebnis nur im Webinterface.</p>
         <template x-for="t in targets" :key="t.id">
           <div class="target-pick" :class="{ on: profileTarget(t.id) }">
             <button type="button" class="pick check" :aria-pressed="!!profileTarget(t.id)" @click="toggleProfileTarget(t.id)">
@@ -954,65 +1034,23 @@
             </button>
             <template x-if="profileTarget(t.id)">
               <label class="field sub"><span>Unterordner in diesem Ziel</span>
-                <input class="input sm" x-model="profileTarget(t.id).path" placeholder="leer = Basisordner, z. B. {year}/{month}" spellcheck="false" autocapitalize="off">
-                <small x-text="'Beispiel: ' + subfolderPreview(profileTarget(t.id).path)"></small></label>
+                <input class="input sm mono" x-model="profileTarget(t.id).path" placeholder="leer = Basisordner, z. B. {year}/{month}" spellcheck="false" autocapitalize="off">
+                <small x-text="'Beispiel: ' + subfolderPreview(profileTarget(t.id).path) + ' – dieselben Variablen wie beim Dateinamen'"></small></label>
             </template>
           </div>
         </template>
         <div class="notice small" x-show="!targets.length">Noch keine Speicherziele vorhanden. Ohne Ziel bleibt das Ergebnis im Webinterface abrufbar.</div>
         <button type="button" class="btn small" style="margin-top:6px" @click="pwNewTarget()"><span x-html="ic('plus')" style="display:contents"></span>Neues Speicherziel anlegen</button>
-      
-        <div class="grp">Formate &amp; Dateiname</div>
-        <div class="field"><span>Exportformate</span>
-          <div class="chips">
-            <template x-for="f in EXPORT_FORMATS" :key="f.id">
-              <button type="button" class="chip" :aria-pressed="pw.data.settings.output.formats.includes(f.id)" @click="toggleFormat(f.id)" :title="f.desc">
-                <span x-text="f.label"></span></button>
-            </template>
-          </div>
-          <small x-text="formatHint()"></small>
+      </div>
+
+      <!-- 8 Prüfen -->
+      <div x-show="pw.step === 8">
+        <div class="review">
+          <template x-for="r in pwReview()" :key="r.label">
+            <div class="review-row"><div class="rl" x-text="r.label"></div><div class="rv" x-text="r.value"></div>
+              <button type="button" class="linkbtn small" @click="pwGo(r.step)">Ändern</button></div>
+          </template>
         </div>
-        <label class="switch first" x-show="pw.data.settings.output.formats.some(f => f === 'jpg' || f === 'png')">
-          <span><b>Einzelseiten als ZIP bündeln</b><small>Statt einer Datei pro Seite ein ZIP je Dokument</small></span>
-          <input type="checkbox" x-model="pw.data.settings.output.zip_pages"></label>
-
-        <div class="field" style="margin-top:6px"><span>Dateiname</span>
-          <input class="input" x-ref="fname" x-model="pw.data.settings.output.filename" @input.debounce.300ms="refreshPreview()" @focus="refreshPreview()" spellcheck="false" autocapitalize="off">
-          <div class="fname-preview" :class="{ bad: pw.preview && !pw.preview.ok }">
-            <template x-if="pw.preview && pw.preview.ok">
-              <div><template x-for="f in previewFiles()"><div><span x-html="ic('doc')" style="display:contents"></span><span x-text="f"></span></div></template></div>
-            </template>
-            <span x-show="pw.preview && !pw.preview.ok" x-text="pw.preview && pw.preview.error"></span>
-          </div>
-          <small>Variable antippen, um sie an der Cursorposition einzufügen. Endungen werden automatisch angehängt. Formatangaben wie <code>{title:.30}</code> (kürzen) oder <code>{seq:05d}</code> (auffüllen) sind möglich.</small>
-        </div>
-        <template x-for="g in variableGroups()" :key="g.name">
-          <div><div class="grp" style="margin:10px 2px 6px" x-text="g.name"></div>
-            <div class="chips">
-              <template x-for="v in g.vars" :key="v.name"><button type="button" class="chip var" @click="insertVar(v.name)" :title="v.desc"><code x-text="'{' + v.name + '}'"></code><span class="xs muted" x-text="v.desc"></span></button></template>
-            </div></div>
-        </template>
-        <div class="actions-row" style="margin-top:10px">
-          <span class="small muted">Vorlagen:</span>
-          <template x-for="tpl in ['{date}_{time}_{profile}', '{year}-{month}-{day}_{title:.40}', '{now:%Y%m%d}_{scanner}_{seq:05d}', '{profile}/{date}_{title:.30}']">
-            <button type="button" class="chip" @click="pw.data.settings.output.filename = tpl; refreshPreview()"><code x-text="tpl"></code></button></template>
-        </div>
-
-</div>
-
-
-
-      <div x-show="pw.step === 6">
-        <dl class="kv-list">
-          <dt>Name</dt><dd x-text="pw.data.name"></dd>
-          <dt>Scan</dt><dd x-text="profileSummary(pw.data.settings)"></dd>
-          <dt>Seiten</dt><dd x-text="DUPLEX_LABELS[pw.data.settings.scan.duplex]"></dd>
-          <dt>Leerseiten</dt><dd x-text="pwNeedsBlank() ? 'Empfindlichkeit ' + pw.data.settings.blank.sensitivity : '–'"></dd>
-          <dt>Formate</dt><dd x-text="pw.data.settings.output.formats.map(f => f.toUpperCase()).join(', ') + (pw.data.settings.output.zip_pages ? ' (Einzelseiten als ZIP)' : '')"></dd>
-          <dt>Dateiname</dt><dd x-text="pw.preview && pw.preview.ok ? previewFiles().join(', ') : pw.data.settings.output.filename"></dd>
-          <dt>Ablage</dt><dd x-text="pw.data.settings.output.targets.map(t => targetName(t.target_id) + (t.path ? ' / ' + t.path : '')).join(', ') || 'nur Webinterface'"></dd>
-          <dt>Scanner</dt><dd x-text="pw.data.scanner_ids.length ? pw.data.scanner_ids.map(id => (scannerById(id) || { name: '#' + id }).name).join(', ') : 'alle'"></dd>
-        </dl>
         <template x-if="pw.edit"><div class="actions-row" style="margin-top:18px">
           <button class="btn small" @click="duplicateProfile(pw.data); pw = null"><span x-html="ic('copy')" style="display:contents"></span>Kopieren</button>
           <button class="btn small danger" @click="deleteProfile(pw.data).then(ok => { if (ok) pw = null })"><span x-html="ic('trash')" style="display:contents"></span>Löschen</button>
@@ -1020,11 +1058,11 @@
       </div>
     </div>
     <div class="sheet-foot">
-      <button class="btn" @click="pwPrev()" x-show="pw.step > 1">Zurück</button>
+      <button class="btn" @click="pwGo(pw.step - 1)" x-show="pw.step > 1">Zurück</button>
       <span class="spacer"></span>
-      <button class="btn" @click="saveProfile()" x-show="pw.edit && pw.step < 6">Speichern</button>
-      <button class="btn primary" @click="pwNext()" x-show="pw.step < 6" :disabled="!pw.data.name">Weiter</button>
-      <button class="btn primary" @click="saveProfile()" x-show="pw.step === 6">Speichern</button>
+      <button class="btn" @click="saveProfile()" x-show="pw.edit && pw.step < pwSteps().length">Speichern</button>
+      <button class="btn primary" @click="pwGo(pw.step + 1)" x-show="pw.step < pwSteps().length" :disabled="!pw.data.name">Weiter</button>
+      <button class="btn primary" @click="saveProfile()" x-show="pw.step === pwSteps().length">Speichern</button>
     </div>
   </div>
 </div>
