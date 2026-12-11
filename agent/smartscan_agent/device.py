@@ -174,6 +174,8 @@ class DeviceWorker(threading.Thread):
             fmt = self.agent.scan_format
             ext = "tif" if fmt == "tiff" else "png"
             cmd, warnings, info = scancmd.build(self.name_, scan, self.options, os.path.join(d, f"page_%04d.{ext}"), fmt)
+            if info.get("format") == "tiff" and fmt != "tiff":
+                log.info("Scan %s: automatische Längenerkennung aktiv → TIFF statt PNG", job_id[:8])
             for w in warnings:
                 self._report(job_id, "scanning", f"Hinweis: {w}", level="warning")
             if info.get("skipped_options"):

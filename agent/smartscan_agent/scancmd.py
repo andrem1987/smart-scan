@@ -113,9 +113,15 @@ def build(device: str, scan: dict, options: list[dict], out_pattern: str, fmt: s
 
     # Papierformat / automatische Länge
     paper = scan.get("paper", "A4")
+    # Wichtig: scanimage begrenzt -x/-y auf den Bereich, den das Gerät beim Programmstart meldet
+    # (Fujitsu-Standard: Letter, 279,4 mm) – größere Werte werden still gekürzt. Geräte mit
+    # page-width/page-height (Einzugscanner) führen den Scanbereich selbst mit, wenn nur die
+    # Papiergröße gesetzt wird. Dort deshalb KEIN -l/-t/-x/-y übergeben.
+    tracks_page = has("page-height") and has("page-width")
     if paper == "auto":
         if has("ald"):
             setopt("ald", True)
+            info["auto_length"] = True
         else:
             warn.append("Gerät kennt keine automatische Längenerkennung (ald)")
         for n in ("page-width", "page-height"):
@@ -123,12 +129,10 @@ def build(device: str, scan: dict, options: list[dict], out_pattern: str, fmt: s
                 setopt(n, opts[n]["range"]["max"])
         if has("swcrop"):
             setopt("swcrop", True)
-        if has("tl-x"):
-            setopt("tl-x", 0)
-            setopt("tl-y", 0)
-        for n, flag in (("br-x", "-x"), ("br-y", "-y")):
-            if has(n) and opts[n].get("range"):
-                cmd += [flag, _fmt(opts[n]["range"]["max"])]
+        if not tracks_page:
+            for n, flag in (("br-x", "-x"), ("br-y", "-y")):
+                if has(n) and opts[n].get("range"):
+                    cmd += [flag, _fmt(opts[n]["range"]["max"])]
     else:
         w, h = PAPER.get(paper, PAPER["A4"])
         # Zugabe unten: Blätter laufen nie millimetergenau ein – exakt 297 mm schneidet unten ab.
@@ -142,13 +146,14 @@ def build(device: str, scan: dict, options: list[dict], out_pattern: str, fmt: s
             setopt("page-width", w)
         if has("page-height"):
             setopt("page-height", h_scan)
-        if has("tl-x"):
-            setopt("tl-x", 0)
-            setopt("tl-y", 0)
-        if has("br-x"):
-            cmd += ["-x", _fmt(_clamp(opts["br-x"], w))]
-        if has("br-y"):
-            cmd += ["-y", _fmt(_clamp(opts["br-y"], h_scan))]
+        if not tracks_page:   # Flachbett u. ä.: Scanbereich direkt setzen
+            if has("tl-x"):
+                setopt("tl-x", 0)
+                setopt("tl-y", 0)
+            if has("br-x"):
+                cmd += ["-x", _fmt(_clamp(opts["br-x"], w))]
+            if has("br-y"):
+                cmd += ["-y", _fmt(_clamp(opts["br-y"], h_scan))]
         info["scan_height_mm"] = h_scan
 
     # Helligkeit / Kontrast / Schwelle
@@ -173,4 +178,11 @@ def build(device: str, scan: dict, options: list[dict], out_pattern: str, fmt: s
 
     if scan.get("extra_args"):
         cmd += shlex.split(scan["extra_args"])
+    info["format"] = fmt
+    if info.get("auto_length") and fmt == "png":
+        # Bei automatischer Längenerkennung ist die Seitenlänge vorab unbekannt; scanimage bricht
+        # dann beim PNG-Schreiben ab („libpng error: No IDATs written“). TIFF kann das.
+        cmd = [("--format=tiff" if c == "--format=png" else
+                (c[:-4] + ".tif" if c.startswith("--batch=") and c.endswith(".png") else c)) for c in cmd]
+        info["format"] = "tiff"
     return cmd, warn, info
