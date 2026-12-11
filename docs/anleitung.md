@@ -1,0 +1,265 @@
+# Installationsanleitung
+
+smart-scan besteht aus drei Diensten. Sie können zusammen auf **einem Gerät** laufen oder auf **drei Geräte** verteilt werden:
+
+| Dienst | Aufgabe | braucht |
+|---|---|---|
+| **Agent** | erkennt Scanner, fragt Tasten ab, scannt | USB-Zugriff auf den Scanner |
+| **Processor** | Leerseiten, OCR, PDF, Ablage in Speicherziele | CPU (OCR ist rechenintensiv) |
+| **Controller** | Weboberfläche, Profile, Warteschlange | wenig Ressourcen, Speicher für Rohdaten |
+
+Agent und Processor bauen die Verbindung **zum Controller** auf (HTTP, Port 8080). Der Controller muss die anderen Geräte nicht erreichen können.
+
+- [Teil A – Alles auf einem Gerät](#teil-a--alles-auf-einem-gerät)
+- [Teil B – Verteilt auf drei Geräte](#teil-b--verteilt-auf-drei-geräte)
+- [Ersteinrichtung in der Weboberfläche](#ersteinrichtung-in-der-weboberfläche) (für beide Varianten)
+- [Updates, Backup, Fehlersuche](#updates-backup-fehlersuche)
+
+---
+
+## Teil A – Alles auf einem Gerät
+
+Typisch: ein Raspberry Pi 4 oder 5 (mind. 4 GB RAM), an dem der Scanner hängt. OCR läuft dann ebenfalls auf dem Pi – ein beidseitiges A4-Blatt dauert dort einige Sekunden länger als auf einem Server, funktioniert aber zuverlässig.
+
+### A1. System vorbereiten
+
+1. **Raspberry Pi OS Lite (64-Bit)** installieren (Raspberry Pi Imager; SSH aktivieren).
+2. Docker installieren:
+   ```bash
+   curl -fsSL https://get.docker.com | sudo sh
+   sudo usermod -aG docker $USER      # danach einmal ab- und wieder anmelden
+   ```
+3. **Alte Scan-Dienste abschalten** – sonst ist der Scanner belegt (betrifft das bisherige scanbd-Setup):
+   ```bash
+   sudo systemctl disable --now scanbd scanbm.socket saned.socket 2>/dev/null
+   ```
+4. Scanner einschalten und prüfen, ob er per USB erkannt wird:
+   ```bash
+   lsusb | grep -i fujitsu       # z. B. „Fujitsu, Ltd fi-6130dj“
+   ```
+
+### A2. smart-scan installieren
+
+```bash
+git clone https://github.com/andrem1987/smart-scan.git
+cd smart-scan
+cp .env.example .env
+```
+
+In `.env` drei Werte setzen (Zufallswerte erzeugen mit `openssl rand -base64 32`):
+
+```ini
+NODE_TOKEN=<zufälliger Wert>
+SECRET_KEY=<anderer zufälliger Wert>     # später nicht mehr ändern!
+ADMIN_PASSWORD=<Passwort für die Weboberfläche>
+```
+
+### A3. Starten
+
+```bash
+docker compose up -d
+docker compose ps          # alle drei Dienste „running“?
+docker compose logs -f agent
+```
+
+Im Agent-Log sollte nach wenigen Sekunden stehen:
+
+```
+Neues Gerät: fujitsu:fi-6130dj:12345 (FUJITSU fi-6130dj)
+fujitsu:fi-6130dj:12345 geöffnet – Tasten: ['email', 'scan']
+```
+
+> **Images:** `docker compose up` lädt fertige Images von `ghcr.io/andrem1987/…`. Sind die Pakete auf GitHub privat, vorher `docker login ghcr.io` (Benutzer + Personal Access Token mit `read:packages`) ausführen – oder die Images lokal bauen: `docker compose build` (auf dem Pi dauert das beim Processor 10–20 Minuten).
+
+### A4. Weboberfläche öffnen
+
+`http://<IP-des-Pi>:8080` – Anmeldung mit `admin` und dem `ADMIN_PASSWORD` aus `.env`. Weiter mit der [Ersteinrichtung](#ersteinrichtung-in-der-weboberfläche).
+
+### A5. Speicherziel „Lokaler Ordner“ (optional)
+
+Der Ordner `./data/output` ist im Processor als `/output` eingebunden. Ein Speicherziel vom Typ „Lokaler Ordner“ mit Basisordner `/output` legt die PDFs dort ab – praktisch z. B. für einen per NFS/SMB gemounteten NAS-Ordner.
+
+---
+
+## Teil B – Verteilt auf drei Geräte
+
+Beispiel-Aufteilung:
+
+| Gerät | Rolle | Beispiel | Adresse im Beispiel |
+|---|---|---|---|
+| 1 | **Controller** (Weboberfläche) | Docker-Server / NAS / Proxmox-VM | `scan.example.lan` bzw. `192.168.1.10` |
+| 2 | **Processor** (OCR) | leistungsstarker Server | `192.168.1.20` |
+| 3 | **Agent** (Scanner) | Raspberry Pi mit fi-6130 | `192.168.1.30` |
+
+Reihenfolge: **erst Controller, dann Processor, dann Agent.** Auf allen drei Geräten muss Docker installiert sein (`curl -fsSL https://get.docker.com | sudo sh`).
+
+Auf jedem Gerät wird das Repository geklont, aber nur die jeweilige Compose-Datei aus `deploy/` gestartet:
+
+```bash
+git clone https://github.com/andrem1987/smart-scan.git && cd smart-scan
+```
+
+### B1. Gerät 1 – Controller
+
+```bash
+cd deploy/controller
+nano compose.yml
+```
+
+Werte setzen:
+
+```yaml
+NODE_TOKEN: <zufälliger Wert>          # muss auf allen Geräten gleich sein
+SECRET_KEY: <anderer zufälliger Wert>  # nie mehr ändern
+ADMIN_PASSWORD: <Passwort>
+```
+
+Starten und prüfen:
+
+```bash
+docker compose up -d
+curl http://localhost:8080/healthz     # → {"ok":true}
+```
+
+Port 8080 muss von Gerät 2 und 3 aus erreichbar sein (Firewall!). Test von dort: `curl http://192.168.1.10:8080/healthz`.
+
+#### Optional: Reverse-Proxy mit HTTPS
+
+Für den Zugriff von außen oder mit eigenem Hostnamen den Controller hinter einen Reverse-Proxy stellen. Wichtig: Die Live-Anzeige nutzt Server-Sent Events – **Pufferung abschalten**.
+
+**Caddy**
+```
+scan.example.de {
+    reverse_proxy 192.168.1.10:8080 {
+        flush_interval -1
+    }
+}
+```
+
+**nginx**
+```nginx
+location / {
+    proxy_pass http://192.168.1.10:8080;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_buffering off;              # für /api/events (Live-Fortschritt)
+    proxy_read_timeout 1h;
+    client_max_body_size 200m;        # Seiten-Uploads der Agents
+}
+```
+
+Agents und Processoren können dann statt `http://192.168.1.10:8080` auch `https://scan.example.de` verwenden.
+
+Mit `AUTH_DISABLED: "true"` lässt sich die eingebaute Anmeldung abschalten, wenn der Proxy selbst authentifiziert (z. B. oauth2-proxy vor Keycloak). Die Schnittstellen für Agent und Processor bleiben über `NODE_TOKEN` geschützt.
+
+### B2. Gerät 2 – Processor
+
+```bash
+cd deploy/processor
+nano compose.yml
+```
+
+```yaml
+CONTROLLER_URL: http://192.168.1.10:8080
+NODE_TOKEN: <derselbe Wert wie beim Controller>
+WORKER_NAME: ocr-server
+WORKER_CONCURRENCY: 2        # parallele Jobs, z. B. CPU-Kerne / 2
+```
+
+```bash
+docker compose up -d
+docker compose logs -f
+# → „smart-scan Processor … startet: ocr-server, 2 parallel …“
+```
+
+In der Weboberfläche unter **System** erscheint der Processor jetzt als „online“.
+
+Hinweise:
+- Speicherziele werden **vom Processor aus** angesprochen – er braucht also Netzwerkzugriff auf Nextcloud, NAS usw.
+- Das Ziel „Lokaler Ordner“ bezieht sich auf `./output` auf **diesem** Gerät.
+- Es dürfen beliebig viele Processoren laufen (z. B. einer auf dem Pi als Reserve und einer auf dem Server) – sie teilen sich die Warteschlange.
+- Weitere OCR-Sprachen: Image selbst bauen mit `docker build -f processor/Dockerfile --build-arg EXTRA_LANGS="fra ita" -t smart-scan-processor .`
+
+### B3. Gerät 3 – Agent am Raspberry Pi
+
+Vorbereitung wie in [A1](#a1-system-vorbereiten) (Docker, **scanbd abschalten**, `lsusb` prüfen). Dann:
+
+```bash
+cd deploy/agent
+nano compose.yml
+```
+
+```yaml
+CONTROLLER_URL: http://192.168.1.10:8080
+NODE_TOKEN: <derselbe Wert wie beim Controller>
+AGENT_NAME: buero-pi           # eindeutiger Name pro Agent
+```
+
+```bash
+docker compose up -d
+docker compose logs -f
+```
+
+Im Log muss der Scanner erscheinen (siehe A3). In der Weboberfläche unter **System** ist der Agent nun „online“ und listet das Gerät.
+
+Der Agent puffert Scans in `./spool`. Ist der Controller kurz nicht erreichbar, funktionieren die Tasten mit der zuletzt bekannten Belegung weiter; die Scans werden nachgeliefert.
+
+> Den fertigen Compose-Ausschnitt inklusive Token zeigt die Weboberfläche auch unter **System & Debug** an.
+
+### B4. Mehrere Scanner
+
+- **Mehrere Scanner an einem Pi:** einfach anstecken – der Agent erkennt alle automatisch.
+- **Scanner an verschiedenen Standorten:** auf jedem Pi einen Agent mit eigenem `AGENT_NAME` starten.
+
+---
+
+## Ersteinrichtung in der Weboberfläche
+
+1. **Profile** → *Vorlagen*: legt die empfohlenen Profile an (S/W, Farbe, Graustufen, Trennblatt-Stapel, Belege, nur Vorderseite).
+2. **Speicherziele** → *+ Ziel*, z. B. Nextcloud:
+   - Typ *WebDAV*, URL `https://cloud.example.de/remote.php/dav/files/BENUTZER/`
+   - Benutzer + **App-Passwort** (Nextcloud → Einstellungen → Sicherheit)
+   - Basisordner z. B. `Scans` → **Testen** → Speichern
+3. **Profile** → Profil antippen → Schritt *Ablage* → Ziel hinzufügen, Unterordner z. B. `{year}/{month}` → Speichern.
+4. **Scanner** → *+ Scanner* → Gerät wählen → Name vergeben → **Tasten belegen**: Funktionsnummer am Scanner-Display wählen, Taste drücken, Profil zuordnen. Wiederholen für alle gewünschten Kombinationen (z. B. Scan + 1 = S/W, Scan + 2 = Farbe, Send to + 1 = Belege).
+5. **Übersicht** → *Bearbeiten*: Kacheln hinzufügen (z. B. 1-Klick-Scanprofile), per Drag & Drop anordnen, Breite einstellen → *Fertig*. Profile lassen sich auch direkt in der Profilliste mit dem Pin-Symbol aufs Dashboard legen.
+6. **Testscan:** Blatt einlegen, Taste drücken oder Kachel antippen. Unter **Jobs** den Fortschritt verfolgen und das Ergebnis prüfen.
+
+Auf dem Handy lässt sich die Weboberfläche über „Zum Startbildschirm hinzufügen“ wie eine App nutzen.
+
+---
+
+## Updates, Backup, Fehlersuche
+
+### Updates
+
+```bash
+git pull
+docker compose pull && docker compose up -d     # bzw. im jeweiligen deploy/-Ordner
+```
+
+Bei verteiltem Betrieb zuerst den Controller aktualisieren, dann Processor und Agents.
+
+### Backup
+
+Alles Wichtige liegt im Datenordner des Controllers (`./data/controller` bzw. `deploy/controller/data`):
+
+- `smartscan.db` – Scanner, Profile, Speicherziele, Jobs, Dashboard
+- `secrets.env` – automatisch erzeugte Schlüssel (falls nicht in `.env` gesetzt)
+- `jobs/` – Rohdaten und PDFs (werden nach `RETENTION_DAYS` automatisch gelöscht)
+
+Zugangsdaten der Speicherziele sind mit `SECRET_KEY` verschlüsselt – den Schlüssel deshalb mitsichern.
+
+### Fehlersuche
+
+| Problem | Lösung |
+|---|---|
+| Scanner erscheint nicht im Agent | `lsusb` prüfen; scanbd/saned abgeschaltet? `docker compose exec agent scanimage -L`; Container muss `privileged` laufen und `/dev/bus/usb` eingebunden haben. |
+| Scanner „Ausgeschaltet / nicht verbunden“ | Scanner einschalten – der Agent sucht alle 20 s neu (oder unter System „Geräte suchen“). |
+| Taste löst nichts aus | Unter **System → Letzte Tastendrücke** prüfen, ob der Druck ankommt. Kommt er an, fehlt die Belegung. Kommt er nicht an, `BUTTON_POLL_INTERVAL` z. B. auf `0.15` senken. |
+| Job bleibt „In Warteschlange“ | Kein Processor online – unter **System** prüfen, Processor-Log ansehen. |
+| Agent/Processor „offline“ | `CONTROLLER_URL` und `NODE_TOKEN` prüfen; vom Gerät aus `curl <CONTROLLER_URL>/healthz`. |
+| Live-Fortschritt aktualisiert sich nicht (hinter Proxy) | Pufferung im Proxy abschalten (siehe B1). |
+| Rückseite falsch erkannt | Im Job „Falsch erkannt“ markieren, unter **System → Debug-Paket** herunterladen und an Claude schicken. Kurzfristig: Empfindlichkeit im Profil anpassen und „Neu verarbeiten“. |
+| Doppeleinzug stoppt den Scan | Gewollt (`df-action=Stop`). Bei Dokumenten mit aufgeklebten Belegen im Profil unter Geräte-Optionen `df-action` auf `Continue` setzen. |

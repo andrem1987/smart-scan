@@ -15,6 +15,40 @@ const COLOR_LABELS = { bw: 'Schwarz/Weiß (empfohlen für Text)', gray: 'Graustu
 const DUPLEX_LABELS = { auto: 'Automatisch erkennen, ob die Rückseite beschrieben ist',
   duplex: 'Immer beidseitig (alle Seiten behalten)', simplex: 'Nur Vorderseite' };
 
+const ICONS = {
+  home: 'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',
+  activity: 'M3 12h4l3-8 4 16 3-8h4',
+  scanner: 'M6 9V4h12v5M4 9h16a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1zM7 17v3h10v-3M7 13h.01',
+  sliders: 'M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1M15 4v4M9 10v4M17 16v4',
+  cloud: 'M7 18a5 5 0 1 1 1-9.9A6 6 0 0 1 19.5 11 3.5 3.5 0 0 1 18 18zM12 11v5M9.5 13.5 12 11l2.5 2.5',
+  gear: 'M12 9a3 3 0 1 1 0 6 3 3 0 0 1 0-6zM12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1',
+  plus: 'M12 5v14M5 12h14', edit: 'M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4', check: 'M5 12l5 5L20 7', x: 'M6 6l12 12M18 6 6 18',
+  grip: 'M8 9h.01M12 9h.01M16 9h.01M8 15h.01M12 15h.01M16 15h.01', play: 'M7 4v16l13-8z', pin: 'M12 17v5M5 17h14l-2-5V4H7v8z',
+  trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3', copy: 'M9 9h11v11H9zM5 15V4h11', chevronDown: 'M6 9l6 6 6-6',
+  chevronLeft: 'M15 6l-6 6 6 6', chevronRight: 'M9 6l6 6-6 6', logout: 'M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10',
+  sun: 'M12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5',
+  moon: 'M20 14A8 8 0 0 1 10 4a8 8 0 1 0 10 10z', auto: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 3v18', download: 'M12 4v11M7 10l5 5 5-5M5 20h14',
+  refresh: 'M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7', doc: 'M7 3h7l5 5v13H7zM14 3v5h5', power: 'M12 3v8M6.3 7.5a8 8 0 1 0 11.4 0',
+  undo: 'M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3', layout: 'M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z',
+  bolt: 'M13 2 4 14h7l-1 8 9-12h-7z', bug: 'M8 9h8v6a4 4 0 0 1-8 0zM12 9V6M9 5l1.5 1.5M15 5l-1.5 1.5M4 12h4M16 12h4M5 18l3-1.5M19 18l-3-1.5',
+  key: 'M14 10a4 4 0 1 1-1.2-2.8L21 15v3h-3v-2h-2v-2h-2z', server: 'M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01',
+  stop: 'M7 7h10v10H7z', eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 1 0 6 3 3 0 0 1 0-6z',
+};
+function ic(name, cls = '') {
+  return `<svg class="i ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONS[name] || ''}"/></svg>`;
+}
+const NAV = [
+  { id: 'dashboard', label: 'Übersicht', icon: 'home', tint: '#2c6db5' },
+  { id: 'jobs', label: 'Jobs', icon: 'activity', tint: '#237a4b' },
+  { id: 'scanners', label: 'Scanner', icon: 'scanner', tint: '#d0782a' },
+  { id: 'profiles', label: 'Profile', icon: 'sliders', tint: '#8a5cc7' },
+  { id: 'targets', label: 'Speicherziele', icon: 'cloud', tint: '#3c8c9a' },
+  { id: 'system', label: 'System', icon: 'gear', tint: '#5a6878' },
+];
+const TILE_COLORS = ['#2c6db5', '#237a4b', '#8a5cc7', '#d0782a', '#c2417a', '#3c8c9a', '#45556a', '#b93a26'];
+const STATE_TINT = { pending: '#5a6878', scanning: '#2c6db5', uploading: '#2c6db5', queued: '#5a6878', processing: '#8a5cc7',
+  delivering: '#3c8c9a', done: '#237a4b', partial: '#d0782a', failed: '#b93a26', cancelled: '#5a6878' };
+
 async function api(path, opts = {}) {
   const o = { headers: {}, ...opts };
   if (o.body && typeof o.body !== 'string' && !(o.body instanceof FormData)) {
@@ -46,11 +80,24 @@ function app() {
     jobs: [], job: null, profiles: [], targets: [], targetTypes: [], defaults: null, stats: {},
     toasts: [], buttonEvents: [], quick: {}, setup: null,
     jobFilter: '', overlayFor: {}, debugImages: 'pixelated', feedbackDays: 30,
-    STATE_LABELS, STEP_LABELS, COLOR_LABELS, DUPLEX_LABELS,
+    STATE_LABELS, STEP_LABELS, COLOR_LABELS, DUPLEX_LABELS, NAV, TILE_COLORS, STATE_TINT, ic,
+    appsOpen: false, userOpen: false, theme: 'auto', zoomSrc: null,
     sw: null, pw: null, tf: null,   // Wizards: Scanner, Profil, Speicherziel
     es: null,
+    // Dashboard
+    tiles: [], editMode: false, tilesBackup: null, sortable: null, at: null, _next: null,
+    TILE_TYPES: [
+      { type: 'scanprofile', label: 'Scanprofil (1-Klick-Scan)', desc: 'Startet ein Profil auf einem bestimmten Scanner mit einem Klick.', w: 1 },
+      { type: 'scanner', label: 'Scanner', desc: 'Ein-/Aus-Status eines Scanners mit Profilauswahl.', w: 1 },
+      { type: 'progress', label: 'Scan-Fortschritt', desc: 'Laufende und gerade abgeschlossene Scans mit Fortschritt.', w: 2 },
+      { type: 'recent_jobs', label: 'Letzte Jobs', desc: 'Die letzten Scans mit Status.', w: 2 },
+      { type: 'services', label: 'Dienste', desc: 'Status von Agents und Processoren.', w: 2 },
+      { type: 'stats', label: 'Statistik', desc: 'Seiten und Jobs der letzten 30 Tage.', w: 1 },
+      { type: 'buttons', label: 'Tastendrücke', desc: 'Zuletzt gedrückte Scanner-Tasten (live).', w: 1 },
+    ],
 
     async init() {
+      try { this.theme = localStorage.getItem('ss_theme') || 'auto'; } catch (e) {}
       window.addEventListener('unauthorized', () => { this.loggedIn = false; });
       window.addEventListener('hashchange', () => this.applyHash());
       try { this.me = await api('/api/me'); this.loggedIn = true; await this.afterLogin(); }
@@ -67,8 +114,10 @@ function app() {
     async logout() { await api('/api/logout', { method: 'POST' }); location.reload(); },
     async afterLogin() {
       await Promise.all([this.loadStatus(), this.loadProfiles(), this.loadTargets(), this.loadJobs(),
+        api('/api/stats').then(s => this.stats = s),
         api('/api/target-types').then(t => this.targetTypes = t),
         api('/api/profile-defaults').then(d => this.defaults = d)]);
+      await this.loadDashboard();
       this.applyHash();
       this.connectEvents();
       setInterval(() => this.loadStatus(), 4000);
@@ -104,7 +153,16 @@ function app() {
 
     // ------------------------------------------------------------- Routing
     go(route, arg = null) { location.hash = arg ? `${route}/${arg}` : route; },
+    cur() { const id = this.route === 'job' ? 'jobs' : this.route; return NAV.find(n => n.id === id) || NAV[0]; },
+    setTheme(t) {
+      this.theme = t;
+      try { localStorage.setItem('ss_theme', t); } catch (e) {}
+      if (t === 'auto') document.documentElement.removeAttribute('data-theme'); else document.documentElement.setAttribute('data-theme', t);
+    },
     applyHash() {
+      this.appsOpen = false; this.userOpen = false; this.sw = null; this.pw = null; this.tf = null; this.zoomSrc = null;
+      if (this.editMode && !location.hash.startsWith('#dashboard') && location.hash) this.cancelEdit();
+      window.scrollTo(0, 0);
       const [r, arg] = (location.hash.replace(/^#/, '') || 'dashboard').split('/');
       this.route = r; this.routeArg = arg || null;
       if (r === 'job' && arg) this.openJob(arg);
@@ -124,6 +182,123 @@ function app() {
     async openJob(id, silent = false) {
       try { this.job = await api(`/api/jobs/${id}`); }
       catch (e) { if (!silent) this.toast(e.message, 'error'); }
+    },
+
+    // ----------------------------------------------------------- Dashboard
+    tileId() { return Math.random().toString(36).slice(2, 10); },
+    async loadDashboard() {
+      const d = await api('/api/dashboard');
+      this.tiles = d.tiles || this.defaultTiles();
+    },
+    defaultTiles() {
+      const t = [{ id: this.tileId(), type: 'progress', w: 2, config: {} }];
+      for (const sc of this.status.scanners) {
+        t.push({ id: this.tileId(), type: 'scanner', w: 1, config: { scanner_id: sc.id } });
+        for (const b of sc.buttons) t.push({ id: this.tileId(), type: 'scanprofile', w: 1, config: { scanner_id: sc.id, profile_id: b.profile_id } });
+      }
+      t.push({ id: this.tileId(), type: 'recent_jobs', w: 2, config: {} }, { id: this.tileId(), type: 'services', w: 2, config: {} });
+      // doppelte Scanprofile (gleiches Profil auf mehreren Tasten) entfernen
+      const seen = new Set();
+      return t.filter(x => { if (x.type !== 'scanprofile') return true; const k = x.config.scanner_id + ':' + x.config.profile_id; if (seen.has(k)) return false; seen.add(k); return true; });
+    },
+    startEdit() {
+      this.tilesBackup = clone(this.tiles);
+      this.editMode = true;
+      this.$nextTick(() => {
+        const el = document.getElementById('tilegrid');
+        if (!el || !window.Sortable) return;
+        this.sortable = Sortable.create(el, {
+          animation: 150, draggable: '.tile', filter: '.tile-tools', preventOnFilter: false,
+          ghostClass: 'tile-ghost', delay: 120, delayOnTouchOnly: true,
+          onStart: (e) => { this._next = e.item.nextSibling; },
+          onEnd: (e) => {
+            // DOM-Verschiebung rückgängig machen – Alpine rendert anhand des Arrays neu
+            e.from.insertBefore(e.item, this._next);
+            const from = e.oldDraggableIndex, to = e.newDraggableIndex;
+            if (from === to || from === undefined) return;
+            const [m] = this.tiles.splice(from, 1);
+            this.tiles.splice(to, 0, m);
+          },
+        });
+      });
+    },
+    stopSortable() { if (this.sortable) { this.sortable.destroy(); this.sortable = null; } },
+    cancelEdit() { this.stopSortable(); this.tiles = this.tilesBackup || this.tiles; this.editMode = false; this.at = null; },
+    async saveEdit() {
+      const r = await this.run(() => api('/api/dashboard', { method: 'PUT', body: { tiles: this.tiles } }), 'Dashboard gespeichert');
+      if (r) { this.stopSortable(); this.editMode = false; this.at = null; }
+    },
+    resetDashboard() { if (confirm('Standard-Kacheln wiederherstellen?')) this.tiles = this.defaultTiles(); },
+    removeTile(t) { this.tiles = this.tiles.filter(x => x.id !== t.id); },
+    resizeTile(t) { t.w = t.w >= 4 ? 1 : t.w + 1; },
+    tileTypeInfo(type) { return this.TILE_TYPES.find(x => x.type === type) || { label: type }; },
+    openAddTile() { this.at = { type: 'scanprofile', scanner_id: (this.status.scanners[0] || {}).id || '', profile_id: '', label: '', color: '' }; },
+    addTile() {
+      const a = this.at, info = this.tileTypeInfo(a.type), config = {};
+      if (a.type === 'scanprofile' || a.type === 'scanner') {
+        if (!a.scanner_id) return this.toast('Bitte einen Scanner wählen', 'error');
+        config.scanner_id = +a.scanner_id;
+      }
+      if (a.type === 'scanprofile') {
+        if (!a.profile_id) return this.toast('Bitte ein Profil wählen', 'error');
+        config.profile_id = +a.profile_id;
+        if (a.label) config.label = a.label;
+        if (a.color) config.color = a.color;
+      }
+      this.tiles.push({ id: this.tileId(), type: a.type, w: info.w, config });
+      this.at = null;
+      this.$nextTick(() => { const el = document.getElementById('tilegrid'); if (el) el.lastElementChild?.scrollIntoView({ behavior: 'smooth', block: 'center' }); });
+    },
+    async pinProfile(scanner, profile) {
+      // Außerhalb des Bearbeitungsmodus direkt speichern
+      if (this.tiles.some(t => t.type === 'scanprofile' && t.config.scanner_id === scanner.id && t.config.profile_id === profile.id))
+        return this.toast('Ist bereits auf dem Dashboard');
+      const tiles = [...clone(this.tiles), { id: this.tileId(), type: 'scanprofile', w: 1, config: { scanner_id: scanner.id, profile_id: profile.id } }];
+      const r = await this.run(() => api('/api/dashboard', { method: 'PUT', body: { tiles } }), `„${profile.name}“ auf dem Dashboard abgelegt`);
+      if (r) this.tiles = tiles;
+    },
+    scannerById(id) { return this.status.scanners.find(s => s.id == id); },
+    tileColor(t) {
+      if (t.config.color) return t.config.color;
+      return TILE_COLORS[((t.config.profile_id || 0) + (t.config.scanner_id || 0) * 3) % TILE_COLORS.length];
+    },
+    profileColor(p) { return TILE_COLORS[p.id % TILE_COLORS.length]; },
+    spReady(t) { const sc = this.scannerById(t.config.scanner_id); return !!(sc && this.profileById(t.config.profile_id) && sc.enabled && sc.status.power && sc.status.state !== 'busy'); },
+    spLabel(t) {
+      const sc = this.scannerById(t.config.scanner_id);
+      if (!sc) return 'Scanner fehlt';
+      const short = { ready: 'bereit', standby: 'Standby', busy: 'scannt …', off: 'aus', unknown: 'Agent offline', error: 'Fehler' }[sc.status.state] || '';
+      return `${sc.name} · ${short}`;
+    },
+    profileById(id) { return this.profiles.find(p => p.id == id); },
+    async runProfile(scannerId, profileId) {
+      if (this.editMode) return;
+      const sc = this.scannerById(scannerId);
+      if (!sc) return;
+      const r = await this.run(() => api('/api/scan', { method: 'POST', body: { scanner_id: sc.id, profile_id: +profileId } }),
+        'Scan gestartet – bitte Papier einlegen');
+      if (r) this.loadJobs();
+    },
+    progressJobs() {
+      const recent = Date.now() - 10 * 60 * 1000;
+      return this.jobs.filter(j => this.active(j) || (j.finished_at && new Date(j.finished_at + 'Z').getTime() > recent)).slice(0, 8);
+    },
+    jobPercent(j) {
+      if (['done', 'partial'].includes(j.state)) return 100;
+      if (['pending', 'scanning', 'uploading', 'queued'].includes(j.state)) return null;  // unbestimmt
+      return j.percent;
+    },
+    buttonsOn(scanner, profile) {
+      return (scanner.buttons || []).filter(b => b.profile_id === profile.id)
+        .map(b => b.button + (b.function != null ? ' ' + b.function : '')).join(', ');
+    },
+    profileGroups() {
+      const groups = this.status.scanners.map(sc => ({ scanner: sc, profiles: this.profilesFor(sc) }));
+      const known = new Set(this.status.scanners.map(s => s.id));
+      const orphan = this.profiles.filter(p => p.scanner_ids.length && !p.scanner_ids.some(id => known.has(id)));
+      if (!this.status.scanners.length) return [{ scanner: null, profiles: this.profiles }];
+      if (orphan.length) groups.push({ scanner: null, profiles: orphan, orphan: true });
+      return groups;
     },
 
     // ------------------------------------------------------------- Helfer
@@ -161,11 +336,12 @@ function app() {
 
     // ------------------------------------------------------------- Scannen
     async quickScan(sc) {
+      if (this.editMode) return;
       const pid = this.quick[sc.id] || sc.default_profile_id || (this.profilesFor(sc)[0] || {}).id;
       if (!pid) return this.toast('Bitte zuerst ein Profil anlegen', 'error');
       const r = await this.run(() => api('/api/scan', { method: 'POST', body: { scanner_id: sc.id, profile_id: +pid } }),
         'Scan gestartet – bitte Papier einlegen');
-      if (r) { await this.loadJobs(); this.go('job', r.id); }
+      if (r) await this.loadJobs();
     },
     async cancelJob(j) { await this.run(() => api(`/api/jobs/${j.id}/cancel`, { method: 'POST' }), 'Abgebrochen'); },
     async reprocessJob(j) { await this.run(() => api(`/api/jobs/${j.id}/reprocess`, { method: 'POST' }), 'Neu eingereiht'); this.openJob(j.id); },
@@ -212,6 +388,9 @@ function app() {
       if (!this.sw.data.overrides.device_options) this.sw.data.overrides.device_options = {};
       if (existing) { this.sw.step = 2; this.loadScannerOptions(true); }
     },
+    swSteps() { return ['Gerät wählen', 'Name & Optionen', 'Tasten belegen', 'Geräte-Optionen', 'Prüfen']; },
+    pwVisibleSteps() { return this.pwSteps().map((n, i) => ({ n, i: i + 1 })).filter(x => x.i !== 3 || this.pwNeedsBlank()); },
+    pwStepPos() { const v = this.pwVisibleSteps(); return { pos: v.findIndex(x => x.i === this.pw.step) + 1, total: v.length }; },
     unconfiguredDevices() {
       const used = new Set(this.status.scanners.map(s => s.agent_id + '|' + s.device));
       const out = [];
@@ -276,8 +455,8 @@ function app() {
     async discover(agent) { await this.run(() => api(`/api/agents/${encodeURIComponent(agent.id)}/discover`, { method: 'POST' }), 'Suche gestartet'); },
 
     // ------------------------------------------------------ Profil-Wizard
-    newProfileWizard(existing = null) {
-      const base = existing ? clone(existing) : { name: '', description: '', settings: clone(this.defaults.defaults), scanner_ids: [] };
+    newProfileWizard(existing = null, forScanner = null) {
+      const base = existing ? clone(existing) : { name: '', description: '', settings: clone(this.defaults.defaults), scanner_ids: forScanner ? [forScanner] : [] };
       this.pw = { step: 1, edit: !!existing, id: existing ? existing.id : null, data: base,
         devKey: '', devVal: '', advanced: false, newTarget: { target_id: '', path: '{year}' } };
     },
@@ -331,8 +510,9 @@ function app() {
     },
     async duplicateProfile(p) { await this.run(() => api(`/api/profiles/${p.id}/duplicate`, { method: 'POST' }), 'Kopie angelegt'); this.loadProfiles(); },
     async deleteProfile(p) {
-      if (!confirm(`Profil „${p.name}“ löschen?`)) return;
-      await this.run(() => api(`/api/profiles/${p.id}`, { method: 'DELETE' }), 'Gelöscht'); this.loadProfiles();
+      if (!confirm(`Profil „${p.name}“ löschen?`)) return false;
+      const r = await this.run(() => api(`/api/profiles/${p.id}`, { method: 'DELETE' }), 'Gelöscht'); this.loadProfiles();
+      return !!r;
     },
     async createPresetProfiles() {
       for (const p of this.defaults.presets) {
@@ -373,8 +553,9 @@ function app() {
       if (r) { this.tf = null; this.loadTargets(); }
     },
     async deleteTarget(t) {
-      if (!confirm(`Speicherziel „${t.name}“ löschen?`)) return;
-      await this.run(() => api(`/api/targets/${t.id}`, { method: 'DELETE' }), 'Gelöscht'); this.loadTargets();
+      if (!confirm(`Speicherziel „${t.name}“ löschen?`)) return false;
+      const r = await this.run(() => api(`/api/targets/${t.id}`, { method: 'DELETE' }), 'Gelöscht'); this.loadTargets();
+      return !!r;
     },
 
     // ------------------------------------------------------------ System

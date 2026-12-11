@@ -13,6 +13,8 @@ Netzwerk-Scanlösung für Dokumentenscanner (entwickelt für den **Fujitsu fi-61
 
 Alle drei Dienste sind eigene Container. Sie können zusammen auf einem Gerät laufen (`docker-compose.yml`) oder beliebig verteilt werden (`deploy/*`). Agents und Processoren melden sich selbst beim Controller an – es muss nur `CONTROLLER_URL` und `NODE_TOKEN` stimmen.
 
+📖 **[Installationsanleitung](docs/anleitung.md)** – Betrieb auf einem Gerät und verteilt auf drei Geräte.
+
 ## Funktionen
 
 - **Mehrere Scanner** an einem oder mehreren Agents, automatische Erkennung.
@@ -22,6 +24,8 @@ Alle drei Dienste sind eigene Container. Sie können zusammen auf einem Gerät l
 - **Profile** (per Wizard): Farbmodus, Auflösung, Papierformat/automatische Länge, Seitenmodus *nur Vorderseite / immer beidseitig / Rückseite automatisch erkennen*, Leerseiten-Empfindlichkeit, OCR-Sprachen, Begradigen, Drehen, PDF/A, Dateinamen-Vorlage, mehrere Speicherziele mit eigenem Unterordner, Aufteilen eines Stapels per Trennblatt.
 - **Leerseitenerkennung**, die Lochungen (auch 4-fach und als Ring), Randschatten, Staub und Durchscheinen ignoriert – Details unten.
 - **Speicherziele**: WebDAV/Nextcloud, SMB/Samba, SFTP/SSH (optional mit Befehl nach dem Upload), FTP/FTPS, E-Mail, Paperless-ngx (API), S3/MinIO, HTTP-Webhook, lokaler Ordner. Mit „Verbindung testen“, Zugangsdaten verschlüsselt gespeichert.
+- **Dashboard aus Kacheln**: 1-Klick-Scanprofile (Scanner + Profil), Scanner-Status, Scan-Fortschritt, letzte Jobs, Dienste, Statistik, Tastendrücke. Im Bearbeitungsmodus per Drag & Drop anordnen (auch per Touch), Breite ändern, hinzufügen und entfernen; das Layout wird serverseitig gespeichert.
+- **Für Handy optimiert**: Kopfzeile mit Bereichsmenü, Bottom-Sheets, große Touch-Ziele, Hell/Dunkel/Automatisch, als App auf den Startbildschirm legbar.
 - **Fortschritt live** (Server-Sent Events): Scannen → Übertragen → Leerseiten → OCR → Ablage, mit Protokoll.
 - **Seitenvorschau** mit Analyse-Overlay; Seiten manuell behalten/entfernen und **neu verarbeiten**.
 - **Debug-Pakete für Claude**: falsch erkannte Seiten markieren, ZIP mit Kennzahlen, Overlays, Einstellungen und Anleitung herunterladen und im Chat an Claude schicken (Bilder wahlweise verpixelt).
@@ -65,7 +69,7 @@ Für den Zugriff von außen den Controller hinter einen Reverse-Proxy mit TLS st
 
 ## Profile: global oder pro Scanner?
 
-Profile sind **global** und können an jedem Scanner verwendet werden – bei Bedarf lässt sich ein Profil auf bestimmte Scanner beschränken. Die **Tastenbelegung** gehört dagegen zum Scanner, ebenso optionale **Geräte-Overrides** (z. B. abweichendes `df-action`). Geräteoptionen im Profil werden nur gesetzt, wenn der jeweilige Scanner sie kennt; so bleibt ein Profil auch mit einem anderen Scannermodell nutzbar.
+In der Oberfläche sind Profile **unter dem jeweiligen Scanner gruppiert** – mit belegten Tasten, „Jetzt scannen“ und „Aufs Dashboard“. Technisch sind Profile **global** und können an jedem Scanner verwendet werden – bei Bedarf lässt sich ein Profil auf bestimmte Scanner beschränken. Die **Tastenbelegung** gehört dagegen zum Scanner, ebenso optionale **Geräte-Overrides** (z. B. abweichendes `df-action`). Geräteoptionen im Profil werden nur gesetzt, wenn der jeweilige Scanner sie kennt; so bleibt ein Profil auch mit einem anderen Scannermodell nutzbar.
 
 ## Leerseitenerkennung
 

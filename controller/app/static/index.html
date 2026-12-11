@@ -2,628 +2,822 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>smart-scan</title>
-<link rel="stylesheet" href="/static/app.css">
-<script src="/static/app.js"></script>
+<meta name="theme-color" content="#eceff3" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f151c" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="smart-scan">
+<link rel="manifest" href="/static/manifest.webmanifest">
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/static/icon.svg">
+<link rel="stylesheet" href="/static/app.css?v=2">
+<script>try{var t=localStorage.getItem('ss_theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
+<script src="/static/app.js?v=2"></script>
+<script src="/static/sortable.min.js"></script>
 <script defer src="/static/alpine.min.js"></script>
 </head>
 <body x-data="app()" x-init="init()">
 
-<!-- ============================== Login ============================== -->
+<!-- ================================================================= Login -->
 <template x-if="ready && !loggedIn">
-  <div class="login panel">
-    <h1>smart-scan</h1>
+  <div class="login"><div class="login-box">
+    <div class="mark"><span class="logo" x-html="ic('scanner')"></span><span>smart-scan</span></div>
+    <h1>Anmelden</h1>
+    <p class="muted" style="margin-bottom:24px">Scanner, Profile und Scans verwalten.</p>
     <form @submit.prevent="doLogin()">
-      <label class="field"><span>Benutzer</span><input x-model="login.username" autocomplete="username"></label>
-      <label class="field"><span>Passwort</span><input type="password" x-model="login.password" autocomplete="current-password"></label>
-      <p class="s-failed" x-show="login.error" x-text="login.error"></p>
-      <button class="primary" type="submit">Anmelden</button>
+      <label class="field"><span>Benutzer</span><input class="input" x-model="login.username" autocomplete="username" autocapitalize="off"></label>
+      <label class="field"><span>Passwort</span><input class="input" type="password" x-model="login.password" autocomplete="current-password"></label>
+      <div class="notice err" x-show="login.error" x-text="login.error"></div>
+      <button class="btn primary block" type="submit" style="margin-top:8px">Anmelden</button>
     </form>
-  </div>
+  </div></div>
 </template>
 
 <template x-if="ready && loggedIn">
-<div class="layout">
-  <nav class="side">
-    <div class="brand">smart<span>-scan</span></div>
-    <a href="#dashboard" :class="{on: route==='dashboard'}">Übersicht</a>
-    <a href="#jobs" :class="{on: route==='jobs' || route==='job'}">Jobs <span class="badge" x-show="activeJobs().length" x-text="activeJobs().length"></span></a>
-    <a href="#scanners" :class="{on: route==='scanners'}">Scanner</a>
-    <a href="#profiles" :class="{on: route==='profiles'}">Profile</a>
-    <a href="#targets" :class="{on: route==='targets'}">Speicherziele</a>
-    <a href="#system" :class="{on: route==='system'}">System &amp; Debug</a>
-    <div class="foot small muted">
-      <div x-text="'Version ' + (me.version || '')"></div>
-      <button class="link small" x-show="!me.auth_disabled" @click="logout()">Abmelden</button>
-    </div>
-  </nav>
+<div class="app-layout">
+  <!-- ======================================================== Kopfzeile -->
+  <header class="nc-head">
+    <button type="button" class="nc-waffle" @click="appsOpen = !appsOpen; userOpen = false" :aria-expanded="appsOpen" aria-haspopup="menu">
+      <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="3" y="3" width="4" height="4" rx="1.2"/><rect x="10" y="3" width="4" height="4" rx="1.2"/><rect x="17" y="3" width="4" height="4" rx="1.2"/><rect x="3" y="10" width="4" height="4" rx="1.2"/><rect x="10" y="10" width="4" height="4" rx="1.2"/><rect x="17" y="10" width="4" height="4" rx="1.2"/><rect x="3" y="17" width="4" height="4" rx="1.2"/><rect x="10" y="17" width="4" height="4" rx="1.2"/><rect x="17" y="17" width="4" height="4" rx="1.2"/></svg>
+      <span class="nc-cur" :style="`--tc:${cur().tint}`" x-html="ic(cur().icon)"></span>
+      <span x-text="cur().label"></span>
+      <span style="display:contents" x-html="ic('chevronDown', 'chev')"></span>
+    </button>
+    <span class="nc-sp"></span>
+    <a class="head-act" href="#jobs" x-show="activeJobs().length" title="Laufende Scans"><span class="spin"></span><span x-text="activeJobs().length"></span><span class="ncg-l">laufend</span></a>
+    <button type="button" class="avatar-btn" @click="userOpen = !userOpen; appsOpen = false" :aria-expanded="userOpen" aria-label="Menü">
+      <span class="avatar" x-text="(me.user || 'A').charAt(0).toUpperCase()"></span>
+    </button>
+  </header>
 
-  <main>
-  <!-- ============================ Übersicht ============================ -->
-  <section x-show="route==='dashboard'">
-    <h1>Übersicht</h1>
-    <div class="panel" x-show="!status.scanners.length">
-      <h2>Willkommen!</h2>
-      <p>Noch kein Scanner eingerichtet. So geht's los:</p>
-      <ol>
-        <li>Agent am Scanner starten (siehe <a href="#system">System</a> – dort steht der fertige Compose-Ausschnitt).</li>
-        <li><a href="#profiles">Profile</a> anlegen – am schnellsten über „Empfohlene Vorlagen anlegen“.</li>
-        <li><a href="#scanners">Scanner hinzufügen</a> und die Tasten belegen.</li>
-      </ol>
+  <div class="pop-scrim" x-show="appsOpen || userOpen" @click="appsOpen = false; userOpen = false"></div>
+  <div class="nc-pop nc-apps" x-show="appsOpen" x-cloak role="menu" @keydown.escape.window="appsOpen = false">
+    <div class="nc-grid">
+      <template x-for="n in NAV" :key="n.id">
+        <a class="nc-app" :href="'#' + n.id" :aria-current="cur().id === n.id ? 'page' : null" role="menuitem">
+          <span class="nc-ti" :style="`--tc:${n.tint}`" x-html="ic(n.icon)"></span><span x-text="n.label"></span>
+          <span class="cnt" x-show="n.id === 'jobs' && activeJobs().length" x-text="activeJobs().length"></span>
+        </a>
+      </template>
     </div>
-    <div class="grid cols-3">
-      <template x-for="sc in status.scanners" :key="sc.id">
-        <div class="panel scanner-card" :class="statusClass(sc.status)">
-          <div class="row between">
-            <h2 style="margin:0" x-text="sc.name"></h2>
-            <span class="badge" x-show="!sc.enabled">deaktiviert</span>
-          </div>
-          <div class="meta" x-text="`${sc.model} · Agent ${sc.agent_name}`"></div>
-          <div class="power"><span class="dot"></span><span x-text="sc.status.label"></span></div>
-          <div class="row" style="margin-top:12px">
-            <select x-model="quick[sc.id]" style="flex:1">
-              <template x-for="p in profilesFor(sc)" :key="p.id">
-                <option :value="p.id" x-text="p.name" :selected="p.id === sc.default_profile_id"></option>
+  </div>
+  <div class="nc-pop user-menu" x-show="userOpen" x-cloak role="menu" @keydown.escape.window="userOpen = false">
+    <div class="um-head"><span class="avatar" x-text="(me.user || 'A').charAt(0).toUpperCase()"></span>
+      <div><strong x-text="me.user"></strong><span x-text="'smart-scan ' + (me.version || '')"></span></div></div>
+    <div class="um-item" style="cursor:default"><span x-html="ic('sun')" style="display:contents"></span><span>Darstellung</span>
+      <span class="um-seg">
+        <button type="button" :aria-pressed="theme === 'light'" @click="setTheme('light')" title="Hell" x-html="ic('sun')"></button>
+        <button type="button" :aria-pressed="theme === 'auto'" @click="setTheme('auto')" title="Automatisch" x-html="ic('auto')"></button>
+        <button type="button" :aria-pressed="theme === 'dark'" @click="setTheme('dark')" title="Dunkel" x-html="ic('moon')"></button>
+      </span></div>
+    <a class="um-item" href="#system"><span x-html="ic('bug')" style="display:contents"></span><span>System &amp; Debug</span></a>
+    <a class="um-item" href="/api/docs" target="_blank"><span x-html="ic('doc')" style="display:contents"></span><span>API-Dokumentation</span></a>
+    <template x-if="!me.auth_disabled"><div><div class="um-sep"></div>
+      <button class="um-item danger" @click="logout()"><span x-html="ic('logout')" style="display:contents"></span><span>Abmelden</span></button></div></template>
+  </div>
+
+  <!-- ===================================================== Werkzeugleiste -->
+  <div class="nc-tools">
+    <div class="nc-tools-row">
+      <template x-if="route === 'dashboard'"><div class="nc-tools-left"><h1>Übersicht</h1></div></template>
+      <template x-if="route === 'dashboard' && !editMode">
+        <div class="ncg"><button class="ncg-btn" @click="startEdit()"><span x-html="ic('layout')" style="display:contents"></span><span class="ncg-l">Bearbeiten</span></button></div>
+      </template>
+      <template x-if="route === 'dashboard' && editMode">
+        <div class="ncg">
+          <button class="ncg-btn" @click="openAddTile()" title="Kachel hinzufügen"><span x-html="ic('plus')" style="display:contents"></span><span class="ncg-l">Kachel</span></button>
+          <button class="ncg-btn" @click="resetDashboard()" title="Standard wiederherstellen"><span x-html="ic('undo')" style="display:contents"></span><span class="ncg-l">Standard</span></button>
+          <button class="ncg-btn" @click="cancelEdit()" title="Abbrechen"><span x-html="ic('x')" style="display:contents"></span><span class="ncg-l">Abbrechen</span></button>
+          <button class="ncg-btn primary" @click="saveEdit()"><span x-html="ic('check')" style="display:contents"></span><span>Fertig</span></button>
+        </div>
+      </template>
+      <template x-if="route === 'jobs'"><div class="nc-tools-left"><h1>Jobs</h1></div></template>
+      <template x-if="route === 'jobs'">
+        <div class="seg">
+          <template x-for="f in [['', 'Alle'], ['active', 'Laufend'], ['done', 'Fertig'], ['failed', 'Fehler']]">
+            <button class="seg-btn" :aria-pressed="jobFilter === f[0]" @click="jobFilter = f[0]; loadJobs()" x-text="f[1]"></button>
+          </template>
+        </div>
+      </template>
+      <template x-if="route === 'job'">
+        <div class="nc-tools-left"><a class="crumb" href="#jobs"><span x-html="ic('chevronLeft')" style="display:contents"></span>Jobs</a>
+          <h1 x-text="job ? job.profile_name : ''"></h1></div>
+      </template>
+      <template x-if="route === 'job' && job">
+        <div class="ncg">
+          <button class="ncg-btn danger" x-show="active(job)" @click="cancelJob(job)"><span x-html="ic('stop')" style="display:contents"></span><span class="ncg-l">Abbrechen</span></button>
+          <button class="ncg-btn" x-show="!active(job) && !job.files_purged" @click="reprocessJob(job)" title="Neu verarbeiten"><span x-html="ic('refresh')" style="display:contents"></span><span class="ncg-l">Neu verarbeiten</span></button>
+          <button class="ncg-btn danger" x-show="!active(job)" @click="deleteJob(job)" title="Löschen"><span x-html="ic('trash')" style="display:contents"></span></button>
+        </div>
+      </template>
+      <template x-if="route === 'scanners'"><div class="nc-tools-left"><h1>Scanner</h1></div></template>
+      <template x-if="route === 'scanners'">
+        <div class="ncg"><button class="ncg-btn primary" @click="newScannerWizard()"><span x-html="ic('plus')" style="display:contents"></span><span>Scanner</span></button></div>
+      </template>
+      <template x-if="route === 'profiles'"><div class="nc-tools-left"><h1>Profile</h1></div></template>
+      <template x-if="route === 'profiles'">
+        <div class="ncg">
+          <button class="ncg-btn" @click="createPresetProfiles()" title="Empfohlene Vorlagen anlegen"><span x-html="ic('bolt')" style="display:contents"></span><span class="ncg-l">Vorlagen</span></button>
+          <button class="ncg-btn primary" @click="newProfileWizard()"><span x-html="ic('plus')" style="display:contents"></span><span>Profil</span></button>
+        </div>
+      </template>
+      <template x-if="route === 'targets'"><div class="nc-tools-left"><h1>Speicherziele</h1></div></template>
+      <template x-if="route === 'targets'">
+        <div class="ncg"><button class="ncg-btn primary" @click="newTargetForm()"><span x-html="ic('plus')" style="display:contents"></span><span>Ziel</span></button></div>
+      </template>
+      <template x-if="route === 'system'"><div class="nc-tools-left"><h1>System &amp; Debug</h1></div></template>
+    </div>
+  </div>
+
+  <div class="app-main"><main>
+
+  <!-- ======================================================== Übersicht -->
+  <section x-show="route === 'dashboard'">
+    <div class="edit-banner" x-show="editMode">
+      <span x-html="ic('layout')" style="display:contents"></span>
+      <span class="sp">Kacheln ziehen zum Verschieben. <b>1/4 … 4/4</b> ändert die Breite, <b>×</b> entfernt die Kachel.</span>
+    </div>
+    <template x-if="!status.scanners.length && !editMode">
+      <div class="card" style="margin-bottom:14px">
+        <h2>Willkommen bei smart-scan</h2>
+        <p class="muted small" style="margin-top:8px">So geht's los:</p>
+        <ol class="small" style="margin:0; padding-left:20px; line-height:1.8">
+          <li>Agent am Scanner starten – Anleitung unter <a href="#system">System</a>.</li>
+          <li><a href="#profiles">Profile</a> anlegen, am schnellsten über „Vorlagen“.</li>
+          <li><a href="#scanners">Scanner hinzufügen</a> und die Tasten belegen.</li>
+        </ol>
+      </div>
+    </template>
+    <div class="empty" x-show="!tiles.length && !editMode"><h2>Keine Kacheln</h2><p>Über „Bearbeiten“ Kacheln hinzufügen.</p></div>
+
+    <div id="tilegrid" class="tiles" :class="{ editing: editMode }">
+      <template x-for="t in tiles" :key="t.id">
+        <div class="tile" :class="{ sp: t.type === 'scanprofile', missing: t.type === 'scanprofile' && (!scannerById(t.config.scanner_id) || !profileById(t.config.profile_id)) }" :style="`--w: ${t.w}`">
+          <template x-if="editMode"><span class="tile-grip" x-html="ic('grip')"></span></template>
+          <template x-if="editMode">
+            <div class="tile-tools">
+              <button type="button" @click="resizeTile(t)" :title="'Breite ' + t.w + '/4'" x-text="t.w + '/4'"></button>
+              <button type="button" class="rm" @click="removeTile(t)" title="Entfernen" x-html="ic('x')"></button>
+            </div>
+          </template>
+
+          <template x-if="t.type === 'scanprofile'">
+            <button type="button" class="sp-btn" :style="`--tc:${tileColor(t)}`" :disabled="!editMode && !spReady(t)" @click="runProfile(t.config.scanner_id, t.config.profile_id)">
+              <div class="sp-top">
+                <span class="sp-name" style="flex:1" x-text="t.config.label || (profileById(t.config.profile_id) || {}).name || 'Profil gelöscht'"></span>
+                <span class="play" x-html="ic('play')"></span>
+              </div>
+              <div class="sp-meta" :class="scannerById(t.config.scanner_id) ? statusClass(scannerById(t.config.scanner_id).status) : 'st-off'">
+                <span class="dot"></span><span x-text="spLabel(t)"></span>
+              </div>
+            </button>
+          </template>
+
+          <template x-if="t.type === 'scanner'">
+            <div :class="scannerById(t.config.scanner_id) ? statusClass(scannerById(t.config.scanner_id).status) : 'st-off'">
+              <template x-if="scannerById(t.config.scanner_id)">
+                <div x-data="{ get sc() { return scannerById(t.config.scanner_id) } }">
+                  <div class="tile-head"><span class="ico tint" style="--tc:#d0782a; width:34px; height:34px" x-html="ic('scanner')"></span><h2 x-text="sc.name"></h2></div>
+                  <div class="power"><span class="dot"></span><span x-text="sc.status.label"></span></div>
+                  <div class="xs muted" style="margin:2px 0 10px" x-text="sc.model"></div>
+                  <div style="display:flex; gap:8px">
+                    <select class="input sm" x-model="quick[sc.id]" style="flex:1">
+                      <template x-for="p in profilesFor(sc)" :key="p.id"><option :value="p.id" x-text="p.name" :selected="p.id === sc.default_profile_id"></option></template>
+                    </select>
+                    <button class="iconbtn" style="background:var(--accent); color:var(--accent-ink); border:0" @click="quickScan(sc)" :disabled="!sc.status.power || sc.status.state === 'busy'" title="Scannen" x-html="ic('play')"></button>
+                  </div>
+                </div>
               </template>
-            </select>
-            <button class="primary" @click="quickScan(sc)" :disabled="!sc.status.power || sc.status.state==='busy'">Scannen</button>
-          </div>
-          <div class="small muted" style="margin-top:8px" x-show="sc.buttons.length">
-            Tasten: <span x-text="sc.buttons.map(b => `${b.button}${b.function!=null?' '+b.function:''} → ${profileName(b.profile_id)}`).join(' · ')"></span>
-          </div>
-        </div>
-      </template>
-    </div>
-
-    <div class="panel" x-show="activeJobs().length">
-      <h2>Laufende Verarbeitung</h2>
-      <template x-for="j in activeJobs()" :key="j.id">
-        <div style="margin-bottom:12px; cursor:pointer" @click="go('job', j.id)">
-          <div class="row between small">
-            <span><b x-text="j.profile_name"></b> · <span x-text="j.scanner_name"></span> · <span x-text="STATE_LABELS[j.state]"></span>
-              <span class="muted" x-text="STEP_LABELS[j.step] ? '– ' + STEP_LABELS[j.step] : ''"></span></span>
-            <span class="muted" x-text="j.message"></span>
-          </div>
-          <div class="progress"><div :style="`width:${j.state==='scanning'||j.state==='uploading'||j.state==='queued'||j.state==='pending' ? 100 : j.percent}%; ${['scanning','uploading','pending','queued'].includes(j.state)?'opacity:.35':''}`"></div></div>
-        </div>
-      </template>
-    </div>
-
-    <div class="grid cols-2">
-      <div class="panel">
-        <h2>Letzte Jobs</h2>
-        <table>
-          <template x-for="j in jobs.slice(0,8)" :key="j.id">
-            <tr class="click" @click="go('job', j.id)">
-              <td x-text="fmtDate(j.created_at)" class="small"></td>
-              <td x-text="j.profile_name"></td>
-              <td><span :class="'s-'+j.state" x-text="STATE_LABELS[j.state]"></span></td>
-              <td class="small muted" x-text="j.pages_kept ? `${j.pages_kept}/${j.page_count} S.` : (j.page_count ? j.page_count + ' S.' : '')"></td>
-            </tr>
+              <template x-if="!scannerById(t.config.scanner_id)"><p class="muted small">Scanner wurde entfernt.</p></template>
+            </div>
           </template>
-        </table>
-      </div>
-      <div class="panel">
-        <h2>Dienste</h2>
-        <table>
-          <template x-for="n in [...status.agents, ...status.workers]" :key="n.id">
-            <tr>
-              <td><span class="dot" :class="{on: n.online}"></span><span x-text="n.kind==='agent' ? 'Agent' : 'Processor'"></span></td>
-              <td x-text="n.name"></td>
-              <td class="small muted" x-text="n.online ? (n.kind==='agent' ? `${(n.devices||[]).length} Gerät(e)` : (n.busy ? 'arbeitet' : 'bereit')) : 'offline seit ' + ago(n.last_seen)"></td>
-            </tr>
+
+          <template x-if="t.type === 'progress'">
+            <div>
+              <div class="tile-head"><span class="ico tint" style="--tc:#2c6db5; width:34px; height:34px" x-html="ic('activity')"></span><h2>Scan-Fortschritt</h2>
+                <span class="badge accent" x-show="activeJobs().length" x-text="activeJobs().length + ' aktiv'"></span></div>
+              <template x-for="j in progressJobs()" :key="j.id">
+                <a class="mini-job" :href="'#job/' + j.id">
+                  <div class="l1"><b x-text="j.profile_name"></b><span class="xs" :class="'s-' + j.state" x-text="STATE_LABELS[j.state]"></span></div>
+                  <div class="progress" :class="{ indet: jobPercent(j) === null }"><div :style="`width:${j.state === 'failed' ? 100 : (jobPercent(j) ?? 35)}%; ${['done','partial'].includes(j.state) ? 'background:var(--plus);' : ''} ${j.state === 'failed' ? 'background:var(--minus);' : ''}`"></div></div>
+                  <div class="l2" x-text="(STEP_LABELS[j.step] || '') + (j.message ? ' – ' + j.message : '')"></div>
+                </a>
+              </template>
+              <p class="muted small" x-show="!progressJobs().length" style="margin:4px 0">Gerade läuft kein Scan.</p>
+            </div>
           </template>
-          <tr x-show="!status.workers.length"><td colspan="3" class="s-partial small">Kein Processor verbunden – Scans bleiben in der Warteschlange.</td></tr>
-        </table>
-        <p class="small muted" x-show="stats.pages_scanned">Letzte 30 Tage: <span x-text="stats.pages_scanned"></span> Seiten gescannt, <span x-text="stats.pages_kept"></span> übernommen.</p>
-      </div>
-    </div>
-  </section>
 
-  <!-- =============================== Jobs ============================== -->
-  <section x-show="route==='jobs'">
-    <div class="row between"><h1>Jobs</h1>
-      <select x-model="jobFilter" @change="loadJobs()" style="width:auto">
-        <option value="">Alle</option><option value="active">Laufend</option><option value="done">Fertig</option>
-        <option value="partial">Teilweise</option><option value="failed">Fehler</option>
-      </select>
-    </div>
-    <div class="panel">
-      <table>
-        <thead><tr><th>Zeit</th><th>Profil</th><th>Scanner</th><th>Auslöser</th><th>Status</th><th>Seiten</th><th>Meldung</th></tr></thead>
-        <template x-for="j in jobs" :key="j.id">
-          <tr class="click" @click="go('job', j.id)">
-            <td class="small" x-text="fmtDate(j.created_at)"></td>
-            <td x-text="j.profile_name"></td>
-            <td x-text="j.scanner_name"></td>
-            <td class="small" x-text="j.source === 'web' ? 'Web' : (j.trigger.button ? `Taste ${j.trigger.button}${j.trigger.function!=null?' / '+j.trigger.function:''}` : j.source) + (j.source==='button-offline' ? ' (offline)' : '')"></td>
-            <td><span :class="'s-'+j.state" x-text="STATE_LABELS[j.state]"></span>
-              <div class="progress" x-show="active(j)" style="margin-top:4px"><div :style="`width:${j.percent}%`"></div></div></td>
-            <td class="small" x-text="j.pages_kept ? `${j.pages_kept} von ${j.page_count}` : j.page_count"></td>
-            <td class="small muted" x-text="j.error || j.message"></td>
-          </tr>
-        </template>
-      </table>
-    </div>
-  </section>
-
-  <!-- ============================ Job-Detail =========================== -->
-  <section x-show="route==='job'">
-    <template x-if="job">
-    <div>
-      <div class="row between">
-        <h1><a href="#jobs">Jobs</a> › <span x-text="job.profile_name"></span> <span class="muted small" x-text="job.short"></span></h1>
-        <div class="row">
-          <button x-show="active(job)" class="danger" @click="cancelJob(job)">Abbrechen</button>
-          <button x-show="!active(job) && !job.files_purged" @click="reprocessJob(job)" title="Mit aktuellen Profileinstellungen und manuellen Korrekturen neu verarbeiten">Neu verarbeiten</button>
-          <button x-show="!active(job)" class="danger" @click="deleteJob(job)">Löschen</button>
-        </div>
-      </div>
-
-      <div class="grid cols-2">
-        <div class="panel">
-          <div class="row between"><h2 style="margin:0"><span :class="'s-'+job.state" x-text="STATE_LABELS[job.state]"></span></h2>
-            <span class="muted small" x-text="STEP_LABELS[job.step] || job.step"></span></div>
-          <div class="progress" style="margin:10px 0"><div :style="`width:${['done','partial'].includes(job.state)?100:job.percent}%`"></div></div>
-          <p x-text="job.message" style="margin:4px 0"></p>
-          <p class="s-failed small" x-show="job.error" x-text="job.error"></p>
-          <div class="kv" style="margin-top:12px">
-            <div>Scanner</div><div x-text="job.scanner_name"></div>
-            <div>Auslöser</div><div x-text="job.source + (job.trigger.button ? ` (Taste ${job.trigger.button}${job.trigger.function!=null?' / Funktion '+job.trigger.function:''})` : '')"></div>
-            <div>Erstellt</div><div x-text="fmtDate(job.created_at)"></div>
-            <div>Seiten</div><div x-text="job.pages_kept ? `${job.pages_kept} übernommen von ${job.page_count}` : job.page_count"></div>
-            <div>Worker</div><div x-text="job.worker || '–'"></div>
-            <div>Profil</div><div class="small" x-text="job.settings && job.settings.scan ? profileSummary(job.settings) : ''"></div>
-          </div>
-        </div>
-        <div class="panel">
-          <h2>Dokumente</h2>
-          <template x-for="d in job.documents" :key="d.n">
-            <div class="row" style="margin-bottom:6px"><a class="btn sm" :href="`/api/jobs/${job.id}/documents/${d.n}`" target="_blank">PDF öffnen</a>
-              <span x-text="d.filename"></span><span class="muted small" x-text="`${d.pages} S. · ${fmtSize(d.size)}`"></span></div>
+          <template x-if="t.type === 'recent_jobs'">
+            <div>
+              <div class="tile-head"><span class="ico tint" style="--tc:#237a4b; width:34px; height:34px" x-html="ic('doc')"></span><h2>Letzte Jobs</h2><a class="linkbtn small" href="#jobs">Alle</a></div>
+              <template x-for="j in jobs.slice(0, 6)" :key="j.id">
+                <a class="mini-job" :href="'#job/' + j.id">
+                  <div class="l1"><b x-text="j.profile_name"></b><span class="xs" :class="'s-' + j.state" x-text="STATE_LABELS[j.state]"></span></div>
+                  <div class="l2" x-text="fmtDate(j.created_at) + ' · ' + j.scanner_name + (j.pages_kept ? ` · ${j.pages_kept}/${j.page_count} S.` : '')"></div>
+                </a>
+              </template>
+              <p class="muted small" x-show="!jobs.length">Noch keine Scans.</p>
+            </div>
           </template>
-          <p class="muted small" x-show="!job.documents.length">Noch kein PDF erzeugt.</p>
-          <h3>Ablage</h3>
-          <table x-show="job.deliveries.length">
-            <template x-for="d in job.deliveries"><tr>
-              <td x-text="d.ok ? '✓' : '✗'" :class="d.ok ? 's-done' : 's-failed'"></td>
-              <td x-text="d.target"></td><td class="small" x-text="d.location || d.error"></td></tr></template>
-          </table>
-          <p class="muted small" x-show="!job.deliveries.length">–</p>
-        </div>
-      </div>
 
-      <div class="panel">
-        <div class="row between">
-          <h2 style="margin:0">Seiten</h2>
-          <div class="row small">
-            <span class="muted">Debug-Paket für Claude:</span>
-            <select x-model="debugImages" style="width:auto">
-              <option value="pixelated">Bilder verpixelt (Text unlesbar)</option>
-              <option value="full">Bilder in voller Lesbarkeit</option>
-              <option value="none">ohne Seitenbilder</option>
-            </select>
-            <a class="btn sm" :href="debugUrl(job)">ZIP herunterladen</a>
-          </div>
-        </div>
-        <p class="small muted">Falsch erkannte Seiten mit „Falsch erkannt“ markieren – das korrigiert die Seite für „Neu verarbeiten“ und landet als Feedback im Debug-Paket. Klick auf das Bild vergrößert.</p>
-        <div class="pages">
-          <template x-for="p in job.pages" :key="p.index">
-            <div class="page" :class="{removed: p.override==='remove' || (p.override!=='keep' && p.analysis && p.analysis.keep===false)}">
-              <img loading="lazy" x-show="p.has_thumb"
-                   :src="`/api/jobs/${job.id}/pages/${p.index}/${overlayFor[p.index] && p.has_overlay ? 'overlay' : 'thumb'}`"
-                   @click="$refs.lb.src = `/api/jobs/${job.id}/pages/${p.index}/${overlayFor[p.index] && p.has_overlay ? 'overlay' : (job.files_purged ? 'thumb' : 'raw')}`; $refs.lbw.style.display='flex'">
-              <div class="info">
-                <div class="row between"><b x-text="`Seite ${p.index}`"></b><span class="muted" x-text="p.side==='back' ? 'Rückseite' : 'Vorderseite'"></span></div>
-                <div style="margin:4px 0"><span class="badge" :class="pageBadge(p).cls" x-text="pageBadge(p).text"></span></div>
-                <div class="metrics" x-show="p.analysis && p.analysis.metrics && p.analysis.analysed">
-                  <div x-text="p.analysis.reason"></div>
-                  <div x-text="`Tinte ${(p.analysis.metrics.ink_ratio*100).toFixed(3)} % · Block ${p.analysis.metrics.block_density} · Text ${p.analysis.metrics.text_components} · Löcher ${p.analysis.metrics.holes}`"></div>
-                </div>
-                <div class="row" style="margin-top:6px">
-                  <button class="sm" x-show="p.has_overlay" @click="overlayFor[p.index] = !overlayFor[p.index]" x-text="overlayFor[p.index] ? 'Original' : 'Analyse'"></button>
-                  <button class="sm" @click="setOverride(p, p.override==='keep' ? null : 'keep')" :class="{primary: p.override==='keep'}">Behalten</button>
-                  <button class="sm" @click="setOverride(p, p.override==='remove' ? null : 'remove')" :class="{primary: p.override==='remove'}">Entfernen</button>
-                </div>
-                <div class="row" style="margin-top:4px">
-                  <button class="sm" x-show="p.analysis && p.analysis.analysed && !(p.feedback && p.feedback.expected)" @click="markWrong(p)">Falsch erkannt</button>
-                  <span class="small s-partial" x-show="p.feedback && p.feedback.expected" x-text="'Feedback: sollte ' + (p.feedback && p.feedback.expected==='blank' ? 'leer' : 'Inhalt') + ' sein'"></span>
-                  <button class="link small" x-show="p.feedback && p.feedback.expected" @click="setFeedback(p, null)">entfernen</button>
-                </div>
+          <template x-if="t.type === 'services'">
+            <div>
+              <div class="tile-head"><span class="ico tint" style="--tc:#5a6878; width:34px; height:34px" x-html="ic('server')"></span><h2>Dienste</h2></div>
+              <template x-for="n in [...status.agents, ...status.workers]" :key="n.id">
+                <div class="mini-job"><div class="l1"><span class="power"><span class="dot" :class="{ on: n.online }"></span><b x-text="n.name"></b></span>
+                  <span class="xs muted" x-text="n.kind === 'agent' ? 'Agent' : 'Processor'"></span></div>
+                  <div class="l2" x-text="n.online ? (n.kind === 'agent' ? `${(n.devices || []).length} Gerät(e)` : (n.busy ? 'arbeitet' : 'bereit')) : 'offline ' + ago(n.last_seen)"></div></div>
+              </template>
+              <div class="notice warn small" x-show="!status.workers.length" style="margin-bottom:0">Kein Processor verbunden – Scans bleiben in der Warteschlange.</div>
+            </div>
+          </template>
+
+          <template x-if="t.type === 'stats'">
+            <div>
+              <div class="tile-head"><span class="ico tint" style="--tc:#8a5cc7; width:34px; height:34px" x-html="ic('bolt')"></span><h2>30 Tage</h2></div>
+              <div class="stats">
+                <div><div class="big-num" x-text="stats.pages_scanned || 0"></div><div class="lbl">Seiten gescannt</div></div>
+                <div><div class="big-num" x-text="stats.pages_kept || 0"></div><div class="lbl">übernommen</div></div>
+                <div><div class="big-num" x-text="Object.values(stats.jobs || {}).reduce((a, b) => a + b, 0)"></div><div class="lbl">Jobs</div></div>
+                <div><div class="big-num" :class="{ bad: (stats.jobs || {}).failed }" x-text="(stats.jobs || {}).failed || 0"></div><div class="lbl">Fehler</div></div>
               </div>
             </div>
           </template>
-        </div>
-        <p class="muted small" x-show="job.files_purged">Rohdaten wurden nach Ablauf der Aufbewahrungszeit gelöscht – nur Vorschauen sind noch vorhanden.</p>
-      </div>
 
-      <div class="grid cols-2">
-        <div class="panel">
-          <h2>Protokoll</h2>
-          <div class="log"><template x-for="e in job.events"><div :class="'l-'+e.level"><span class="muted" x-text="fmtDate(e.ts)"></span> <span x-text="e.message"></span></div></template></div>
-        </div>
-        <div class="panel">
-          <h2>Scan-Details</h2>
-          <pre x-text="job.scan_info && job.scan_info.command ? job.scan_info.command : '–'"></pre>
-          <div class="small muted" x-show="job.scan_info && job.scan_info.stderr"><b>scanimage-Ausgabe:</b></div>
-          <pre x-show="job.scan_info && job.scan_info.stderr" x-text="job.scan_info.stderr"></pre>
-        </div>
-      </div>
-    </div>
-    </template>
-  </section>
-
-  <!-- ============================= Scanner ============================= -->
-  <section x-show="route==='scanners'">
-    <div class="row between"><h1>Scanner</h1><button class="primary" @click="newScannerWizard()">+ Scanner hinzufügen</button></div>
-    <div class="panel" x-show="!status.scanners.length"><p class="muted">Noch keine Scanner eingerichtet.</p></div>
-    <template x-for="sc in status.scanners" :key="sc.id">
-      <div class="panel" :class="statusClass(sc.status)">
-        <div class="row between">
-          <div><h2 style="margin:0" x-text="sc.name"></h2>
-            <div class="small muted" x-text="`${sc.vendor} ${sc.model} · ${sc.device} · Agent ${sc.agent_name}`"></div></div>
-          <div class="row"><span class="power"><span class="dot"></span><span x-text="sc.status.label"></span></span>
-            <button @click="newScannerWizard(sc)">Bearbeiten</button><button class="danger" @click="deleteScanner(sc)">Entfernen</button></div>
-        </div>
-        <table style="margin-top:10px" x-show="sc.buttons.length">
-          <thead><tr><th>Taste</th><th>Funktion (Display)</th><th>Profil</th></tr></thead>
-          <template x-for="b in sc.buttons"><tr><td x-text="b.button"></td><td x-text="b.function ?? 'beliebig'"></td><td x-text="profileName(b.profile_id)"></td></tr></template>
-        </table>
-        <p class="small muted" x-show="sc.paper_trigger && sc.paper_trigger.enabled" x-text="`Automatisch scannen, wenn Papier eingelegt wird → ${profileName(sc.paper_trigger.profile_id)}`"></p>
-      </div>
-    </template>
-  </section>
-
-  <!-- ============================== Profile ============================= -->
-  <section x-show="route==='profiles'">
-    <div class="row between"><h1>Profile</h1>
-      <div class="row"><button @click="createPresetProfiles()" x-show="defaults">Empfohlene Vorlagen anlegen</button>
-        <button class="primary" @click="newProfileWizard()">+ Profil erstellen</button></div></div>
-    <p class="muted small">Profile gelten für alle Scanner, solange sie nicht ausdrücklich auf bestimmte Scanner beschränkt sind. Welche Taste welches Profil startet, wird am Scanner festgelegt.</p>
-    <div class="grid cols-2">
-      <template x-for="p in profiles" :key="p.id">
-        <div class="panel">
-          <div class="row between"><h2 style="margin:0" x-text="p.name"></h2>
-            <div class="row"><button class="sm" @click="newProfileWizard(p)">Bearbeiten</button><button class="sm" @click="duplicateProfile(p)">Kopieren</button><button class="sm danger" @click="deleteProfile(p)">Löschen</button></div></div>
-          <p class="small muted" x-text="p.description"></p>
-          <div class="small" x-text="profileSummary(p.settings)"></div>
-          <div class="small muted" style="margin-top:4px" x-text="'Ablage: ' + (p.settings.output.targets.length ? p.settings.output.targets.map(t => targetName(t.target_id)).join(', ') : 'nur Webinterface')"></div>
-          <div class="small muted" x-show="p.scanner_ids.length" x-text="'Nur für: ' + p.scanner_ids.map(id => (status.scanners.find(s=>s.id===id)||{name:'#'+id}).name).join(', ')"></div>
+          <template x-if="t.type === 'buttons'">
+            <div>
+              <div class="tile-head"><span class="ico tint" style="--tc:#c2417a; width:34px; height:34px" x-html="ic('power')"></span><h2>Tastendrücke</h2></div>
+              <template x-for="e in buttonEvents.slice(0, 5)">
+                <div class="mini-job"><div class="l1"><b x-text="e.button + (e.function != null ? ' / ' + e.function : '')"></b><span class="xs muted" x-text="fmtDate(e.at).split(', ')[1]"></span></div>
+                  <div class="l2" x-text="e.action"></div></div>
+              </template>
+              <p class="muted small" x-show="!buttonEvents.length">Seit dem Öffnen keine Taste gedrückt.</p>
+            </div>
+          </template>
         </div>
       </template>
     </div>
+    <div x-show="editMode" style="margin-top:12px"><button class="add-tile" style="width:100%" @click="openAddTile()"><span x-html="ic('plus')" style="display:contents"></span>Kachel hinzufügen</button></div>
   </section>
 
-  <!-- =========================== Speicherziele ========================== -->
-  <section x-show="route==='targets'">
-    <div class="row between"><h1>Speicherziele</h1><button class="primary" @click="newTargetForm()">+ Speicherziel</button></div>
-    <p class="muted small">Ziele werden einmal angelegt und können in beliebig vielen Profilen (mit eigenem Unterordner) verwendet werden. Zugangsdaten werden verschlüsselt gespeichert.</p>
-    <div class="panel">
-      <table>
-        <thead><tr><th>Name</th><th>Typ</th><th>Ziel</th><th></th></tr></thead>
-        <template x-for="t in targets" :key="t.id"><tr>
-          <td x-text="t.name"></td><td x-text="targetType(t.type).label"></td>
-          <td class="small muted" x-text="t.config.url || t.config.host || t.config.server || t.config.path || t.config.bucket || ''"></td>
-          <td style="text-align:right"><button class="sm" @click="newTargetForm(t)">Bearbeiten</button> <button class="sm danger" @click="deleteTarget(t)">Löschen</button></td>
-        </tr></template>
-        <tr x-show="!targets.length"><td colspan="4" class="muted">Noch keine Speicherziele. Ohne Ziel sind fertige PDFs nur hier im Webinterface abrufbar.</td></tr>
-      </table>
+  <!-- ============================================================= Jobs -->
+  <section x-show="route === 'jobs'">
+    <div class="list" x-show="jobs.length">
+      <template x-for="j in jobs" :key="j.id">
+        <a class="row" :href="'#job/' + j.id">
+          <span class="ico tint" :style="`--tc:${STATE_TINT[j.state]}`" x-html="ic(j.state === 'done' ? 'check' : (['failed','cancelled'].includes(j.state) ? 'x' : (j.state === 'partial' ? 'cloud' : 'activity')))"></span>
+          <span class="main"><strong x-text="j.profile_name"></strong>
+            <span x-text="fmtDate(j.created_at) + ' · ' + j.scanner_name + ' · ' + (j.source === 'web' ? 'Web' : (j.trigger.button ? 'Taste ' + j.trigger.button + (j.trigger.function != null ? ' ' + j.trigger.function : '') : j.source))"></span>
+            <span x-show="j.error" class="bad" x-text="j.error"></span></span>
+          <span class="end"><b class="small" :class="'s-' + j.state" x-text="STATE_LABELS[j.state]"></b>
+            <span x-text="j.pages_kept ? `${j.pages_kept}/${j.page_count} S.` : (j.page_count ? j.page_count + ' S.' : '')"></span></span>
+          <div class="bar" x-show="active(j)"><div class="progress" :class="{ indet: jobPercent(j) === null }"><div :style="`width:${jobPercent(j) ?? 35}%`"></div></div></div>
+        </a>
+      </template>
     </div>
+    <div class="empty" x-show="!jobs.length"><h2>Keine Jobs</h2><p>Hier erscheinen alle Scans mit ihrem Fortschritt.</p></div>
   </section>
 
-  <!-- ============================== System ============================= -->
-  <section x-show="route==='system'">
-    <h1>System &amp; Debug</h1>
-    <div class="grid cols-2">
-      <div class="panel">
-        <h2>Agent am Scanner verbinden</h2>
-        <p class="small">Auf dem Raspberry Pi (oder einem anderen Rechner mit Scanner) starten:</p>
-        <pre x-text="agentCompose()"></pre>
-        <button class="sm" @click="copy(agentCompose())">Kopieren</button>
+  <!-- ======================================================= Job-Detail -->
+  <section x-show="route === 'job'">
+    <template x-if="job">
+    <div>
+      <div class="card">
+        <div class="section-head" style="margin:0 0 10px"><h2 :class="'s-' + job.state" x-text="STATE_LABELS[job.state]"></h2>
+          <span class="badge" x-text="STEP_LABELS[job.step] || job.step"></span></div>
+        <div class="progress" :class="{ indet: active(job) && jobPercent(job) === null }"><div :style="`width:${jobPercent(job) ?? (active(job) ? 35 : 0)}%`"></div></div>
+        <p style="margin:10px 0 4px" x-text="job.message"></p>
+        <div class="notice err small" x-show="job.error" x-text="job.error"></div>
+        <dl class="kv-list" style="margin-top:12px">
+          <dt>Scanner</dt><dd x-text="job.scanner_name"></dd>
+          <dt>Auslöser</dt><dd x-text="job.source + (job.trigger.button ? ` · Taste ${job.trigger.button}${job.trigger.function != null ? ' / Funktion ' + job.trigger.function : ''}` : '')"></dd>
+          <dt>Erstellt</dt><dd x-text="fmtDate(job.created_at)"></dd>
+          <dt>Seiten</dt><dd x-text="job.pages_kept ? `${job.pages_kept} übernommen von ${job.page_count}` : job.page_count"></dd>
+          <dt>Profil</dt><dd x-text="job.settings && job.settings.scan ? profileSummary(job.settings) : ''"></dd>
+          <dt>Worker</dt><dd x-text="job.worker || '–'"></dd>
+        </dl>
       </div>
-      <div class="panel">
-        <h2>Processor (OCR) verbinden</h2>
-        <p class="small">Auf einem leistungsstärkeren Server – oder auf demselben Gerät:</p>
-        <pre x-text="processorCompose()"></pre>
-        <button class="sm" @click="copy(processorCompose())">Kopieren</button>
-      </div>
-    </div>
-    <div class="panel">
-      <h2>Verbundene Dienste</h2>
-      <table>
-        <thead><tr><th>Typ</th><th>Name</th><th>Version</th><th>Status</th><th>Geräte</th><th></th></tr></thead>
-        <template x-for="n in [...status.agents, ...status.workers]" :key="n.id"><tr>
-          <td x-text="n.kind==='agent' ? 'Agent' : 'Processor'"></td><td x-text="n.name"></td><td x-text="n.version"></td>
-          <td><span class="dot" :class="{on:n.online}"></span><span x-text="n.online ? 'online' : 'offline – ' + ago(n.last_seen)"></span></td>
-          <td class="small"><template x-for="d in n.devices || []"><div x-text="`${d.vendor} ${d.model} (${d.name})`"></div></template></td>
-          <td><button class="sm" x-show="n.kind==='agent' && n.online" @click="discover(n)">Geräte suchen</button>
-            <button class="sm danger" x-show="!n.online" @click="deleteNode(n)">Entfernen</button></td>
-        </tr></template>
-      </table>
-    </div>
-    <div class="panel">
-      <h2>Debug-Infos für Claude</h2>
-      <p class="small">Sammelt alle Seiten, die in der Weboberfläche als „Falsch erkannt“ markiert wurden – mit Kennzahlen, Analyse-Overlays, Profil- und Scaneinstellungen und einer Anleitung (README_CLAUDE.md). Das ZIP einfach im Chat an Claude schicken.</p>
-      <div class="row">
-        <label>Zeitraum <select x-model="feedbackDays" style="width:auto"><option value="7">7 Tage</option><option value="30">30 Tage</option><option value="90">90 Tage</option><option value="365">1 Jahr</option></select></label>
-        <label>Bilder <select x-model="debugImages" style="width:auto"><option value="pixelated">verpixelt</option><option value="full">lesbar</option><option value="none">keine</option></select></label>
-        <a class="btn primary" :href="feedbackDebugUrl()">Debug-Paket herunterladen</a>
-        <span class="small muted" x-text="stats.feedback_pages ? `${stats.feedback_pages} Seiten mit Feedback (30 Tage)` : ''"></span>
-      </div>
-      <p class="small muted">Hinweis: Mit „lesbar“ enthalten die Bilder den Dokumentinhalt. „Verpixelt“ reicht für die Analyse meist aus, weil die Overlays zeigen, was gezählt wurde.</p>
-    </div>
-    <div class="panel">
-      <h2>Letzte Tastendrücke</h2>
-      <table><template x-for="e in buttonEvents"><tr><td class="small" x-text="fmtDate(e.at)"></td><td x-text="e.device"></td><td x-text="e.button + (e.function!=null ? ' / ' + e.function : '')"></td><td class="small muted" x-text="e.action"></td></tr></template>
-        <tr x-show="!buttonEvents.length"><td class="muted small">Seit dem Öffnen der Seite wurde keine Taste gedrückt.</td></tr></table>
-    </div>
-  </section>
-  </main>
-</div>
-</template>
 
-<!-- ======================= Wizard: Scanner ======================= -->
-<template x-if="sw">
-<div class="modal-bg" @keydown.escape.window="sw=null">
-  <div class="modal">
-    <div class="row between"><h1 style="margin:0" x-text="sw.edit ? 'Scanner bearbeiten' : 'Scanner hinzufügen'"></h1><button class="link" @click="sw=null">✕</button></div>
-    <div class="steps"><template x-for="(s,i) in ['Gerät wählen','Name & Optionen','Tasten belegen','Geräte-Optionen','Prüfen']">
-      <span :class="{on: sw.step===i+1, done: sw.step>i+1}" x-text="`${i+1}. ${s}`"></span></template></div>
-
-    <div x-show="sw.step===1">
-      <p>Geräte, die von den verbundenen Agents gefunden wurden:</p>
-      <table>
-        <template x-for="x in unconfiguredDevices()">
-          <tr><td><b x-text="`${x.dev.vendor} ${x.dev.model}`"></b><div class="small muted" x-text="x.dev.name"></div></td>
-            <td x-text="'Agent ' + x.agent.name"></td>
-            <td style="text-align:right"><span class="small muted" x-show="x.used">bereits eingerichtet</span>
-              <button class="primary sm" x-show="!x.used" @click="pickDevice(x.agent, x.dev)">Auswählen</button></td></tr>
+      <div class="grp">Dokumente &amp; Ablage</div>
+      <div class="list">
+        <template x-for="d in job.documents" :key="d.n">
+          <a class="row" :href="`/api/jobs/${job.id}/documents/${d.n}`" target="_blank">
+            <span class="ico tint" style="--tc:#2c6db5" x-html="ic('doc')"></span>
+            <span class="main"><strong x-text="d.filename"></strong><span x-text="`${d.pages} Seiten · ${fmtSize(d.size)}`"></span></span>
+            <span class="end" x-html="ic('download')"></span>
+          </a>
         </template>
-      </table>
-      <p class="muted" x-show="!unconfiguredDevices().length">Kein Gerät gefunden. Ist der Scanner eingeschaltet und der Agent online?</p>
-      <div class="row"><template x-for="a in status.agents.filter(a=>a.online)"><button class="sm" @click="discover(a)" x-text="`Neu suchen auf ${a.name}`"></button></template></div>
-    </div>
+        <template x-for="d in job.deliveries">
+          <div class="row">
+            <span class="ico tint" :style="`--tc:${d.ok ? '#237a4b' : '#b93a26'}`" x-html="ic(d.ok ? 'check' : 'x')"></span>
+            <span class="main"><strong x-text="d.target"></strong><span class="wrap" x-text="d.location || d.error"></span></span><span></span>
+          </div>
+        </template>
+        <div class="row no-ico" x-show="!job.documents.length && !job.deliveries.length"><span class="main muted small">Noch kein PDF erzeugt.</span><span></span></div>
+      </div>
 
-    <div x-show="sw.step===2">
-      <label class="field"><span>Name</span><input x-model="sw.data.name"><small x-text="`${sw.data.device} · Agent ${sw.data.agent_id}`"></small></label>
-      <label class="check"><input type="checkbox" x-model="sw.data.enabled"> Aktiv (Tasten und Web-Scans erlaubt)</label>
-      <label class="field"><span>Standard-Profil für „Scannen“ im Webinterface</span>
-        <select x-model="sw.data.default_profile_id"><option value="">–</option><template x-for="p in profiles"><option :value="p.id" x-text="p.name" :selected="p.id==sw.data.default_profile_id"></option></template></select></label>
-      <h3>Vom Gerät gemeldete Optionen</h3>
-      <p class="muted small" x-show="sw.optLoading">Optionen werden vom Agent abgefragt …</p>
-      <p class="s-failed small" x-show="sw.options && sw.options.error" x-text="sw.options && sw.options.error"></p>
-      <template x-if="sw.options && sw.options.options && sw.options.options.length">
-        <div>
-          <p class="small">Tasten/Sensoren: <b x-text="swSensors().map(o=>o.name).join(', ')"></b></p>
-          <button class="sm" @click="sw.showAllOptions=!sw.showAllOptions" x-text="sw.showAllOptions ? 'Optionen ausblenden' : `Alle ${swSettable().length} Optionen anzeigen`"></button>
-          <table x-show="sw.showAllOptions" class="small" style="margin-top:8px">
-            <thead><tr><th>Option</th><th>Wert</th><th>Erlaubt</th></tr></thead>
-            <template x-for="o in swSettable()"><tr :class="{muted: !o.active}"><td><code x-text="o.name"></code><div class="muted" x-text="o.title"></div></td>
-              <td x-text="o.value ?? ''"></td><td x-text="o.choices ? o.choices.join(' | ') : (o.range ? `${o.range.min} … ${o.range.max}` : o.type)"></td></tr></template>
-          </table>
+      <div class="section-head" style="margin-top:22px">
+        <h2>Seiten</h2>
+        <div class="actions-row">
+          <select class="input sm" x-model="debugImages" style="width:auto"><option value="pixelated">Bilder verpixelt</option><option value="full">Bilder lesbar</option><option value="none">ohne Bilder</option></select>
+          <a class="btn small" :href="debugUrl(job)"><span x-html="ic('bug')" style="display:contents"></span>Debug-ZIP</a>
+        </div>
+      </div>
+      <p class="small muted">„Falsch erkannt“ korrigiert die Seite für „Neu verarbeiten“ und landet als Feedback im Debug-Paket für Claude.</p>
+      <div class="pages">
+        <template x-for="p in job.pages" :key="p.index">
+          <div class="page" :class="{ removed: p.override === 'remove' || (p.override !== 'keep' && p.analysis && p.analysis.keep === false) }">
+            <img loading="lazy" x-show="p.has_thumb" alt=""
+                 :src="`/api/jobs/${job.id}/pages/${p.index}/${overlayFor[p.index] && p.has_overlay ? 'overlay' : 'thumb'}`"
+                 @click="zoomSrc = `/api/jobs/${job.id}/pages/${p.index}/${overlayFor[p.index] && p.has_overlay ? 'overlay' : (job.files_purged ? 'thumb' : 'raw')}`">
+            <div class="info">
+              <div class="top"><b x-text="'Seite ' + p.index"></b><span class="muted" x-text="p.side === 'back' ? 'Rückseite' : 'Vorderseite'"></span></div>
+              <div><span class="badge" :class="pageBadge(p).cls === 'b-keep' ? 'ok' : (pageBadge(p).cls === 'b-remove' ? 'bad' : '')" x-text="pageBadge(p).text"></span></div>
+              <div class="metrics" x-show="p.analysis && p.analysis.analysed && p.analysis.metrics">
+                <span x-text="p.analysis && p.analysis.metrics && p.analysis.analysed ? `Tinte ${(p.analysis.metrics.ink_ratio * 100).toFixed(3)} % · Block ${p.analysis.metrics.block_density} · Text ${p.analysis.metrics.text_components} · Löcher ${p.analysis.metrics.holes}` : ''"></span>
+              </div>
+              <div class="pbtns">
+                <button class="btn" x-show="p.has_overlay" @click="overlayFor[p.index] = !overlayFor[p.index]" x-text="overlayFor[p.index] ? 'Original' : 'Analyse'"></button>
+                <button class="btn" :class="{ primary: p.override === 'keep' }" @click="setOverride(p, p.override === 'keep' ? null : 'keep')">Behalten</button>
+                <button class="btn" :class="{ primary: p.override === 'remove' }" @click="setOverride(p, p.override === 'remove' ? null : 'remove')">Entfernen</button>
+                <button class="btn danger" x-show="p.analysis && p.analysis.analysed && !(p.feedback && p.feedback.expected)" @click="markWrong(p)">Falsch erkannt</button>
+              </div>
+              <div class="xs warn" x-show="p.feedback && p.feedback.expected">
+                <span x-text="'Feedback: sollte ' + (p.feedback && p.feedback.expected === 'blank' ? 'leer' : 'Inhalt') + ' sein'"></span>
+                <button class="linkbtn xs" @click="setFeedback(p, null)">entfernen</button>
+              </div>
+            </div>
+          </div>
+        </template>
+      </div>
+      <div class="notice small" x-show="job.files_purged">Die Rohdaten wurden nach Ablauf der Aufbewahrungszeit gelöscht – nur Vorschauen sind noch vorhanden.</div>
+
+      <div class="grid2" style="margin-top:22px">
+        <div class="card"><h2>Protokoll</h2>
+          <div class="log"><template x-for="e in job.events"><div :class="'l-' + e.level"><span class="muted" x-text="fmtDate(e.ts).split(', ')[1]"></span> <span x-text="e.message"></span></div></template></div></div>
+        <div class="card"><h2>Scan-Details</h2>
+          <pre x-text="job.scan_info && job.scan_info.command ? job.scan_info.command : '–'"></pre>
+          <template x-if="job.scan_info && job.scan_info.stderr"><div><div class="small muted">scanimage-Ausgabe</div><pre x-text="job.scan_info.stderr"></pre></div></template></div>
+      </div>
+    </div>
+    </template>
+  </section>
+
+  <!-- ========================================================== Scanner -->
+  <section x-show="route === 'scanners'">
+    <div class="empty" x-show="!status.scanners.length"><h2>Noch keine Scanner</h2><p>Scanner werden von einem Agent gefunden und hier eingerichtet.</p>
+      <button class="btn primary" style="margin-top:14px" @click="newScannerWizard()">Scanner hinzufügen</button></div>
+    <template x-for="sc in status.scanners" :key="sc.id">
+      <div class="card" :class="statusClass(sc.status)">
+        <div class="section-head" style="margin:0 0 6px">
+          <h2 x-text="sc.name"></h2>
+          <div class="actions-row"><button class="iconbtn" @click="newScannerWizard(sc)" title="Bearbeiten" x-html="ic('edit')"></button>
+            <button class="iconbtn danger" @click="deleteScanner(sc)" title="Entfernen" x-html="ic('trash')"></button></div>
+        </div>
+        <div class="power"><span class="dot"></span><span x-text="sc.status.label"></span><span class="badge" x-show="!sc.enabled">deaktiviert</span></div>
+        <div class="xs muted" style="margin-top:4px; overflow-wrap:anywhere" x-text="`${sc.vendor} ${sc.model} · ${sc.device} · Agent ${sc.agent_name}`"></div>
+        <div class="grp" style="margin-top:14px">Tastenbelegung</div>
+        <div class="list" x-show="sc.buttons.length">
+          <template x-for="b in sc.buttons"><div class="row">
+            <span class="ico" x-html="ic('power')"></span>
+            <span class="main"><strong x-text="profileName(b.profile_id)"></strong><span x-text="'Taste ' + b.button + ' · Funktion ' + (b.function ?? 'beliebig')"></span></span><span></span>
+          </div></template>
+        </div>
+        <p class="small muted" x-show="!sc.buttons.length">Keine Tasten belegt.</p>
+        <p class="small muted" style="margin-top:8px" x-show="sc.paper_trigger && sc.paper_trigger.enabled" x-text="'Automatisch scannen beim Einlegen → ' + profileName(sc.paper_trigger.profile_id)"></p>
+      </div>
+    </template>
+  </section>
+
+  <!-- ========================================================== Profile -->
+  <section x-show="route === 'profiles'">
+    <div class="empty" x-show="!profiles.length"><h2>Noch keine Profile</h2><p>Am schnellsten über „Vorlagen“ die empfohlenen Profile anlegen.</p>
+      <button class="btn primary" style="margin-top:14px" @click="createPresetProfiles()">Empfohlene Vorlagen anlegen</button></div>
+    <template x-for="g in profileGroups()" :key="g.scanner ? g.scanner.id : (g.orphan ? 'orphan' : 'all')">
+      <div class="section" x-show="profiles.length">
+        <div class="section-head" :class="g.scanner ? statusClass(g.scanner.status) : ''">
+          <div style="min-width:0">
+            <h2 x-text="g.scanner ? g.scanner.name : (g.orphan ? 'Ohne gültigen Scanner' : 'Alle Profile')"></h2>
+            <div class="power xs" x-show="g.scanner" style="margin-top:3px"><span class="dot"></span><span x-text="g.scanner && g.scanner.status.label"></span></div>
+          </div>
+          <button class="btn small" x-show="g.scanner" @click="newProfileWizard(null, g.scanner.id)"><span x-html="ic('plus')" style="display:contents"></span>Profil</button>
+        </div>
+        <div class="list">
+          <template x-for="p in g.profiles" :key="p.id">
+            <div class="row click" @click="newProfileWizard(p)">
+              <span class="ico tint" :style="`--tc:${profileColor(p)}`" x-html="ic('sliders')"></span>
+              <span class="main"><strong x-text="p.name"></strong><span x-text="profileSummary(p.settings)"></span>
+                <span class="badges">
+                  <template x-if="g.scanner && buttonsOn(g.scanner, p)"><span class="badge accent" x-text="'Taste ' + buttonsOn(g.scanner, p)"></span></template>
+                  <span class="badge" x-show="!p.scanner_ids.length">alle Scanner</span>
+                  <span class="badge" x-show="p.settings.output.targets.length" x-text="'→ ' + p.settings.output.targets.map(t => targetName(t.target_id)).join(', ')"></span>
+                </span></span>
+              <span class="acts" x-show="g.scanner" @click.stop>
+                <button class="iconbtn" title="Aufs Dashboard" @click="pinProfile(g.scanner, p)" x-html="ic('pin')"></button>
+                <button class="iconbtn" style="background:var(--accent); color:var(--accent-ink); border:0" title="Jetzt scannen" :disabled="!g.scanner || !g.scanner.status.power"
+                        @click="runProfile(g.scanner.id, p.id)" x-html="ic('play')"></button>
+              </span>
+            </div>
+          </template>
+          <div class="row no-ico" x-show="!g.profiles.length"><span class="main muted small">Für diesen Scanner gibt es noch keine Profile.</span><span></span></div>
+        </div>
+      </div>
+    </template>
+    <p class="small muted" style="margin-top:16px">Profile ohne Einschränkung erscheinen unter jedem Scanner. „+ Profil“ in einer Gruppe legt ein Profil nur für diesen Scanner an. Welche Taste welches Profil startet, wird am Scanner festgelegt.</p>
+  </section>
+
+  <!-- ==================================================== Speicherziele -->
+  <section x-show="route === 'targets'">
+    <p class="small muted">Ziele werden einmal angelegt und in beliebig vielen Profilen (mit eigenem Unterordner) verwendet. Zugangsdaten werden verschlüsselt gespeichert.</p>
+    <div class="list" x-show="targets.length">
+      <template x-for="t in targets" :key="t.id">
+        <button class="row" @click="newTargetForm(t)">
+          <span class="ico tint" style="--tc:#3c8c9a" x-html="ic('cloud')"></span>
+          <span class="main"><strong x-text="t.name"></strong><span x-text="targetType(t.type).label + ' · ' + (t.config.url || t.config.host || t.config.server || t.config.path || t.config.bucket || '')"></span></span>
+          <span class="end" x-html="ic('chevronRight')"></span>
+        </button>
+      </template>
+    </div>
+    <div class="empty" x-show="!targets.length"><h2>Keine Speicherziele</h2><p>Ohne Ziel sind fertige PDFs nur hier im Webinterface abrufbar.</p>
+      <button class="btn primary" style="margin-top:14px" @click="newTargetForm()">Speicherziel anlegen</button></div>
+  </section>
+
+  <!-- =========================================================== System -->
+  <section x-show="route === 'system'">
+    <div class="grid2">
+      <div class="card"><h2>Agent am Scanner verbinden</h2>
+        <p class="small muted">Auf dem Raspberry Pi (oder einem anderen Rechner mit Scanner) starten:</p>
+        <pre x-text="agentCompose()"></pre><button class="btn small" @click="copy(agentCompose())"><span x-html="ic('copy')" style="display:contents"></span>Kopieren</button></div>
+      <div class="card"><h2>Processor (OCR) verbinden</h2>
+        <p class="small muted">Auf einem leistungsstärkeren Server – oder auf demselben Gerät:</p>
+        <pre x-text="processorCompose()"></pre><button class="btn small" @click="copy(processorCompose())"><span x-html="ic('copy')" style="display:contents"></span>Kopieren</button></div>
+    </div>
+    <div class="grp">Verbundene Dienste</div>
+    <div class="list">
+      <template x-for="n in [...status.agents, ...status.workers]" :key="n.id">
+        <div class="row">
+          <span class="ico tint" :style="`--tc:${n.online ? '#237a4b' : '#5a6878'}`" x-html="ic(n.kind === 'agent' ? 'scanner' : 'server')"></span>
+          <span class="main"><strong x-text="n.name + (n.kind === 'agent' ? ' · Agent' : ' · Processor')"></strong>
+            <span x-text="(n.online ? 'online' : 'offline ' + ago(n.last_seen)) + ' · v' + n.version"></span>
+            <template x-for="d in n.devices || []"><span x-text="`${d.vendor} ${d.model}`"></span></template></span>
+          <span class="acts">
+            <button class="iconbtn" x-show="n.kind === 'agent' && n.online" @click="discover(n)" title="Geräte suchen" x-html="ic('refresh')"></button>
+            <button class="iconbtn danger" x-show="!n.online" @click="deleteNode(n)" title="Entfernen" x-html="ic('trash')"></button>
+          </span>
+        </div>
+      </template>
+      <div class="row no-ico" x-show="!status.agents.length && !status.workers.length"><span class="main muted small">Noch keine Dienste verbunden.</span><span></span></div>
+    </div>
+    <div class="card" style="margin-top:22px">
+      <h2>Debug-Infos für Claude</h2>
+      <p class="small">Sammelt alle als „Falsch erkannt“ markierten Seiten mit Kennzahlen, Analyse-Overlays, Profil- und Scaneinstellungen sowie einer Anleitung (README_CLAUDE.md). Das ZIP einfach im Chat an Claude schicken.</p>
+      <div class="grid2" style="margin-top:10px">
+        <label class="field"><span>Zeitraum</span><select class="input" x-model="feedbackDays"><option value="7">7 Tage</option><option value="30">30 Tage</option><option value="90">90 Tage</option><option value="365">1 Jahr</option></select></label>
+        <label class="field"><span>Seitenbilder</span><select class="input" x-model="debugImages"><option value="pixelated">verpixelt (Text unlesbar)</option><option value="full">lesbar</option><option value="none">keine</option></select></label>
+      </div>
+      <div class="actions-row"><a class="btn primary" :href="feedbackDebugUrl()"><span x-html="ic('download')" style="display:contents"></span>Debug-Paket herunterladen</a>
+        <span class="small muted" x-text="stats.feedback_pages ? `${stats.feedback_pages} Seiten mit Feedback (30 Tage)` : 'Noch keine Seiten markiert'"></span></div>
+    </div>
+    <div class="grp">Letzte Tastendrücke</div>
+    <div class="list">
+      <template x-for="e in buttonEvents"><div class="row"><span class="ico" x-html="ic('power')"></span>
+        <span class="main"><strong x-text="e.button + (e.function != null ? ' / Funktion ' + e.function : '')"></strong><span x-text="fmtDate(e.at) + ' · ' + e.device"></span></span>
+        <span class="end small muted" x-text="e.action"></span></div></template>
+      <div class="row no-ico" x-show="!buttonEvents.length"><span class="main muted small">Seit dem Öffnen der Seite wurde keine Taste gedrückt.</span><span></span></div>
+    </div>
+  </section>
+  </main></div>
+</div>
+</template>
+
+<!-- =============================================== Sheet: Kachel hinzufügen -->
+<template x-if="at">
+<div class="sheet-bg" @click.self="at = null" @keydown.escape.window="at = null">
+  <div class="sheet">
+    <div class="sheet-head"><h2>Kachel hinzufügen</h2><button class="iconbtn ghost" @click="at = null" x-html="ic('x')"></button></div>
+    <div class="sheet-body">
+      <template x-for="tt in TILE_TYPES" :key="tt.type">
+        <button type="button" class="pick" :aria-pressed="at.type === tt.type" @click="at.type = tt.type"><span class="box"></span><span><b x-text="tt.label"></b><small x-text="tt.desc"></small></span></button>
+      </template>
+      <template x-if="at.type === 'scanprofile' || at.type === 'scanner'">
+        <div style="margin-top:8px">
+          <label class="field"><span>Scanner</span><select class="input" x-model="at.scanner_id" @change="at.profile_id = ''">
+            <option value="">Scanner wählen …</option>
+            <template x-for="sc in status.scanners"><option :value="sc.id" x-text="sc.name" :selected="sc.id == at.scanner_id"></option></template></select></label>
+          <template x-if="at.type === 'scanprofile'">
+            <div>
+              <label class="field"><span>Profil</span><select class="input" x-model="at.profile_id">
+                <option value="">Profil wählen …</option>
+                <template x-for="p in (scannerById(at.scanner_id) ? profilesFor(scannerById(at.scanner_id)) : [])"><option :value="p.id" x-text="p.name"></option></template></select></label>
+              <label class="field"><span>Beschriftung (optional)</span><input class="input" x-model="at.label" placeholder="Standard: Profilname"></label>
+              <div class="field"><span>Farbe</span><div class="color-row">
+                <button type="button" :aria-pressed="!at.color" @click="at.color = ''" style="--c: conic-gradient(#2c6db5, #237a4b, #8a5cc7, #d0782a, #c2417a, #2c6db5)" title="Automatisch"></button>
+                <template x-for="c in TILE_COLORS"><button type="button" :aria-pressed="at.color === c" @click="at.color = c" :style="`--c:${c}`"></button></template>
+              </div></div>
+            </div>
+          </template>
         </div>
       </template>
     </div>
+    <div class="sheet-foot"><button class="btn" @click="at = null">Abbrechen</button><span class="spacer"></span><button class="btn primary" @click="addTile()">Hinzufügen</button></div>
+  </div>
+</div>
+</template>
 
-    <div x-show="sw.step===3">
-      <div class="press" :class="{got: sw.lastPress}">
-        <div x-show="!sw.lastPress"><b>Jetzt eine Taste am Scanner drücken</b><div class="small muted">Wähle vorher am Display des Scanners die gewünschte Funktionsnummer. Die Taste wird hier live erkannt.</div></div>
-        <div x-show="sw.lastPress"><b x-text="sw.lastPress && `Erkannt: Taste „${sw.lastPress.button}“${sw.lastPress.function!=null ? ', Funktion ' + sw.lastPress.function : ''}`"></b>
-          <div class="row" style="justify-content:center; margin-top:10px">
-            <select x-model="sw.manual.profile_id" style="width:auto"><option value="">Profil wählen …</option><template x-for="p in profiles"><option :value="p.id" x-text="p.name"></option></template></select>
-            <button class="primary" @click="addMapping(sw.lastPress.button, sw.lastPress.function, sw.manual.profile_id); sw.lastPress=null">Belegen</button>
-            <button @click="sw.lastPress=null">Verwerfen</button>
-          </div></div>
-        <div class="small muted" x-show="sw.data.device.startsWith('sim:')" style="margin-top:8px">Simulator:
-          <button class="sm" @click="simulateButton('scan', sw.manual.function || 1)">Scan-Taste</button>
-          <button class="sm" @click="simulateButton('email', sw.manual.function || 1)">Send-to-Taste</button></div>
+<!-- ================================================== Sheet: Scanner-Wizard -->
+<template x-if="sw">
+<div class="sheet-bg" @keydown.escape.window="sw = null">
+  <div class="sheet wide">
+    <div class="sheet-head"><h2 x-text="sw.edit ? 'Scanner bearbeiten' : 'Scanner hinzufügen'"></h2><button class="iconbtn ghost" @click="sw = null" x-html="ic('x')"></button></div>
+    <div class="sheet-steps">
+      <div class="lbl"><span x-text="`Schritt ${sw.step} von 5`"></span><b x-text="swSteps()[sw.step - 1]"></b></div>
+      <div class="progress"><div :style="`width:${sw.step * 20}%`"></div></div>
+    </div>
+    <div class="sheet-body">
+      <div x-show="sw.step === 1">
+        <p class="small muted">Geräte, die von den verbundenen Agents gefunden wurden:</p>
+        <div class="list">
+          <template x-for="x in unconfiguredDevices()">
+            <button class="row" :disabled="x.used" @click="!x.used && pickDevice(x.agent, x.dev)">
+              <span class="ico tint" style="--tc:#d0782a" x-html="ic('scanner')"></span>
+              <span class="main"><strong x-text="`${x.dev.vendor} ${x.dev.model}`"></strong><span x-text="x.dev.name + ' · Agent ' + x.agent.name"></span></span>
+              <span class="end"><span x-show="x.used">eingerichtet</span><span x-show="!x.used" x-html="ic('chevronRight')"></span></span>
+            </button>
+          </template>
+          <div class="row no-ico" x-show="!unconfiguredDevices().length"><span class="main small muted wrap">Kein Gerät gefunden. Ist der Scanner eingeschaltet und der Agent online?</span><span></span></div>
+        </div>
+        <div class="actions-row" style="margin-top:12px"><template x-for="a in status.agents.filter(a => a.online)">
+          <button class="btn small" @click="discover(a)"><span x-html="ic('refresh')" style="display:contents"></span><span x-text="'Suchen auf ' + a.name"></span></button></template></div>
       </div>
-      <h3>Belegung</h3>
-      <table>
-        <thead><tr><th>Taste</th><th>Funktion</th><th>Profil</th><th></th></tr></thead>
-        <template x-for="(b,i) in sw.data.buttons"><tr><td x-text="b.button"></td><td x-text="b.function ?? 'beliebig'"></td>
-          <td><select x-model.number="b.profile_id"><template x-for="p in profiles"><option :value="p.id" x-text="p.name" :selected="p.id==b.profile_id"></option></template></select></td>
-          <td><button class="sm danger" @click="sw.data.buttons.splice(i,1)">✕</button></td></tr></template>
-        <tr><td><select x-model="sw.manual.button"><template x-for="b in swButtons()"><option :value="b" x-text="b" :selected="b===sw.manual.button"></option></template></select></td>
-          <td><input type="number" min="0" max="99" placeholder="beliebig" x-model="sw.manual.function" :disabled="!swHasFunction() && sw.options"></td>
-          <td><select x-model="sw.manual.profile_id"><option value="">Profil …</option><template x-for="p in profiles"><option :value="p.id" x-text="p.name"></option></template></select></td>
-          <td><button class="sm" @click="addMapping(sw.manual.button, sw.manual.function, sw.manual.profile_id)">+ Hinzufügen</button></td></tr>
-      </table>
-      <p class="small muted">fi-6130: Taste <code>scan</code> = „Scan“, <code>email</code> = „Send to“. Mit der Funktionsnummer am Display ergeben sich viele Kombinationen (z. B. Scan + 1 = S/W, Scan + 2 = Farbe). „beliebig“ gilt für alle Nummern ohne eigene Belegung.</p>
-      <h3>Automatisch scannen beim Einlegen</h3>
-      <label class="check"><input type="checkbox" x-model="sw.data.paper_trigger.enabled"> Scan starten, sobald Papier im Einzug liegt (Sensor <code>page-loaded</code>)</label>
-      <div class="row" x-show="sw.data.paper_trigger.enabled">
-        <select x-model="sw.data.paper_trigger.profile_id" style="width:auto"><option value="">Profil …</option><template x-for="p in profiles"><option :value="p.id" x-text="p.name" :selected="p.id==sw.data.paper_trigger.profile_id"></option></template></select>
-        <label class="small">nach <input type="number" min="1" max="30" x-model.number="sw.data.paper_trigger.delay_s" style="width:70px"> s</label>
+
+      <div x-show="sw.step === 2">
+        <label class="field"><span>Name</span><input class="input" x-model="sw.data.name"><small x-text="`${sw.data.device} · Agent ${sw.data.agent_id}`"></small></label>
+        <label class="switch first"><span><b>Aktiv</b><small>Tasten und Scans aus dem Webinterface erlaubt</small></span><input type="checkbox" x-model="sw.data.enabled"></label>
+        <label class="field" style="margin-top:8px"><span>Standard-Profil für „Scannen“</span>
+          <select class="input" x-model="sw.data.default_profile_id"><option value="">–</option><template x-for="p in profiles"><option :value="p.id" x-text="p.name" :selected="p.id == sw.data.default_profile_id"></option></template></select></label>
+        <h3>Vom Gerät gemeldete Optionen</h3>
+        <p class="small muted" x-show="sw.optLoading">Optionen werden vom Agent abgefragt …</p>
+        <div class="notice err small" x-show="sw.options && sw.options.error" x-text="sw.options && sw.options.error"></div>
+        <template x-if="sw.options && sw.options.options && sw.options.options.length">
+          <div>
+            <p class="small">Tasten/Sensoren: <b x-text="swSensors().map(o => o.name).join(', ')"></b></p>
+            <button class="btn small" @click="sw.showAllOptions = !sw.showAllOptions" x-text="sw.showAllOptions ? 'Optionen ausblenden' : `Alle ${swSettable().length} Optionen anzeigen`"></button>
+            <div class="scroll-x" x-show="sw.showAllOptions" style="margin-top:8px">
+              <table class="plain"><thead><tr><th>Option</th><th>Wert</th><th>Erlaubt</th></tr></thead>
+                <template x-for="o in swSettable()"><tr :class="{ muted: !o.active }"><td><code x-text="o.name"></code><div class="xs muted" x-text="o.title"></div></td>
+                  <td x-text="o.value ?? ''"></td><td x-text="o.choices ? o.choices.join(' | ') : (o.range ? `${o.range.min} … ${o.range.max}` : o.type)"></td></tr></template></table>
+            </div>
+          </div>
+        </template>
+      </div>
+
+      <div x-show="sw.step === 3">
+        <div class="press" :class="{ got: sw.lastPress }">
+          <template x-if="!sw.lastPress"><div><b>Jetzt eine Taste am Scanner drücken</b><div class="small muted" style="margin-top:4px">Vorher am Display die Funktionsnummer wählen – die Taste wird hier live erkannt.</div></div></template>
+          <template x-if="sw.lastPress"><div>
+            <b x-text="`Erkannt: Taste „${sw.lastPress.button}“${sw.lastPress.function != null ? ', Funktion ' + sw.lastPress.function : ''}`"></b>
+            <select class="input" x-model="sw.manual.profile_id" style="margin:10px 0"><option value="">Profil wählen …</option><template x-for="p in profiles"><option :value="p.id" x-text="p.name"></option></template></select>
+            <div class="actions-row" style="justify-content:center">
+              <button class="btn primary" @click="addMapping(sw.lastPress.button, sw.lastPress.function, sw.manual.profile_id); sw.lastPress = null">Belegen</button>
+              <button class="btn" @click="sw.lastPress = null">Verwerfen</button></div>
+          </div></template>
+          <div class="actions-row small muted" x-show="sw.data.device.startsWith('sim:')" style="justify-content:center; margin-top:10px">Simulator:
+            <button class="btn small" @click="simulateButton('scan', sw.manual.function || 1)">Scan</button>
+            <button class="btn small" @click="simulateButton('email', sw.manual.function || 1)">Send to</button></div>
+        </div>
+        <h3>Belegung</h3>
+        <div class="edit-rows">
+          <template x-for="(b, i) in sw.data.buttons">
+            <div class="edit-row r4">
+              <input class="input sm" :value="b.button" disabled>
+              <input class="input sm" :value="b.function ?? 'beliebig'" disabled>
+              <select class="input sm" x-model.number="b.profile_id"><template x-for="p in profiles"><option :value="p.id" x-text="p.name" :selected="p.id == b.profile_id"></option></template></select>
+              <button class="iconbtn danger" @click="sw.data.buttons.splice(i, 1)" x-html="ic('trash')"></button>
+            </div>
+          </template>
+          <div class="edit-row r4">
+            <select class="input sm" x-model="sw.manual.button"><template x-for="b in swButtons()"><option :value="b" x-text="b" :selected="b === sw.manual.button"></option></template></select>
+            <input class="input sm" type="number" inputmode="numeric" min="0" max="99" placeholder="Funktion" x-model="sw.manual.function" :disabled="sw.options && !swHasFunction()">
+            <select class="input sm" x-model="sw.manual.profile_id"><option value="">Profil …</option><template x-for="p in profiles"><option :value="p.id" x-text="p.name"></option></template></select>
+            <button class="iconbtn" style="background:var(--accent); color:var(--accent-ink); border:0" @click="addMapping(sw.manual.button, sw.manual.function, sw.manual.profile_id)" x-html="ic('plus')"></button>
+          </div>
+        </div>
+        <p class="small muted" style="margin-top:10px">fi-6130: <code>scan</code> = „Scan“, <code>email</code> = „Send to“. Zusammen mit der Funktionsnummer am Display ergeben sich viele Kombinationen. Leere Funktion = gilt für alle Nummern ohne eigene Belegung.</p>
+        <h3>Automatisch scannen beim Einlegen</h3>
+        <label class="switch first"><span><b>Scan starten, sobald Papier im Einzug liegt</b><small>Sensor page-loaded</small></span><input type="checkbox" x-model="sw.data.paper_trigger.enabled"></label>
+        <div class="edit-row" x-show="sw.data.paper_trigger.enabled" style="grid-template-columns: minmax(0,1fr) 110px">
+          <select class="input sm" x-model="sw.data.paper_trigger.profile_id"><option value="">Profil …</option><template x-for="p in profiles"><option :value="p.id" x-text="p.name" :selected="p.id == sw.data.paper_trigger.profile_id"></option></template></select>
+          <input class="input sm" type="number" min="1" max="30" x-model.number="sw.data.paper_trigger.delay_s" title="Verzögerung in Sekunden">
+        </div>
+      </div>
+
+      <div x-show="sw.step === 4">
+        <p class="small">Optional: Geräte-Optionen <b>nur für diesen Scanner</b>, die die Werte aus dem Profil überschreiben (z. B. <code>df-action</code>). Unbekannte Optionen werden beim Scannen übersprungen.</p>
+        <div class="edit-rows">
+          <template x-for="(v, k) in sw.data.overrides.device_options"><div class="edit-row"><code x-text="k"></code><span x-text="v"></span>
+            <button class="iconbtn danger" @click="delete sw.data.overrides.device_options[k]" x-html="ic('trash')"></button></div></template>
+          <div class="edit-row">
+            <input class="input sm" list="optnames" placeholder="Option" x-model="sw.overrideKey"><datalist id="optnames"><template x-for="o in swSettable()"><option :value="o.name"></option></template></datalist>
+            <input class="input sm" placeholder="Wert" x-model="sw.overrideVal">
+            <button class="iconbtn" @click="addOverride()" x-html="ic('plus')"></button>
+          </div>
+        </div>
+      </div>
+
+      <div x-show="sw.step === 5">
+        <dl class="kv-list">
+          <dt>Name</dt><dd x-text="sw.data.name"></dd>
+          <dt>Gerät</dt><dd x-text="sw.data.device"></dd>
+          <dt>Agent</dt><dd x-text="sw.data.agent_id"></dd>
+          <dt>Tasten</dt><dd x-text="sw.data.buttons.map(b => `${b.button}${b.function != null ? ' ' + b.function : ''} → ${profileName(b.profile_id)}`).join(', ') || 'keine'"></dd>
+          <dt>Auto-Scan</dt><dd x-text="sw.data.paper_trigger.enabled ? profileName(sw.data.paper_trigger.profile_id) : 'aus'"></dd>
+          <dt>Overrides</dt><dd x-text="Object.entries(sw.data.overrides.device_options).map(([k, v]) => k + '=' + v).join(', ') || 'keine'"></dd>
+        </dl>
       </div>
     </div>
-
-    <div x-show="sw.step===4">
-      <p class="small">Optional: Geräte-Optionen, die <b>nur für diesen Scanner</b> gelten und die Werte aus dem Profil überschreiben (z. B. abweichendes <code>df-action</code> oder <code>bgcolor</code>). Unbekannte Optionen werden beim Scannen übersprungen.</p>
-      <table>
-        <template x-for="(v,k) in sw.data.overrides.device_options"><tr><td><code x-text="k"></code></td><td x-text="v"></td><td><button class="sm danger" @click="delete sw.data.overrides.device_options[k]">✕</button></td></tr></template>
-        <tr><td><input list="optnames" placeholder="Option" x-model="sw.overrideKey"><datalist id="optnames"><template x-for="o in swSettable()"><option :value="o.name"></option></template></datalist></td>
-          <td><input placeholder="Wert" x-model="sw.overrideVal"></td><td><button class="sm" @click="addOverride()">+</button></td></tr>
-      </table>
-    </div>
-
-    <div x-show="sw.step===5">
-      <div class="kv">
-        <div>Name</div><div x-text="sw.data.name"></div>
-        <div>Gerät</div><div x-text="sw.data.device"></div>
-        <div>Agent</div><div x-text="sw.data.agent_id"></div>
-        <div>Tasten</div><div x-text="sw.data.buttons.map(b => `${b.button}${b.function!=null?' '+b.function:''} → ${profileName(b.profile_id)}`).join(', ') || 'keine'"></div>
-        <div>Auto-Scan</div><div x-text="sw.data.paper_trigger.enabled ? profileName(sw.data.paper_trigger.profile_id) : 'aus'"></div>
-        <div>Overrides</div><div x-text="Object.entries(sw.data.overrides.device_options).map(([k,v])=>k+'='+v).join(', ') || 'keine'"></div>
-      </div>
-    </div>
-
-    <div class="actions">
-      <button @click="sw.step--" x-show="sw.step>1 && !(sw.edit && sw.step===2)">Zurück</button>
-      <button class="primary" @click="sw.step++" x-show="sw.step>1 && sw.step<5" :disabled="!sw.data.name">Weiter</button>
-      <button class="primary" @click="saveScanner()" x-show="sw.step===5">Speichern</button>
+    <div class="sheet-foot">
+      <button class="btn" @click="sw.step--" x-show="sw.step > 1 && !(sw.edit && sw.step === 2)">Zurück</button>
+      <span class="spacer"></span>
+      <button class="btn" @click="saveScanner()" x-show="sw.edit && sw.step < 5">Speichern</button>
+      <button class="btn primary" @click="sw.step++" x-show="sw.step > 1 && sw.step < 5" :disabled="!sw.data.name">Weiter</button>
+      <button class="btn primary" @click="saveScanner()" x-show="sw.step === 5">Speichern</button>
     </div>
   </div>
 </div>
 </template>
 
-<!-- ======================= Wizard: Profil ======================= -->
+<!-- =================================================== Sheet: Profil-Wizard -->
 <template x-if="pw">
-<div class="modal-bg" @keydown.escape.window="pw=null">
-  <div class="modal">
-    <div class="row between"><h1 style="margin:0" x-text="pw.edit ? 'Profil bearbeiten' : 'Profil erstellen'"></h1><button class="link" @click="pw=null">✕</button></div>
-    <div class="steps"><template x-for="(s,i) in pwSteps()">
-      <span :class="{on: pw.step===i+1, done: pw.step>i+1}" x-show="i!==2 || pwNeedsBlank()" x-text="`${s}`" @click="pw.step=i+1" style="cursor:pointer"></span></template></div>
-
-    <div x-show="pw.step===1">
-      <template x-if="!pw.edit">
-        <div><h3 style="margin-top:0">Vorlage (optional)</h3>
-          <div class="grid cols-3" style="margin-bottom:14px">
-            <template x-for="p in defaults.presets"><div class="radio-card small" @click="applyPreset(p)"><b x-text="p.name"></b><div class="muted" x-text="p.description"></div></div></template>
-          </div></div>
-      </template>
-      <label class="field"><span>Name</span><input x-model="pw.data.name"></label>
-      <label class="field"><span>Beschreibung</span><input x-model="pw.data.description"></label>
-      <h3>Verfügbar für</h3>
-      <label class="check"><input type="checkbox" :checked="!pw.data.scanner_ids.length" @change="pw.data.scanner_ids = []"> Alle Scanner (empfohlen)</label>
-      <template x-for="sc in status.scanners"><label class="check"><input type="checkbox" :checked="pw.data.scanner_ids.includes(sc.id)" @change="toggleScannerRestriction(sc.id)"> <span x-text="'Nur ' + sc.name"></span></label></template>
+<div class="sheet-bg" @keydown.escape.window="pw = null">
+  <div class="sheet wide">
+    <div class="sheet-head"><h2 x-text="pw.edit ? 'Profil bearbeiten' : 'Profil erstellen'"></h2><button class="iconbtn ghost" @click="pw = null" x-html="ic('x')"></button></div>
+    <div class="sheet-steps">
+      <div class="lbl"><span x-text="`Schritt ${pwStepPos().pos} von ${pwStepPos().total}`"></span><b x-text="pwSteps()[pw.step - 1]"></b></div>
+      <div class="progress"><div :style="`width:${pwStepPos().pos / pwStepPos().total * 100}%`"></div></div>
     </div>
+    <div class="sheet-body">
+      <div x-show="pw.step === 1">
+        <template x-if="!pw.edit"><div>
+          <div class="grp" style="margin-top:0">Vorlage (optional)</div>
+          <template x-for="p in defaults.presets"><button type="button" class="pick" :aria-pressed="pw.data.name === p.name" @click="applyPreset(p)"><span class="box"></span><span><b x-text="p.name"></b><small x-text="p.description"></small></span></button></template>
+        </div></template>
+        <label class="field" style="margin-top:8px"><span>Name</span><input class="input" x-model="pw.data.name"></label>
+        <label class="field"><span>Beschreibung</span><input class="input" x-model="pw.data.description"></label>
+        <div class="grp">Verfügbar für</div>
+        <label class="switch first"><span><b>Alle Scanner</b><small>Profil erscheint unter jedem Scanner</small></span>
+          <input type="checkbox" :checked="!pw.data.scanner_ids.length" @change="pw.data.scanner_ids = $event.target.checked ? [] : status.scanners.slice(0, 1).map(s => s.id)"></label>
+        <template x-for="sc in status.scanners" :key="sc.id">
+          <label class="switch" x-show="pw.data.scanner_ids.length"><span><b x-text="sc.name"></b></span>
+            <input type="checkbox" :checked="pw.data.scanner_ids.includes(sc.id)" @change="toggleScannerRestriction(sc.id)"></label>
+        </template>
+      </div>
 
-    <div x-show="pw.step===2">
-      <div class="grid cols-2">
-        <div>
-          <label class="field"><span>Farbmodus</span>
-            <select x-model="pw.data.settings.scan.color"><template x-for="(l,k) in COLOR_LABELS"><option :value="k" x-text="l" :selected="k===pw.data.settings.scan.color"></option></template></select>
-            <small x-show="pw.data.settings.scan.color==='bw'">Scanner liefert Graustufen, der Processor wandelt mit Hintergrundausgleich in S/W um: bessere OCR, kein Durchscheinen, Lochungen stören nicht.</small>
-            <small x-show="pw.data.settings.scan.color==='lineart'">Kleinere Übertragung, aber Lochungen erscheinen schwarz und Durchscheinen wird zu Punkten. Die Leerseitenerkennung kommt damit zurecht, OCR ist meist etwas schlechter.</small></label>
-          <label class="field"><span>Auflösung (dpi)</span>
-            <select x-model.number="pw.data.settings.scan.resolution"><template x-for="r in [150,200,240,300,400,600]"><option :value="r" x-text="r + (r===300?' (empfohlen für OCR)':'')" :selected="r==pw.data.settings.scan.resolution"></option></template></select></label>
+      <div x-show="pw.step === 2">
+        <div class="field"><span>Farbmodus</span>
+          <template x-for="(l, k) in COLOR_LABELS"><button type="button" class="pick" :aria-pressed="pw.data.settings.scan.color === k" @click="pw.data.settings.scan.color = k"><span class="box"></span><span><b x-text="l"></b>
+            <small x-show="k === 'bw'">Scanner liefert Graustufen, der Processor wandelt mit Hintergrundausgleich in S/W um: bessere OCR, kein Durchscheinen.</small>
+            <small x-show="k === 'lineart'">Kleinere Übertragung, aber Lochungen erscheinen schwarz und Durchscheinen wird zu Punkten.</small></span></button></template>
+        </div>
+        <div class="field"><span>Seiten</span>
+          <template x-for="(l, k) in DUPLEX_LABELS"><button type="button" class="pick" :aria-pressed="pw.data.settings.scan.duplex === k" @click="pw.data.settings.scan.duplex = k"><span class="box"></span><span><b x-text="l"></b></span></button></template>
+        </div>
+        <div class="grid2">
+          <label class="field"><span>Auflösung</span>
+            <select class="input" x-model.number="pw.data.settings.scan.resolution"><template x-for="r in [150, 200, 240, 300, 400, 600]"><option :value="r" x-text="r + ' dpi' + (r === 300 ? ' (empfohlen)' : '')" :selected="r == pw.data.settings.scan.resolution"></option></template></select></label>
           <label class="field"><span>Papierformat</span>
-            <select x-model="pw.data.settings.scan.paper"><template x-for="p in defaults.paper_sizes"><option :value="p" x-text="p==='auto' ? 'Automatische Länge (Belege, gemischte Formate)' : p" :selected="p===pw.data.settings.scan.paper"></option></template></select></label>
+            <select class="input" x-model="pw.data.settings.scan.paper"><template x-for="p in defaults.paper_sizes"><option :value="p" x-text="p === 'auto' ? 'Automatische Länge (Belege)' : p" :selected="p === pw.data.settings.scan.paper"></option></template></select></label>
         </div>
-        <div>
-          <span style="font-weight:500">Seiten</span>
-          <template x-for="(l,k) in DUPLEX_LABELS"><label class="radio-card" :class="{on: pw.data.settings.scan.duplex===k}"><input type="radio" :value="k" x-model="pw.data.settings.scan.duplex"> <span x-text="l"></span></label></template>
+        <button class="linkbtn" @click="pw.advanced = !pw.advanced" x-text="(pw.advanced ? '▾' : '▸') + ' Erweiterte Scan-Optionen'"></button>
+        <div x-show="pw.advanced" style="margin-top:10px">
+          <div class="grid2">
+            <label class="field"><span>Helligkeit (−127…127)</span><input class="input" type="number" inputmode="numeric" min="-127" max="127" x-model="pw.data.settings.scan.brightness"></label>
+            <label class="field"><span>Kontrast (−127…127)</span><input class="input" type="number" inputmode="numeric" min="-127" max="127" x-model="pw.data.settings.scan.contrast"></label>
+            <label class="field" x-show="pw.data.settings.scan.color === 'lineart'"><span>Schwellwert (0…255)</span><input class="input" type="number" min="0" max="255" x-model="pw.data.settings.scan.threshold" placeholder="Gerät"></label>
+          </div>
+          <div class="grp">Geräte-Optionen</div>
+          <p class="small muted">Werden nur gesetzt, wenn der jeweilige Scanner die Option kennt.</p>
+          <div class="edit-rows">
+            <template x-for="(v, k) in pw.data.settings.scan.device_options"><div class="edit-row"><code x-text="k" style="align-self:center"></code><input class="input sm" x-model="pw.data.settings.scan.device_options[k]">
+              <button class="iconbtn danger" @click="delete pw.data.settings.scan.device_options[k]" x-html="ic('trash')"></button></div></template>
+            <div class="edit-row"><input class="input sm" placeholder="Option, z. B. bgcolor" x-model="pw.devKey"><input class="input sm" placeholder="Wert" x-model="pw.devVal">
+              <button class="iconbtn" @click="addDevOpt()" x-html="ic('plus')"></button></div>
+          </div>
+          <label class="field" style="margin-top:12px"><span>Zusätzliche scanimage-Argumente (Experten)</span><input class="input" x-model="pw.data.settings.scan.extra_args" placeholder="--swdespeck 2"></label>
         </div>
       </div>
-      <button class="link" @click="pw.advanced=!pw.advanced" x-text="pw.advanced ? '▾ Erweiterte Scan-Optionen' : '▸ Erweiterte Scan-Optionen'"></button>
-      <div x-show="pw.advanced" style="margin-top:10px">
-        <div class="grid cols-3">
-          <label class="field"><span>Helligkeit (−127…127)</span><input type="number" min="-127" max="127" x-model="pw.data.settings.scan.brightness"></label>
-          <label class="field"><span>Kontrast (−127…127)</span><input type="number" min="-127" max="127" x-model="pw.data.settings.scan.contrast"></label>
-          <label class="field" x-show="pw.data.settings.scan.color==='lineart'"><span>Schwellwert (0…255, leer = Gerät)</span><input type="number" min="0" max="255" x-model="pw.data.settings.scan.threshold"></label>
+
+      <div x-show="pw.step === 3">
+        <p class="small">Ignoriert Lochungen, Randschatten, Staub und durchscheinende Schrift. Im Zweifel bleibt eine Seite erhalten.</p>
+        <div class="field"><span>Empfindlichkeit</span>
+          <div class="seg wide"><template x-for="k in ['niedrig', 'normal', 'hoch']"><button class="seg-btn" :aria-pressed="pw.data.settings.blank.sensitivity === k" @click="pw.data.settings.blank.sensitivity = k" x-text="k.charAt(0).toUpperCase() + k.slice(1)"></button></template></div>
+          <small x-text="{ niedrig: 'Entfernt mehr – nur deutlich beschriebene Rückseiten bleiben.', normal: 'Empfohlen.', hoch: 'Behält schon kleine Notizen, Stempel und Seitenzahlen.' }[pw.data.settings.blank.sensitivity]"></small>
         </div>
-        <h3>Geräte-Optionen</h3>
-        <p class="small muted">Werden nur gesetzt, wenn der jeweilige Scanner die Option kennt – das Profil bleibt also für alle Scanner nutzbar.</p>
-        <table>
-          <template x-for="(v,k) in pw.data.settings.scan.device_options"><tr><td><code x-text="k"></code></td><td><input x-model="pw.data.settings.scan.device_options[k]"></td><td><button class="sm danger" @click="delete pw.data.settings.scan.device_options[k]">✕</button></td></tr></template>
-          <tr><td><input placeholder="Option, z. B. bgcolor" x-model="pw.devKey"></td><td><input placeholder="Wert" x-model="pw.devVal"></td><td><button class="sm" @click="addDevOpt()">+</button></td></tr>
-        </table>
-        <label class="field" style="margin-top:10px"><span>Zusätzliche scanimage-Argumente (Experten)</span><input x-model="pw.data.settings.scan.extra_args" placeholder="--swdespeck 2"></label>
+        <label class="switch first"><span><b>Lochungen ignorieren</b></span><input type="checkbox" x-model="pw.data.settings.blank.remove_holes"></label>
+        <label class="switch"><span><b>Grenzfälle per Texterkennung prüfen</b><small>Findet Tesseract Wörter, bleibt die Seite</small></span><input type="checkbox" x-model="pw.data.settings.blank.ocr_verify"></label>
+        <label class="switch"><span><b>Auch leere Vorderseiten entfernen</b></span><input type="checkbox" x-model="pw.data.settings.blank.check_fronts"></label>
+        <button class="linkbtn" @click="pw.advanced = !pw.advanced" x-text="(pw.advanced ? '▾' : '▸') + ' Schwellwerte'"></button>
+        <div x-show="pw.advanced" class="grid2" style="margin-top:10px">
+          <label class="field"><span>Ignorierter Rand (mm)</span><input class="input" type="number" step="0.5" x-model="pw.data.settings.blank.margin_mm"></label>
+          <label class="field"><span>Tintenanteil</span><input class="input" type="number" step="0.0001" placeholder="z. B. 0.0008" x-model="pw.data.settings.blank.ink_ratio"></label>
+          <label class="field"><span>Blockdichte 10×10 mm</span><input class="input" type="number" step="0.001" placeholder="z. B. 0.02" x-model="pw.data.settings.blank.block_density"></label>
+          <label class="field"><span>Textähnliche Flächen</span><input class="input" type="number" placeholder="z. B. 10" x-model="pw.data.settings.blank.text_components"></label>
+        </div>
+      </div>
+
+      <div x-show="pw.step === 4">
+        <label class="switch first"><span><b>OCR</b><small>PDF durchsuchbar machen</small></span><input type="checkbox" x-model="pw.data.settings.processing.ocr"></label>
+        <label class="field" x-show="pw.data.settings.processing.ocr"><span>Sprachen (Tesseract)</span><input class="input" x-model="pw.data.settings.processing.languages"><small>z. B. deu+eng</small></label>
+        <label class="switch"><span><b>Gerade ausrichten</b><small>Schief eingezogene Seiten korrigieren</small></span><input type="checkbox" x-model="pw.data.settings.processing.deskew"></label>
+        <label class="switch"><span><b>Automatisch drehen</b><small>Auf dem Kopf / quer</small></span><input type="checkbox" x-model="pw.data.settings.processing.rotate"></label>
+        <label class="switch"><span><b>Bild säubern</b><small>unpaper vor der OCR</small></span><input type="checkbox" x-model="pw.data.settings.processing.clean"></label>
+        <label class="switch"><span><b>PDF/A</b><small>Für Langzeitarchivierung</small></span><input type="checkbox" x-model="pw.data.settings.processing.pdfa"></label>
+        <div class="grid2" style="margin-top:10px">
+          <label class="field"><span>Optimierung</span><select class="input" x-model.number="pw.data.settings.processing.optimize">
+            <option value="0">Aus</option><option value="1">Verlustfrei (empfohlen)</option><option value="2">Stärker</option><option value="3">Maximal</option></select></label>
+          <label class="field"><span>JPEG-Qualität</span><input class="input" type="number" min="30" max="100" x-model="pw.data.settings.processing.jpeg_quality"></label>
+        </div>
+        <div class="field"><span>Aufteilung</span>
+          <button type="button" class="pick" :aria-pressed="pw.data.settings.processing.split === 'none'" @click="pw.data.settings.processing.split = 'none'"><span class="box"></span><span><b>Ein Scan = ein PDF</b></span></button>
+          <button type="button" class="pick" :aria-pressed="pw.data.settings.processing.split === 'blank_sheet'" @click="pw.data.settings.processing.split = 'blank_sheet'"><span class="box"></span><span><b>Stapel aufteilen</b><small>Ein beidseitig leeres Blatt trennt die Dokumente</small></span></button>
+        </div>
+      </div>
+
+      <div x-show="pw.step === 5">
+        <label class="field"><span>Dateiname</span><input class="input" x-model="pw.data.settings.output.filename">
+          <small>Vorschau: <b x-text="filenamePreview()"></b><br>{date} {time} {year} {month} {day} {profile} {scanner} {job} {pages} {n} · {now:%d.%m.%Y}</small></label>
+        <div class="grp">Speicherziele</div>
+        <div class="edit-rows">
+          <template x-for="(t, i) in pw.data.settings.output.targets"><div class="edit-row"><b x-text="targetName(t.target_id)" style="align-self:center"></b>
+            <input class="input sm" x-model="t.path" placeholder="Unterordner, z. B. {year}/{month}">
+            <button class="iconbtn danger" @click="pw.data.settings.output.targets.splice(i, 1)" x-html="ic('trash')"></button></div></template>
+          <div class="edit-row"><select class="input sm" x-model="pw.newTarget.target_id"><option value="">Ziel wählen …</option><template x-for="t in targets"><option :value="t.id" x-text="t.name"></option></template></select>
+            <input class="input sm" x-model="pw.newTarget.path" placeholder="Unterordner">
+            <button class="iconbtn" @click="addProfileTarget()" x-html="ic('plus')"></button></div>
+        </div>
+        <p class="small muted" style="margin-top:8px" x-show="!targets.length">Noch keine Speicherziele – unter „Speicherziele“ anlegen. Ohne Ziel bleibt das PDF im Webinterface.</p>
+      </div>
+
+      <div x-show="pw.step === 6">
+        <dl class="kv-list">
+          <dt>Name</dt><dd x-text="pw.data.name"></dd>
+          <dt>Scan</dt><dd x-text="profileSummary(pw.data.settings)"></dd>
+          <dt>Seiten</dt><dd x-text="DUPLEX_LABELS[pw.data.settings.scan.duplex]"></dd>
+          <dt>Leerseiten</dt><dd x-text="pwNeedsBlank() ? 'Empfindlichkeit ' + pw.data.settings.blank.sensitivity : '–'"></dd>
+          <dt>Dateiname</dt><dd x-text="filenamePreview()"></dd>
+          <dt>Ablage</dt><dd x-text="pw.data.settings.output.targets.map(t => targetName(t.target_id) + (t.path ? ' / ' + t.path : '')).join(', ') || 'nur Webinterface'"></dd>
+          <dt>Scanner</dt><dd x-text="pw.data.scanner_ids.length ? pw.data.scanner_ids.map(id => (scannerById(id) || { name: '#' + id }).name).join(', ') : 'alle'"></dd>
+        </dl>
+        <template x-if="pw.edit"><div class="actions-row" style="margin-top:18px">
+          <button class="btn small" @click="duplicateProfile(pw.data); pw = null"><span x-html="ic('copy')" style="display:contents"></span>Kopieren</button>
+          <button class="btn small danger" @click="deleteProfile(pw.data).then(ok => { if (ok) pw = null })"><span x-html="ic('trash')" style="display:contents"></span>Löschen</button>
+        </div></template>
       </div>
     </div>
-
-    <div x-show="pw.step===3">
-      <p class="small">Die Erkennung ignoriert Lochungen (2- und 4-fach), Randschatten, Staub und durchscheinende Schrift der Vorderseite. Im Zweifel wird eine Seite behalten.</p>
-      <span style="font-weight:500">Empfindlichkeit</span>
-      <template x-for="(l,k) in {niedrig:'Niedrig – entfernt mehr (nur deutlich beschriebene Seiten bleiben)', normal:'Normal (empfohlen)', hoch:'Hoch – behält schon kleine Notizen, Stempel, Seitenzahlen'}">
-        <label class="radio-card" :class="{on: pw.data.settings.blank.sensitivity===k}"><input type="radio" :value="k" x-model="pw.data.settings.blank.sensitivity"> <span x-text="l"></span></label></template>
-      <label class="check"><input type="checkbox" x-model="pw.data.settings.blank.remove_holes"> Lochungen ignorieren</label>
-      <label class="check"><input type="checkbox" x-model="pw.data.settings.blank.ocr_verify"> Grenzfälle per Texterkennung gegenprüfen (findet Tesseract Wörter, bleibt die Seite)</label>
-      <label class="check"><input type="checkbox" x-model="pw.data.settings.blank.check_fronts"> Auch leere <b>Vorderseiten</b> entfernen</label>
-      <button class="link" @click="pw.advanced=!pw.advanced" x-text="pw.advanced ? '▾ Schwellwerte' : '▸ Schwellwerte'"></button>
-      <div x-show="pw.advanced" class="grid cols-2" style="margin-top:10px">
-        <label class="field"><span>Ignorierter Rand (mm)</span><input type="number" step="0.5" x-model="pw.data.settings.blank.margin_mm"></label>
-        <label class="field"><span>Tintenanteil (leer = Empfindlichkeit)</span><input type="number" step="0.0001" placeholder="z. B. 0.0008" x-model="pw.data.settings.blank.ink_ratio"></label>
-        <label class="field"><span>Blockdichte 10×10 mm</span><input type="number" step="0.001" placeholder="z. B. 0.02" x-model="pw.data.settings.blank.block_density"></label>
-        <label class="field"><span>Textähnliche Flächen</span><input type="number" placeholder="z. B. 10" x-model="pw.data.settings.blank.text_components"></label>
-      </div>
-    </div>
-
-    <div x-show="pw.step===4">
-      <label class="check"><input type="checkbox" x-model="pw.data.settings.processing.ocr"> OCR – PDF durchsuchbar machen</label>
-      <label class="field" x-show="pw.data.settings.processing.ocr"><span>Sprachen (Tesseract)</span><input x-model="pw.data.settings.processing.languages"><small>z. B. deu+eng; weitere Sprachpakete im Processor-Image installieren</small></label>
-      <label class="check"><input type="checkbox" x-model="pw.data.settings.processing.deskew"> Schief eingezogene Seiten gerade ausrichten</label>
-      <label class="check"><input type="checkbox" x-model="pw.data.settings.processing.rotate"> Seiten automatisch drehen (auf dem Kopf / quer)</label>
-      <label class="check"><input type="checkbox" x-model="pw.data.settings.processing.clean"> Bild für OCR säubern (unpaper)</label>
-      <label class="check"><input type="checkbox" x-model="pw.data.settings.processing.pdfa"> PDF/A für Langzeitarchivierung</label>
-      <div class="grid cols-2">
-        <label class="field"><span>Optimierung</span><select x-model.number="pw.data.settings.processing.optimize">
-          <option value="0">Aus</option><option value="1">Verlustfrei (empfohlen)</option><option value="2">Stärker (verlustbehaftet)</option><option value="3">Maximal</option></select></label>
-        <label class="field"><span>JPEG-Qualität (Farbe/Graustufen)</span><input type="number" min="30" max="100" x-model="pw.data.settings.processing.jpeg_quality"></label>
-      </div>
-      <span style="font-weight:500">Aufteilung</span>
-      <label class="radio-card" :class="{on: pw.data.settings.processing.split==='none'}"><input type="radio" value="none" x-model="pw.data.settings.processing.split"> Ein Scan = ein PDF</label>
-      <label class="radio-card" :class="{on: pw.data.settings.processing.split==='blank_sheet'}"><input type="radio" value="blank_sheet" x-model="pw.data.settings.processing.split"> Stapel aufteilen: ein beidseitig leeres Blatt trennt die Dokumente</label>
-    </div>
-
-    <div x-show="pw.step===5">
-      <label class="field"><span>Dateiname</span><input x-model="pw.data.settings.output.filename">
-        <small>Platzhalter: {date} {time} {year} {month} {day} {profile} {scanner} {job} {pages} {n} sowie {now:%d.%m.%Y_%H-%M}. Vorschau: <b x-text="filenamePreview()"></b></small></label>
-      <h3>Speicherziele</h3>
-      <table>
-        <template x-for="(t,i) in pw.data.settings.output.targets"><tr><td x-text="targetName(t.target_id)"></td>
-          <td><input x-model="t.path" placeholder="Unterordner, z. B. {year}/{month}"></td><td><button class="sm danger" @click="pw.data.settings.output.targets.splice(i,1)">✕</button></td></tr></template>
-        <tr><td><select x-model="pw.newTarget.target_id"><option value="">Ziel wählen …</option><template x-for="t in targets"><option :value="t.id" x-text="t.name"></option></template></select></td>
-          <td><input x-model="pw.newTarget.path" placeholder="Unterordner"></td><td><button class="sm" @click="addProfileTarget()">+</button></td></tr>
-      </table>
-      <p class="small muted" x-show="!targets.length">Noch keine Speicherziele – unter „Speicherziele“ anlegen. Ohne Ziel bleibt das PDF im Webinterface abrufbar.</p>
-    </div>
-
-    <div x-show="pw.step===6">
-      <div class="kv">
-        <div>Name</div><div x-text="pw.data.name"></div>
-        <div>Scan</div><div x-text="profileSummary(pw.data.settings)"></div>
-        <div>Seiten</div><div x-text="DUPLEX_LABELS[pw.data.settings.scan.duplex]"></div>
-        <div>Leerseiten</div><div x-text="pwNeedsBlank() ? 'Empfindlichkeit ' + pw.data.settings.blank.sensitivity : '–'"></div>
-        <div>Dateiname</div><div x-text="filenamePreview()"></div>
-        <div>Ablage</div><div x-text="pw.data.settings.output.targets.map(t => targetName(t.target_id) + (t.path ? ' / ' + t.path : '')).join(', ') || 'nur Webinterface'"></div>
-        <div>Scanner</div><div x-text="pw.data.scanner_ids.length ? pw.data.scanner_ids.length + ' ausgewählt' : 'alle'"></div>
-      </div>
-    </div>
-
-    <div class="actions">
-      <button @click="pwPrev()" x-show="pw.step>1">Zurück</button>
-      <button class="primary" @click="pwNext()" x-show="pw.step<6" :disabled="!pw.data.name">Weiter</button>
-      <button :class="pw.step===6 ? 'primary' : ''" @click="saveProfile()" x-show="pw.edit || pw.step===6">Speichern</button>
+    <div class="sheet-foot">
+      <button class="btn" @click="pwPrev()" x-show="pw.step > 1">Zurück</button>
+      <span class="spacer"></span>
+      <button class="btn" @click="saveProfile()" x-show="pw.edit && pw.step < 6">Speichern</button>
+      <button class="btn primary" @click="pwNext()" x-show="pw.step < 6" :disabled="!pw.data.name">Weiter</button>
+      <button class="btn primary" @click="saveProfile()" x-show="pw.step === 6">Speichern</button>
     </div>
   </div>
 </div>
 </template>
 
-<!-- ======================= Formular: Speicherziel ======================= -->
+<!-- ==================================================== Sheet: Speicherziel -->
 <template x-if="tf">
-<div class="modal-bg" @keydown.escape.window="tf=null">
-  <div class="modal">
-    <div class="row between"><h1 style="margin:0" x-text="tf.edit ? 'Speicherziel bearbeiten' : 'Speicherziel anlegen'"></h1><button class="link" @click="tf=null">✕</button></div>
-    <div class="grid cols-2" style="margin-top:12px">
-      <label class="field"><span>Name</span><input x-model="tf.data.name" placeholder="z. B. Nextcloud André"></label>
-      <label class="field"><span>Typ</span><select x-model="tf.data.type" @change="tf.data.config = {}; fillTargetDefaults(); tf.result=null">
-        <template x-for="t in targetTypes"><option :value="t.type" x-text="t.label" :selected="t.type===tf.data.type"></option></template></select></label>
-    </div>
-    <p class="small muted" x-text="targetType(tf.data.type).description"></p>
-    <div class="grid cols-2">
+<div class="sheet-bg" @keydown.escape.window="tf = null">
+  <div class="sheet">
+    <div class="sheet-head"><h2 x-text="tf.edit ? 'Speicherziel bearbeiten' : 'Speicherziel anlegen'"></h2><button class="iconbtn ghost" @click="tf = null" x-html="ic('x')"></button></div>
+    <div class="sheet-body">
+      <label class="field"><span>Name</span><input class="input" x-model="tf.data.name" placeholder="z. B. Nextcloud Dokumente"></label>
+      <label class="field"><span>Typ</span><select class="input" x-model="tf.data.type" @change="tf.data.config = {}; fillTargetDefaults(); tf.result = null">
+        <template x-for="t in targetTypes"><option :value="t.type" x-text="t.label" :selected="t.type === tf.data.type"></option></template></select>
+        <small x-text="targetType(tf.data.type).description"></small></label>
       <template x-for="f in targetType(tf.data.type).fields" :key="tf.data.type + f.name">
         <div>
-          <template x-if="f.type==='bool'"><label class="check"><input type="checkbox" x-model="tf.data.config[f.name]"> <span x-text="f.label"></span></label></template>
-          <template x-if="f.type==='select'"><label class="field"><span x-text="f.label"></span><select x-model="tf.data.config[f.name]"><template x-for="o in f.options"><option :value="o" x-text="o" :selected="o===tf.data.config[f.name]"></option></template></select></label></template>
-          <template x-if="f.type==='textarea'"><label class="field"><span x-text="f.label + (f.required?' *':'')"></span><textarea x-model="tf.data.config[f.name]"></textarea><small x-text="f.help||''"></small></label></template>
-          <template x-if="!['bool','select','textarea'].includes(f.type)"><label class="field"><span x-text="f.label + (f.required?' *':'')"></span>
-            <input :type="f.type==='password' ? 'password' : (f.type==='number' ? 'number' : 'text')" x-model="tf.data.config[f.name]" autocomplete="off"><small x-text="f.help||''"></small></label></template>
+          <template x-if="f.type === 'bool'"><label class="switch"><span><b x-text="f.label"></b></span><input type="checkbox" x-model="tf.data.config[f.name]"></label></template>
+          <template x-if="f.type === 'select'"><label class="field"><span x-text="f.label"></span><select class="input" x-model="tf.data.config[f.name]"><template x-for="o in f.options"><option :value="o" x-text="o" :selected="o === tf.data.config[f.name]"></option></template></select></label></template>
+          <template x-if="f.type === 'textarea'"><label class="field"><span x-text="f.label + (f.required ? ' *' : '')"></span><textarea class="input" x-model="tf.data.config[f.name]"></textarea><small x-text="f.help || ''"></small></label></template>
+          <template x-if="!['bool', 'select', 'textarea'].includes(f.type)"><label class="field"><span x-text="f.label + (f.required ? ' *' : '')"></span>
+            <input class="input" :type="f.type === 'password' ? 'password' : (f.type === 'number' ? 'number' : 'text')" x-model="tf.data.config[f.name]" autocomplete="off" autocapitalize="off"><small x-text="f.help || ''"></small></label></template>
         </div>
       </template>
+      <div class="notice" :class="tf.result && tf.result.ok ? '' : 'err'" x-show="tf.result" x-text="tf.result && ((tf.result.ok ? '✓ ' : '✗ ') + tf.result.message)"></div>
+      <template x-if="tf.edit"><button class="btn small danger" style="margin-top:8px" @click="deleteTarget(tf.data).then(ok => { if (ok) tf = null })"><span x-html="ic('trash')" style="display:contents"></span>Speicherziel löschen</button></template>
     </div>
-    <p x-show="tf.result" :class="tf.result && tf.result.ok ? 's-done' : 's-failed'" x-text="tf.result && tf.result.message"></p>
-    <div class="actions">
-      <button @click="testTarget()" :disabled="tf.testing" x-text="tf.testing ? 'Teste …' : 'Verbindung testen'"></button>
-      <button class="primary" @click="saveTarget()" :disabled="!tf.data.name">Speichern</button>
+    <div class="sheet-foot">
+      <button class="btn" @click="testTarget()" :disabled="tf.testing" x-text="tf.testing ? 'Teste …' : 'Testen'"></button>
+      <span class="spacer"></span>
+      <button class="btn primary" @click="saveTarget()" :disabled="!tf.data.name">Speichern</button>
     </div>
   </div>
 </div>
 </template>
 
-<div class="lightbox" x-ref="lbw" style="display:none" @click="$refs.lbw.style.display='none'"><img x-ref="lb"></div>
+<div class="lightbox" x-show="zoomSrc" x-cloak @click="zoomSrc = null"><img :src="zoomSrc || ''" alt=""></div>
 <div class="toasts"><template x-for="t in toasts" :key="t.id"><div class="toast" :class="t.kind" x-text="t.msg"></div></template></div>
 </body>
 </html>

@@ -15,7 +15,9 @@ from smartscan_common import VERSION, naming
 from smartscan_common import targets as tmod
 
 from . import config, db, debug_bundle
-from .db import Job, Node, Page, Profile, Scanner, Target, utcnow
+import json
+
+from .db import KV, Job, Node, Page, Profile, Scanner, Target, utcnow
 from .events import bus
 from .profiles import DEFAULT_SETTINGS, PAPER_SIZES, normalize, presets
 from .security import (COOKIE, check_login, make_session_cookie, mask_target_config, require_user,
@@ -87,6 +89,33 @@ def status(s: Session = Depends(db.get_session)):
         "scanners": [_scanner_dict(sc, agents) for sc in s.scalars(select(Scanner).order_by(Scanner.name))],
         "queue": counts,
     }
+
+
+# -------------------------------------------------------------- Dashboard
+TILE_TYPES = {"scanner", "scanprofile", "progress", "recent_jobs", "services", "stats", "buttons"}
+
+
+class DashboardIn(BaseModel):
+    tiles: list[dict]
+
+
+@router.get("/dashboard")
+def get_dashboard(s: Session = Depends(db.get_session)):
+    kv = s.get(KV, "dashboard")
+    return {"tiles": json.loads(kv.value) if kv and kv.value else None}
+
+
+@router.put("/dashboard")
+def put_dashboard(body: DashboardIn, s: Session = Depends(db.get_session)):
+    tiles = []
+    for t in body.tiles[:100]:
+        if t.get("type") not in TILE_TYPES:
+            raise HTTPException(400, f"Unbekannter Kacheltyp {t.get('type')}")
+        tiles.append({"id": str(t.get("id") or ""), "type": t["type"], "w": max(1, min(4, int(t.get("w") or 1))),
+                      "config": t.get("config") or {}})
+    s.merge(KV(key="dashboard", value=json.dumps(tiles)))
+    s.commit()
+    return {"ok": True}
 
 
 @router.get("/setup-info")
