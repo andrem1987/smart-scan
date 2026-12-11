@@ -371,6 +371,13 @@ textarea.input { min-height: 96px; font-family: var(--mono); font-size: .85rem; 
 .page .pbtns { display: flex; flex-wrap: wrap; gap: 4px; }
 .page .pbtns .btn { min-height: 32px; padding: 4px 10px; font-size: .78rem; }
 .log { max-height: 340px; overflow: auto; font-size: .8rem; }
+/* Job-Ansicht: beide Boxen bündig oben, gleiche Höhe; Protokoll füllt seine Box */
+.job-panels > .card + .card { margin-top: 0; }
+.job-panels { align-items: stretch; }
+.log-card { display: flex; flex-direction: column; min-height: 0; }
+.log-card .log { flex: 1 1 0; min-height: 220px; max-height: none; }
+.job-panels pre.stderr { max-height: 420px; }
+@media (max-width: 660px) { .log-card .log { flex: none; max-height: 340px; min-height: 0; } }
 .log div { padding: 4px 0; border-bottom: 1px dashed var(--line); overflow-wrap: anywhere; }
 .log .l-error { color: var(--minus); } .log .l-warning { color: var(--warn); }
 

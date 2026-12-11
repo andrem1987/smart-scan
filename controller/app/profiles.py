@@ -53,6 +53,7 @@ DEFAULT_SETTINGS = {
         "ocr": True,
         "languages": "deu+eng",
         "edges": True,
+        "holes": True,              # Lochungen (2-/4-fach, doppelt gelocht) entfernen
         "white_balance": True,
         "background": "normal",     # Hintergrund aufhellen / Durchscheinen ausblenden: aus | leicht | normal | stark      # Farbstich (z. B. blau) bei Farbscans automatisch entfernen              # Scannerhintergrund an den Blatträndern entfernen
         "deskew": True,

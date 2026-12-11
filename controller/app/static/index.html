@@ -371,12 +371,12 @@
       </div>
       <div class="notice small" x-show="job.files_purged">Die Rohdaten wurden nach Ablauf der Aufbewahrungszeit gelöscht – nur Vorschauen sind noch vorhanden.</div>
 
-      <div class="grid2" style="margin-top:22px">
-        <div class="card"><h2>Protokoll</h2>
+      <div class="grid2 job-panels" style="margin-top:22px">
+        <div class="card log-card"><h2>Protokoll</h2>
           <div class="log"><template x-for="e in job.events"><div :class="'l-' + e.level"><span class="muted" x-text="fmtDate(e.ts).split(', ')[1]"></span> <span x-text="e.message"></span></div></template></div></div>
         <div class="card"><h2>Scan-Details</h2>
           <pre x-text="job.scan_info && job.scan_info.command ? job.scan_info.command : '–'"></pre>
-          <template x-if="job.scan_info && job.scan_info.stderr"><div><div class="small muted">scanimage-Ausgabe</div><pre x-text="job.scan_info.stderr"></pre></div></template></div>
+          <template x-if="job.scan_info && job.scan_info.stderr"><div><div class="small muted">scanimage-Ausgabe</div><pre class="stderr" x-text="job.scan_info.stderr"></pre></div></template></div>
       </div>
     </div>
     </template>
@@ -926,6 +926,7 @@
         <div class="field" x-show="['color', 'gray'].includes(pw.data.settings.scan.color)"><span>Hintergrund aufhellen</span>
           <div><div class="seg"><template x-for="v in ['aus', 'leicht', 'normal', 'stark']"><button type="button" class="seg-btn" :aria-pressed="pw.data.settings.processing.background === v" @click="pw.data.settings.processing.background = v" x-text="v.charAt(0).toUpperCase() + v.slice(1)"></button></template></div></div>
           <small>Macht das Papier reinweiß und blendet durchscheinende Rückseiten aus. Text, Bleistift, Textmarker und farbige Flächen bleiben erhalten. Nebenbei werden die Dateien kleiner.</small></div>
+        <label class="switch"><span><b>Lochungen entfernen</b><small>Abheftlöcher am Rand (2- oder 4-fach, auch doppelt gelocht) werden mit Papier aufgefüllt; Linien durch das Loch laufen weiter.</small></span><input type="checkbox" x-model="pw.data.settings.processing.holes"></label>
         <label class="switch"><span><b>Ränder bereinigen</b><small>Dunklen Scannerhintergrund hinter dem Blattende und an schräg eingezogenen Kanten entfernen (z. B. schwarze Streifen in S/W)</small></span><input type="checkbox" x-model="pw.data.settings.processing.edges"></label>
         <label class="switch"><span><b>Gerade ausrichten</b><small>Schief eingezogene Seiten vor der OCR korrigieren (bis ±20°, auch quer liegende Seiten)</small></span><input type="checkbox" x-model="pw.data.settings.processing.deskew"></label>
         <label class="switch"><span><b>Automatisch drehen</b><small>Auf dem Kopf / quer</small></span><input type="checkbox" x-model="pw.data.settings.processing.rotate"></label>
