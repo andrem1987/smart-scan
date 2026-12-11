@@ -230,6 +230,36 @@ Alle Jobs landen in derselben Warteschlange; der Processor arbeitet sie nacheina
 
 > Wichtig: Das Volume `./spool` beim Neuaufsetzen eines Pis behalten (oder `AGENT_ID` fest setzen). Sonst meldet sich der Pi als neuer Agent und die Scanner müssen wie oben beschrieben umgezogen werden.
 
+### B4a. Scanner anderer Hersteller (z. B. Canon) am selben Pi
+
+smart-scan arbeitet mit jedem Scanner, den SANE unterstützt. Ein zusätzlicher Canon wird einfach per USB angesteckt; der Agent erkennt ihn neben dem Fujitsu, und er wird in der Weboberfläche wie jeder andere Scanner eingerichtet (eigene Tastenbelegung, gemeinsame Profile).
+
+1. **Backend herausfinden.** Ist `SANE_BACKENDS` gesetzt, lädt der Agent nur diese Backends – ein Canon wäre dann unsichtbar. Einmal mit allen Backends suchen:
+   ```bash
+   docker compose exec agent sh -c 'cp /etc/sane.d/dll.conf.orig /etc/sane.d/dll.conf 2>/dev/null; scanimage -L'
+   ```
+   Der Teil vor dem ersten Doppelpunkt ist das Backend, z. B.
+   `device 'canon_dr:libusb:001:007' is a CANON DR-C225 sheetfed scanner` → **canon_dr**.
+
+   Übliche Canon-Backends: `canon_dr` (Dokumentenscanner imageFORMULA DR-…), `pixma` (PIXMA/MAXIFY-Multifunktionsgeräte), `genesys` (viele CanoScan LiDE), `canon_lide70`, `plustek`.
+   Ob ein Modell unterstützt wird, steht unter <http://www.sane-project.org/sane-supported-devices.html>.
+
+2. **Backends eintragen** (Komma-getrennt) und den Agent neu starten:
+   ```yaml
+   SANE_BACKENDS: fujitsu,canon_dr
+   ```
+   ```bash
+   docker compose up -d agent && docker compose logs -f agent    # → „Neues Gerät: canon_dr:…“
+   ```
+
+3. **In der Weboberfläche einrichten:** Scanner → der Canon erscheint unter dem Pi als „Neu gefunden“ → Einrichten. Im Wizard zeigt Schritt 2 die Tasten/Sensoren, die das Canon-Backend meldet; Tasten werden wie beim Fujitsu per Druck erkannt. (Nicht jedes Backend meldet Tasten – dann per Weboberfläche, Dashboard-Kachel oder „Scannen beim Einlegen“ scannen, falls ein Papiersensor vorhanden ist.)
+
+4. **Profile:** Profile gelten für beide Scanner. Fujitsu-spezifische Geräteoptionen (z. B. `prepick`, `buffermode`) werden beim Canon automatisch übersprungen. Canon-eigene Optionen setzt du im Scanner-Wizard unter „Geräte-Optionen“ nur für den Canon (Schritt 4); die verfügbaren Namen und Werte listet Schritt 2.
+
+**Gerätenamen nach USB-Port:** Anders als der Fujitsu (Name mit Seriennummer) benennen viele Canon-Backends das Gerät nach dem USB-Anschluss, z. B. `canon_dr:libusb:001:007`. Nach Umstecken oder Neustart ändert sich die Nummer. smart-scan ordnet den Scanner dann automatisch neu zu, wenn am selben Pi genau ein noch nicht eingerichtetes Gerät desselben Backends und Modells auftaucht. Bei **zwei identischen** Canon-Modellen an einem Pi geht das nicht eindeutig – dann nach dem Umstecken unter Scanner → Bearbeiten → „Anderes Gerät / anderen Agent wählen …“ zuordnen.
+
+**Netzwerkscanner** (eSCL/AirScan, z. B. neuere Canon-Multifunktionsgeräte im LAN) brauchen das Paket `sane-airscan`: Agent-Image mit `docker build -f agent/Dockerfile --build-arg EXTRA_PACKAGES="sane-airscan" -t smart-scan-agent .` bauen und `airscan` in `SANE_BACKENDS` aufnehmen.
+
 ### B5. Raspberry Pi 2 und andere 32-Bit-Geräte
 
 Ein Raspberry Pi 2 (ARMv7, 32 Bit, 1 GB RAM) eignet sich gut als **Agent** am Scanner – Controller und Processor laufen dann auf einem anderen Gerät (Teil B). Das Agent-Image wird zusätzlich für `linux/arm/v7` gebaut; es braucht nur SANE und Python aus Debian und kommt mit wenig Speicher aus.

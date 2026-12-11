@@ -47,10 +47,42 @@ def poll(body: PollIn, node_id: str = Depends(require_node), s: Session = Depend
     info["states"] = body.states
     n.info = info
     n.name, n.version, n.hostname, n.last_seen = body.name, body.version, body.hostname, utcnow()
+    rebound = _rebind_port_named(s, node_id, body.devices)
     s.commit()
-    if first or old_states != body.states:
+    if first or old_states != body.states or rebound:
         bus.publish("status", {"agent": node_id})
     return {"commands": pop_commands(node_id), "config_version": db.config_version(s)}
+
+
+def _backend(name: str) -> str:
+    return name.split(":", 1)[0]
+
+
+def _rebind_port_named(s: Session, node_id: str, devices: list[dict]) -> bool:
+    """Manche Backends (z. B. canon_dr, pixma, genesys) benennen Geräte nach dem USB-Port
+    („canon_dr:libusb:001:007“). Nach Umstecken oder Neustart ändert sich der Name. Fehlt ein
+    so benanntes Gerät, aber am selben Agent gibt es genau ein noch nicht zugeordnetes Gerät
+    gleichen Backends und Modells, wird der Scanner automatisch darauf umgestellt."""
+    present = {d.get("name") for d in devices}
+    scanners = s.scalars(select(Scanner).where(Scanner.agent_id == node_id)).all()
+    used = {sc.device for sc in scanners}
+    changed = False
+    for sc in scanners:
+        if sc.device in present or "libusb" not in sc.device:
+            continue
+        cands = [d for d in devices if d.get("name") not in used and _backend(d.get("name", "")) == _backend(sc.device)
+                 and (d.get("model") or "") == (sc.model or "") and (d.get("vendor") or "") == (sc.vendor or "")]
+        if len(cands) == 1:
+            old = sc.device
+            sc.device = cands[0]["name"]
+            used.add(sc.device)
+            changed = True
+            bus.publish("button", {"agent": node_id, "device": sc.device, "button": "-", "function": None,
+                                   "action": f"„{sc.name}“ neu zugeordnet ({old} → {sc.device})",
+                                   "scanner_id": sc.id, "at": utcnow().isoformat()})
+    if changed:
+        db.bump_config_version(s)
+    return changed
 
 
 @router.get("/config")
