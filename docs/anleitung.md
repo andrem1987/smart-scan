@@ -303,6 +303,7 @@ Zugangsdaten der Speicherziele sind mit `SECRET_KEY` verschlüsselt – den Schl
 
 | Problem | Lösung |
 |---|---|
+| Agent-Log endet nach „SANE initialisiert“ ohne „Neues Gerät“ | Gerätesuche hing an einem Netzwerk-Backend (behoben ab Version mit `scanimage`-Suche). Zusätzlich `SANE_BACKENDS: fujitsu` setzen. |
 | Scanner erscheint nicht im Agent | `lsusb` prüfen; scanbd/saned abgeschaltet? `docker compose exec agent scanimage -L`; Container muss `privileged` laufen und `/dev/bus/usb` eingebunden haben. |
 | Scanner „Ausgeschaltet / nicht verbunden“ | Scanner einschalten – der Agent sucht alle 20 s neu (oder unter System „Geräte suchen“). |
 | Taste löst nichts aus | Unter **System → Letzte Tastendrücke** prüfen, ob der Druck ankommt. Kommt er an, fehlt die Belegung. Kommt er nicht an, `BUTTON_POLL_INTERVAL` z. B. auf `0.15` senken. |

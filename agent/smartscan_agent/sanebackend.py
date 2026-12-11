@@ -7,7 +7,11 @@ Geräte-Handle vorher geschlossen werden (siehe device.py).
 from __future__ import annotations
 
 import logging
+import os
+import shutil
+import subprocess
 import threading
+import time
 
 log = logging.getLogger("smartscan.sane")
 LOCK = threading.RLock()
@@ -31,6 +35,25 @@ except Exception:  # noqa: BLE001
     HAVE_SANE = False
 
 _initialized = False
+DLL_CONF = "/etc/sane.d/dll.conf"
+
+
+def restrict_backends():
+    """SANE_BACKENDS=fujitsu,epjitsu → nur diese Backends laden.
+    Spart Zeit und vermeidet Netzwerk-Backends (SNMP/mDNS), die beim Suchen hängen können."""
+    wanted = [b.strip() for b in os.environ.get("SANE_BACKENDS", "").split(",") if b.strip()]
+    if not wanted or not os.path.exists(DLL_CONF):
+        return
+    if not os.path.exists(DLL_CONF + ".orig"):
+        shutil.copyfile(DLL_CONF, DLL_CONF + ".orig")
+    with open(DLL_CONF, "w") as fh:
+        fh.write("# von smart-scan geschrieben (SANE_BACKENDS)\n" + "\n".join(wanted) + "\n")
+    d = "/etc/sane.d/dll.d"
+    if os.path.isdir(d):   # Zusatz-Backends aus Paketen (z. B. hpaio) ebenfalls abschalten
+        for f in os.listdir(d):
+            if not f.endswith(".disabled"):
+                os.rename(os.path.join(d, f), os.path.join(d, f + ".disabled"))
+    log.info("SANE-Backends beschränkt auf: %s", ", ".join(wanted))
 
 
 def init():
@@ -44,11 +67,30 @@ def init():
             _initialized = True
 
 
-def list_devices() -> list[dict]:
-    init()
-    with LOCK:
-        devs = sane.get_devices(False)
-    return [{"name": d[0], "vendor": d[1], "model": d[2], "type": d[3]} for d in devs]
+def list_devices(timeout: float | None = None) -> list[dict]:
+    """Geräteliste über ``scanimage`` in einem eigenen Prozess.
+
+    Bewusst nicht per python-sane im Agent-Prozess: Einige Backends suchen dabei im
+    Netzwerk (SNMP, mDNS) und können sehr lange oder dauerhaft blockieren – das würde den
+    ganzen Agent lahmlegen. Ein Unterprozess lässt sich per Timeout abbrechen.
+    Geräte, die der Agent gerade geöffnet hat, erscheinen hier evtl. nicht – das
+    berücksichtigt die Erkennung in main.py.
+    """
+    timeout = timeout or float(os.environ.get("DISCOVERY_TIMEOUT", "60"))
+    t0 = time.time()
+    try:
+        r = subprocess.run(["scanimage", "-f", "%d|%v|%m|%t%n"], capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(f"Gerätesuche nach {timeout:.0f} s abgebrochen – evtl. SANE_BACKENDS=fujitsu setzen") from exc
+    devs = []
+    for line in r.stdout.splitlines():
+        parts = line.strip().split("|")
+        if len(parts) >= 4 and parts[0]:
+            devs.append({"name": parts[0], "vendor": parts[1], "model": parts[2], "type": parts[3]})
+    dt = time.time() - t0
+    if dt > 10:
+        log.warning("Gerätesuche dauerte %.0f s – mit SANE_BACKENDS=fujitsu geht es schneller", dt)
+    return devs
 
 
 class Handle:

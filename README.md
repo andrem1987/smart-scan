@@ -136,6 +136,8 @@ API-Dokumentation: `http://<host>:8080/api/docs`.
 | `AGENT_NAME` | Agent | Hostname | Anzeigename (in der Oberfläche änderbar) |
 | `AGENT_ID` | Agent | wird erzeugt | feste Kennung; sonst automatisch in `spool/agent-id` |
 | `BUTTON_POLL_INTERVAL` | Agent | 0.25 | Sekunden zwischen Tastenabfragen |
+| `SANE_BACKENDS` | Agent | alle | nur diese SANE-Backends laden, z. B. `fujitsu` (schnellere Suche) |
+| `DISCOVERY_TIMEOUT` | Agent | 60 | Abbruch der Gerätesuche in Sekunden |
 | `SCAN_FORMAT` | Agent | png | `tiff` spart CPU auf schwachen Pis (z. B. Pi 2), größerer Upload |
 | `IGNORE_DEVICES` | Agent | – | Gerätepräfixe ignorieren, z. B. `v4l:,net:` |
 | `WORKER_NAME` | Processor | Hostname | Anzeigename |

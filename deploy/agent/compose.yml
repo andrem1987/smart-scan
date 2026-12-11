@@ -12,6 +12,7 @@ services:
       NODE_TOKEN: bitte-aendern                  # = NODE_TOKEN des Controllers
       AGENT_NAME: buero-pi                       # Anzeigename, pro Pi unterschiedlich
       # BUTTON_POLL_INTERVAL: "0.25"             # Sekunden zwischen Tastenabfragen
+      SANE_BACKENDS: fujitsu                     # nur benötigte SANE-Backends laden (schneller, keine Netzwerksuche)
       # SCAN_FORMAT: tiff                       # Raspberry Pi 2 / schwache CPU: unkomprimiert übertragen
       # IGNORE_DEVICES: "v4l:,net:"              # Gerätepräfixe ignorieren
     volumes:

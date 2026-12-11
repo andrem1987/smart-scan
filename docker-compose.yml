@@ -42,6 +42,7 @@ services:
       CONTROLLER_URL: http://controller:8080
       AGENT_NAME: ${AGENT_NAME:-scanner-pi}
       SMARTSCAN_SIMULATE: ${SMARTSCAN_SIMULATE:-0}   # 1 = Testmodus ohne Scanner
+      SANE_BACKENDS: ${SANE_BACKENDS:-}              # z. B. fujitsu – nur diese Backends laden
     volumes:
       - /dev/bus/usb:/dev/bus/usb
       - /run/udev:/run/udev:ro

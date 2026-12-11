@@ -83,7 +83,10 @@ class Agent:
                         w.start()
                     w.present = True
                 for name, w in self.devices.items():
-                    if name not in names and w.present and not w.busy:
+                    # Ein vom Agent geöffnetes Gerät fehlt in der Liste anderer Prozesse – solange das
+                    # Abfragen der Tasten klappt, ist es da. Ausgeschaltet → Lesefehler → Handle zu.
+                    in_use = w.busy or (w.handle is not None and not w.error)
+                    if name not in names and w.present and not in_use:
                         log.info("Gerät verschwunden (ausgeschaltet?): %s", name)
                         w.present = False
             except Exception as exc:  # noqa: BLE001
@@ -179,6 +182,9 @@ class Agent:
             self.backend.press(cmd.get("button", "scan"), cmd.get("function"))
 
     def run(self):
+        if self.backend.name == "sane":
+            from . import sanebackend
+            sanebackend.restrict_backends()
         log.info("smart-scan Agent %s startet: Name „%s“, Kennung %s (Backend: %s)", self.version, self.name,
                  self.node_id, self.backend.name)
         threading.Thread(target=self.discovery_loop, daemon=True, name="discovery").start()
