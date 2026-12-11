@@ -37,3 +37,18 @@ def test_clean_page_untouched():
     img = np.full((int(297 * MM), int(210 * MM)), 250, np.uint8)
     cv2.putText(img, "Text", (300, 3400), cv2.FONT_HERSHEY_SIMPLEX, 3, 0, 6)
     assert clean_edges(img, DPI) is img
+
+
+def test_gray_noise_band_and_edge_block():
+    rng = np.random.default_rng(3)
+    h, w = int(301 * MM), int(210 * MM)
+    img = np.full((h, w), 250, np.uint8)
+    cv2.putText(img, "Impressum", (int(20 * MM), int(285 * MM)), cv2.FONT_HERSHEY_SIMPLEX, 2, 0, 4)
+    y0 = int(297 * MM)
+    noise = rng.integers(120, 255, size=(h - y0, w)).astype(np.uint8)   # graues Rauschen hinter dem Blattende
+    img[y0:] = noise
+    img[int(292 * MM):, int(120 * MM):int(138 * MM)] = 0                 # Block an der Unterkante
+    out = clean_edges(img, DPI)
+    assert out.shape[0] < y0
+    assert out[int(286 * MM) - 40:int(286 * MM), :].min() == 0           # Text bleibt
+    assert out[int(290 * MM):, int(118 * MM):int(140 * MM)].min() > 200  # Block entfernt

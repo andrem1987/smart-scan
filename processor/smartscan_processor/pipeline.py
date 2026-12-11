@@ -479,21 +479,23 @@ def clean_edges(img: np.ndarray, dpi: int, info: dict | None = None) -> np.ndarr
     win = max(1, int(mm))   # über ~1 mm glätten (Streifenmuster)
 
     def edge_run(frac, limit, thresh):
-        """Breite des dunklen Streifens an der Kante (in Pixeln ab Bildrand). Ein schmaler heller
-        Spalt direkt am Rand (bis 1,5 mm) ist erlaubt – die Kante liegt oft knapp neben dem Bildrand."""
+        """Breite des Hintergrundstreifens ab Bildrand (Pixel). Lücken bis 1,5 mm sind erlaubt –
+        am Rand liegt oft ein heller Spalt, und verrauschte Streifen sind nicht durchgehend dunkel."""
         sm = np.convolve(frac, np.ones(win) / win, mode="same")
         limit = min(limit, len(sm))
-        start = next((i for i in range(min(int(1.5 * mm) + 1, limit)) if sm[i] > thresh), None)
-        if start is None:
-            return 0
-        n = start
-        while n < limit and sm[n] > thresh:
-            n += 1
-        return n
-
+        gap = int(1.5 * mm) + 1
+        last = -1
+        for i in range(limit):
+            if sm[i] > thresh:
+                last = i
+            elif i - last > gap:
+                break
+        return last + 1
     rows = dark.mean(axis=1)
     cols = dark.mean(axis=0)
-    bottom = edge_run(rows[::-1], int(30 * mm), 0.35)
+    # Unten zählt auch graues Rauschen (heller Scannerhintergrund) als Hintergrund
+    rows_bg = np.maximum(rows / 0.35, (g < 200).mean(axis=1) / 0.25)
+    bottom = edge_run(rows_bg[::-1], int(30 * mm), 1.0)
     top = edge_run(rows, int(8 * mm), 0.5)
     def side_runs(strip):
         """Seitenkanten zeilenweise: Länge des dunklen Laufs ab der Kante je Zeile (keilförmiger
@@ -512,8 +514,6 @@ def clean_edges(img: np.ndarray, dpi: int, info: dict | None = None) -> np.ndarr
     left_runs[:hb] = side_runs(edge_dark[:hb, :L])
     right_runs[:hb] = side_runs(edge_dark[:hb, w - L:][:, ::-1])
     left, right = int(left_runs[:hb].max(initial=0)), int(right_runs[:hb].max(initial=0))
-    if not (bottom or top or left or right):
-        return img
     from .deskew import paper_color
     fill = paper_color(img)
     out = img.copy()
@@ -528,9 +528,36 @@ def clean_edges(img: np.ndarray, dpi: int, info: dict | None = None) -> np.ndarr
         out = out[: max(1, h - bottom - pad)]
         if info is not None:
             info["bottom_mm"] = (bottom + pad) / mm
-    log.info("Rand bereinigt: unten %.1f mm abgeschnitten, oben %.1f / links %.1f / rechts %.1f mm übermalt",
-             bottom / mm, top / mm, left / mm, right / mm)
+    blocks = _edge_blocks(out, dpi, fill)
+    if not (bottom or top or left or right or blocks):
+        return img
+    log.info("Rand bereinigt: unten %.1f mm abgeschnitten, oben %.1f / links %.1f / rechts %.1f mm übermalt, %d Block/Blöcke an der Unterkante",
+             bottom / mm, top / mm, left / mm, right / mm, blocks)
     return out
+
+
+def _edge_blocks(out: np.ndarray, dpi: int, fill) -> int:
+    """Vollflächige dunkle Blöcke, die an der Unterkante anliegen (Scannerhintergrund, der durch
+    eine Lücke am Blattende sichtbar wird), mit Papierfarbe übermalen. Text und Linien bleiben,
+    weil sie nicht flächig sind bzw. nicht an der Kante anliegen."""
+    g = out if out.ndim == 2 else cv2.cvtColor(out, cv2.COLOR_BGR2GRAY)
+    h = g.shape[0]
+    mm = dpi / 25.4
+    zone = int(20 * mm)
+    y0 = max(0, h - zone)
+    mask = (g[y0:] < 110).astype(np.uint8)
+    n, lab, st, _ = cv2.connectedComponentsWithStats(mask, connectivity=8)
+    count = 0
+    for i in range(1, n):
+        x, y, bw, bh, area = st[i]
+        if y + bh < mask.shape[0] - max(2, int(0.5 * mm)):
+            continue   # liegt nicht an der Unterkante an
+        if bw < 3 * mm or bh < 1 * mm or area < 0.7 * bw * bh:
+            continue   # zu klein oder nicht flächig (Text, Linien)
+        p = int(round(0.5 * mm))
+        out[y0 + max(0, y - p):, max(0, x - p): x + bw + p] = fill
+        count += 1
+    return count
 
 
 def _median1d(a: np.ndarray, k: int) -> np.ndarray:
