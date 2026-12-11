@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import os
 import shutil
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from fastapi.responses import FileResponse, StreamingResponse
@@ -298,7 +298,8 @@ def _profile_dict(p: Profile) -> dict:
 
 @router.get("/profile-defaults")
 def profile_defaults():
-    return {"defaults": DEFAULT_SETTINGS, "presets": presets(), "paper_sizes": list(PAPER_SIZES) + ["auto"]}
+    return {"defaults": DEFAULT_SETTINGS, "presets": presets(), "paper_sizes": list(PAPER_SIZES) + ["auto"],
+            "variables": [{"name": v, "desc": d, "group": g} for v, d, g in naming.VARIABLES]}
 
 
 @router.get("/profiles")
@@ -319,7 +320,7 @@ def _check_profile(s: Session, body: ProfileIn) -> dict:
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
     try:
-        naming.render_filename(settings["output"]["filename"], now=utcnow(), profile="x", scanner="y", job="z")
+        naming.render_basename(settings["output"]["filename"], now=utcnow(), profile="x", scanner="y", job="z")
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     return settings
@@ -582,12 +583,45 @@ def page_image(job_id: str, index: int, kind: str, s: Session = Depends(db.get_s
 
 @router.get("/jobs/{job_id}/documents/{n}")
 def document(job_id: str, n: int, s: Session = Depends(db.get_session)):
+    """Hauptdatei eines Dokuments (PDF, sonst erste Datei)."""
     j = s.get(Job, job_id) or _404()
     doc = next((d for d in j.documents or [] if d.get("n") == n), None) or _404()
-    path = os.path.join(job_dir(job_id), "documents", f"doc_{n}.pdf")
+    files = doc.get("files") or []
+    f = next((x for x in files if x.get("format") == "pdf"), files[0] if files else None)
+    if f:
+        return job_file(job_id, f["stored"], s)
+    path = os.path.join(job_dir(job_id), "documents", f"doc_{n}.pdf")   # ältere Jobs
     if not os.path.exists(path):
         raise HTTPException(404)
     return FileResponse(path, media_type="application/pdf", filename=doc.get("filename") or f"scan_{n}.pdf")
+
+
+@router.get("/jobs/{job_id}/files/{name}")
+def job_file(job_id: str, name: str, s: Session = Depends(db.get_session)):
+    name = os.path.basename(name)
+    path = os.path.join(job_dir(job_id), "documents", name)
+    if not os.path.exists(path):
+        raise HTTPException(404)
+    return FileResponse(path, media_type=tmod.mime(name), filename=name)
+
+
+class NamingPreviewIn(BaseModel):
+    template: str
+    profile: str = "Profil"
+
+
+@router.post("/naming/preview")
+def naming_preview(body: NamingPreviewIn):
+    """Dateinamen-Vorschau mit Beispielwerten (dieselbe Logik wie im Processor)."""
+    sample = dict(now=datetime.now(), profile=body.profile or "Profil", scanner="Fujitsu Büro", job="1a2b3c4d",
+                  pages=3, n=1, agent="Büro", source="button", button="scan", function=1, color="bw", dpi=300,
+                  seq=42, title="Rechnung Nr 4711")
+    try:
+        return {"ok": True, "basename": naming.render_basename(body.template, **sample),
+                "page_example": naming.render_basename(body.template, **dict(sample, page=2))
+                if naming.uses(body.template, "page") else None}
+    except ValueError as exc:
+        return {"ok": False, "error": str(exc)}
 
 
 def _options_lookup(s: Session):

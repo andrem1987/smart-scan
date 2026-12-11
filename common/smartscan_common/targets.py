@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import io
 import json
+import mimetypes
 import os
 import posixpath
 import shutil
@@ -31,6 +32,10 @@ class TargetError(Exception):
     pass
 
 
+def mime(filename: str) -> str:
+    return mimetypes.guess_type(filename)[0] or "application/octet-stream"
+
+
 class Target:
     type: str = ""
     label: str = ""
@@ -42,6 +47,16 @@ class Target:
 
     def upload(self, cfg: dict, local_file: str, remote_dir: str, filename: str) -> str:
         raise NotImplementedError
+
+    def upload_many(self, cfg: dict, files: list[tuple[str, str]], remote_dir: str) -> list[dict]:
+        """Alle Dateien eines Dokuments (PDF, TIFF, Einzelseiten …). → [{file, ok, location|error}]"""
+        out = []
+        for local, name in files:
+            try:
+                out.append({"file": name, "ok": True, "location": self.upload(cfg, local, remote_dir, name)})
+            except Exception as exc:  # noqa: BLE001
+                out.append({"file": name, "ok": False, "error": f"{type(exc).__name__}: {exc}"})
+        return out
 
 
 def _join(*parts: str) -> str:
@@ -136,7 +151,7 @@ class WebDavTarget(Target):
             name = f"{stem}_{i + 1}{ext}"
         with open(local_file, "rb") as fh:
             r = s.put(self._url(cfg, _join(full_dir, name)), data=fh, timeout=300,
-                      headers={"Content-Type": "application/pdf"})
+                      headers={"Content-Type": mime(name)})
         if r.status_code not in (200, 201, 204):
             raise TargetError(f"PUT: HTTP {r.status_code}")
         return _join(full_dir, name)
@@ -383,16 +398,30 @@ class EmailTarget(Target):
         return "SMTP-Anmeldung ok"
 
     def upload(self, cfg, local_file, remote_dir, filename):
-        size_mb = os.path.getsize(local_file) / 1024 / 1024
+        return self._send(cfg, [(local_file, filename)])
+
+    def upload_many(self, cfg, files, remote_dir):
+        # Ein Dokument = eine E-Mail mit allen Anhängen
+        try:
+            loc = self._send(cfg, files)
+            return [{"file": n, "ok": True, "location": loc} for _, n in files]
+        except Exception as exc:  # noqa: BLE001
+            return [{"file": n, "ok": False, "error": f"{type(exc).__name__}: {exc}"} for _, n in files]
+
+    def _send(self, cfg, files):
+        size_mb = sum(os.path.getsize(f) for f, _ in files) / 1024 / 1024
         if size_mb > float(cfg.get("max_mb") or 20):
-            raise TargetError(f"PDF ist {size_mb:.1f} MB groß und überschreitet das Limit")
+            raise TargetError(f"Anhänge sind {size_mb:.1f} MB groß und überschreiten das Limit")
+        first = files[0][1]
         msg = EmailMessage()
         msg["From"] = cfg["sender"]
         msg["To"] = cfg["recipients"]
-        msg["Subject"] = (cfg.get("subject") or "Scan: {filename}").replace("{filename}", filename)
-        msg.set_content(f"Anbei das gescannte Dokument {filename}.\n\n-- smart-scan")
-        with open(local_file, "rb") as fh:
-            msg.add_attachment(fh.read(), maintype="application", subtype="pdf", filename=filename)
+        msg["Subject"] = (cfg.get("subject") or "Scan: {filename}").replace("{filename}", first)
+        msg.set_content("Anbei das gescannte Dokument:\n" + "\n".join(f"- {n}" for _, n in files) + "\n\n-- smart-scan")
+        for local, name in files:
+            main, sub = mime(name).split("/", 1)
+            with open(local, "rb") as fh:
+                msg.add_attachment(fh.read(), maintype=main, subtype=sub, filename=name)
         s = self._smtp(cfg)
         s.send_message(msg)
         s.quit()
@@ -421,6 +450,21 @@ class PaperlessTarget(Target):
             raise TargetError(f"HTTP {r.status_code}")
         return "API erreichbar, Token gültig"
 
+    def upload_many(self, cfg, files, remote_dir):
+        # Paperless erwartet ein Dokument: PDF bevorzugt, sonst TIFF, sonst das erste Bild; TXT/ZIP werden nicht gesendet
+        rank = {".pdf": 0, ".tif": 1, ".tiff": 1, ".png": 2, ".jpg": 2, ".jpeg": 2}
+        usable = sorted([f for f in files if posixpath.splitext(f[1])[1].lower() in rank],
+                        key=lambda f: rank[posixpath.splitext(f[1])[1].lower()])
+        out = [{"file": n, "ok": True, "location": "nicht an Paperless gesendet (anderes Format verwendet)"}
+               for _, n in files if not usable or n != usable[0][1]]
+        if usable:
+            local, name = usable[0]
+            try:
+                out.insert(0, {"file": name, "ok": True, "location": self.upload(cfg, local, remote_dir, name)})
+            except Exception as exc:  # noqa: BLE001
+                out.insert(0, {"file": name, "ok": False, "error": f"{type(exc).__name__}: {exc}"})
+        return out
+
     def upload(self, cfg, local_file, remote_dir, filename):
         import requests
         data: list[tuple[str, str]] = [("title", posixpath.splitext(filename)[0])]
@@ -433,7 +477,7 @@ class PaperlessTarget(Target):
         with open(local_file, "rb") as fh:
             r = requests.post(cfg["url"].rstrip("/") + "/api/documents/post_document/",
                               headers={"Authorization": f"Token {cfg['token']}"}, data=data,
-                              files={"document": (filename, fh, "application/pdf")},
+                              files={"document": (filename, fh, mime(filename))},
                               verify=bool(cfg.get("verify_tls", True)), timeout=300)
         if r.status_code not in (200, 202):
             raise TargetError(f"HTTP {r.status_code}: {r.text[:200]}")
@@ -465,7 +509,7 @@ class S3Target(Target):
 
     def upload(self, cfg, local_file, remote_dir, filename):
         key = _join(cfg.get("path") or "", remote_dir, filename)
-        self._client(cfg).upload_file(local_file, cfg["bucket"], key, ExtraArgs={"ContentType": "application/pdf"})
+        self._client(cfg).upload_file(local_file, cfg["bucket"], key, ExtraArgs={"ContentType": mime(filename)})
         return f"s3://{cfg['bucket']}/{key}"
 
 
@@ -493,7 +537,7 @@ class WebhookTarget(Target):
         import requests
         meta = {"filename": filename, "folder": remote_dir}
         with open(local_file, "rb") as fh:
-            r = requests.post(cfg["url"], files={"file": (filename, fh, "application/pdf")},
+            r = requests.post(cfg["url"], files={"file": (filename, fh, mime(filename))},
                               data={"metadata": json.dumps(meta)}, headers=self._headers(cfg),
                               timeout=300, verify=bool(cfg.get("verify_tls", True)))
         if r.status_code >= 300:

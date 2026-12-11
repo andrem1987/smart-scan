@@ -136,8 +136,14 @@ def scan_params(profile: Profile, scanner: Scanner) -> dict:
 def create_job(s, scanner: Scanner, profile: Profile, source: str, trigger: dict | None = None,
                job_id: str | None = None, state: str = "pending", created_at: datetime | None = None) -> Job:
     params = scan_params(profile, scanner)
+    # fortlaufende Nummer je Profil ({seq} im Dateinamen)
+    from .db import KV
+    kv = s.get(KV, f"seq:{profile.id}") or KV(key=f"seq:{profile.id}", value="0")
+    kv.value = str(int(kv.value or 0) + 1)
+    s.merge(kv)
+    trigger = {**(trigger or {}), "seq": int(kv.value)}
     job = Job(id=job_id or str(uuid.uuid4()), scanner_id=scanner.id, profile_id=profile.id,
-              scanner_name=scanner.name, profile_name=profile.name, source=source, trigger=trigger or {},
+              scanner_name=scanner.name, profile_name=profile.name, source=source, trigger=trigger,
               settings=params["settings"], state=state, created_at=created_at or utcnow())
     s.add(job)
     s.flush()

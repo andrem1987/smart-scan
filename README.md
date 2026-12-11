@@ -85,9 +85,19 @@ Warum nicht mehr `--swskip`? Das SANE-Backend wertet eine Seite als beschrieben,
 
 Falsch erkannte Seiten in der Job-Ansicht mit **„Falsch erkannt“** markieren, dann unter **System & Debug → Debug-Paket herunterladen** und das ZIP an Claude schicken.
 
-## Dateinamen
+## Dateinamen und Exportformate
 
-`{date}_{time}_{profile}` → `2026-12-11_104812_S_W Dokument.pdf`. Platzhalter: `{date} {time} {year} {month} {day} {profile} {scanner} {job} {pages} {n}` und `{now:%d.%m.%Y}` (beliebiges strftime-Format). Gleiche Platzhalter funktionieren im Unterordner eines Speicherziels, z. B. `{year}/{month}`. Existiert eine Datei bereits, wird `_2`, `_3` … angehängt.
+**Formate** (beliebig kombinierbar, pro Profil): PDF bzw. PDF/A, mehrseitiges **TIFF** (S/W mit CCITT G4), **JPG** und **PNG** pro Seite (optional als **ZIP** gebündelt) sowie **TXT** mit dem OCR-Text. Bilder werden wie im PDF begradigt und gedreht exportiert. Alle Dateien gehen an jedes Speicherziel; E-Mail verschickt sie gesammelt in einer Nachricht, Paperless erhält nur das PDF (bzw. das beste verfügbare Format).
+
+**Dateiname** als Vorlage mit Variablen – in der Weboberfläche per Antippen einfügbar, mit Live-Vorschau. Die Endung wird automatisch angehängt.
+
+| Gruppe | Variablen |
+|---|---|
+| Datum & Zeit | `{date}` `{time}` `{year}` `{month}` `{month_name}` `{day}` `{weekday}` `{kw}` `{hour}` `{minute}` `{second}` `{now:%d.%m.%Y}` (beliebiges strftime-Format) |
+| Scan | `{profile}` `{scanner}` `{agent}` `{source}` `{button}` `{function}` `{color}` `{dpi}` |
+| Dokument | `{title}` (erste Textzeile laut OCR) `{pages}` `{n}` `{page}` (Einzelseiten) `{seq}` (fortlaufend je Profil) `{job}` |
+
+Formatangaben wie in Python: `{title:.30}` kürzt auf 30 Zeichen, `{seq:05d}` füllt mit Nullen auf. Beispiel: `{year}-{month}-{day}_{title:.40}` → `2026-12-11_Rechnung Nr 4711.pdf`. Dieselben Variablen funktionieren im Unterordner eines Speicherziels, z. B. `{agent}/{year}/{month}`. Existiert eine Datei bereits, wird `_2`, `_3` … angehängt.
 
 ## Ohne Scanner ausprobieren
 

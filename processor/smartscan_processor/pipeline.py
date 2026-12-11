@@ -142,44 +142,64 @@ class Pipeline:
         if not docs:
             raise RuntimeError("Nach dem Entfernen leerer Seiten ist nichts übrig geblieben")
 
-        # 4) PDFs bauen
+        # 4) Dokumente erzeugen (PDF und weitere Exportformate)
         color = scan.get("color", "bw")
+        out_cfg = self.settings.get("output", {})
+        formats = [f for f in (out_cfg.get("formats") or ["pdf"]) if f in EXPORT_FORMATS] or ["pdf"]
+        template = out_cfg.get("filename") or "{date}_{time}_{profile}"
+        need_text = "txt" in formats or naming.uses(template, "title")
         results = []
         # Zeitstempel in lokaler Zeit des Containers (TZ) für Dateinamen
         now = datetime.fromisoformat(self.job["created_at"]).replace(tzinfo=timezone.utc).astimezone()
+        meta = self.job.get("meta") or {}
+        base_ctx = dict(now=now, profile=self.job["profile_name"], scanner=self.job["scanner_name"], job=self.jid,
+                        agent=meta.get("agent", ""), source=meta.get("source", ""), button=meta.get("button", ""),
+                        function=meta.get("function"), color=color, dpi=dpi, seq=int(meta.get("seq") or 0))
         for n, doc in enumerate(docs, start=1):
             self.progress("pdf", 100 * (n - 1) / len(docs), f"Dokument {n}/{len(docs)}: Bilder aufbereiten")
-            imgs = []
-            for p in doc:
-                imgs.append(self._prepare_image(p, color, dpi, proc))
+            imgs = [self._prepare_image(p, color, dpi, proc) for p in doc]
             raw_pdf = os.path.join(self.work, f"doc{n}_raw.pdf")
             with open(raw_pdf, "wb") as fh:
                 fh.write(img2pdf.convert(imgs, layout_fun=img2pdf.default_layout_fun))
             final = os.path.join(self.work, f"doc{n}.pdf")
-            if proc.get("ocr", True) or proc.get("deskew") or proc.get("rotate"):
+            sidecar = os.path.join(self.work, f"doc{n}.txt") if need_text else None
+            ran_ocr = proc.get("ocr", True) or proc.get("deskew") or proc.get("rotate")
+            if ran_ocr:
                 self.progress("ocr", 100 * (n - 1) / len(docs), f"Dokument {n}/{len(docs)}: OCR läuft")
-                self._ocrmypdf(raw_pdf, final, proc)
+                self._ocrmypdf(raw_pdf, final, proc, sidecar)
             else:
                 shutil.move(raw_pdf, final)
-            name = naming.render_filename(self.settings.get("output", {}).get("filename") or "{date}_{time}_{profile}",
-                                          now=now, profile=self.job["profile_name"], scanner=self.job["scanner_name"],
-                                          job=self.jid, pages=len(doc), n=n)
-            if len(docs) > 1 and "{n}" not in (self.settings.get("output", {}).get("filename") or ""):
-                stem, ext = os.path.splitext(name)
-                name = f"{stem}_{n:02d}{ext}"
-            results.append({"n": n, "file": final, "filename": name, "pages": len(doc)})
-        self.progress("ocr", 100, "PDF(s) erstellt")
+            text = ""
+            if sidecar and os.path.exists(sidecar):
+                with open(sidecar, encoding="utf-8", errors="replace") as fh:
+                    text = fh.read().replace("\f", "\n").strip()
+            ctx = dict(base_ctx, pages=len(doc), n=n, title=first_line(text))
+            base = naming.render_basename(template, **ctx)
+            if len(docs) > 1 and not naming.uses(template, "n"):
+                base = f"{base}_{n:02d}"
+            files = self._export(n, base, formats, final, imgs, text, dpi, proc, out_cfg, ctx, template, ran_ocr)
+            results.append({"n": n, "pages": len(doc), "filename": files[0]["name"], "files": files})
+        self.progress("ocr", 100, f"{sum(len(d['files']) for d in results)} Datei(en) erstellt")
 
         # 5) Ergebnis an Controller (Archiv/Download)
-        up_files = {f"doc_{d['n']}": (d["filename"], open(d["file"], "rb"), "application/pdf") for d in results}
+        handles, up_files = [], []
         try:
-            r = self.c.request("POST", f"/api/worker/jobs/{self.jid}/documents", retries=2, timeout=300,
-                               data={"documents": json.dumps([{k: v for k, v in d.items() if k != "file"}
-                                                              for d in results])}, files=up_files)
+            meta_docs = []
+            for d in results:
+                entry = {"n": d["n"], "pages": d["pages"], "filename": d["filename"], "files": []}
+                for i, f in enumerate(d["files"]):
+                    fh = open(f["path"], "rb")
+                    handles.append(fh)
+                    key = f"f_{d['n']}_{i}"
+                    up_files.append((key, (f["name"], fh, targets.mime(f["name"]))))
+                    entry["files"].append({"key": key, "name": f["name"], "format": f["format"]})
+                meta_docs.append(entry)
+            r = self.c.request("POST", f"/api/worker/jobs/{self.jid}/documents", retries=2, timeout=600,
+                               data={"documents": json.dumps(meta_docs)}, files=up_files)
             r.raise_for_status()
         finally:
-            for f in up_files.values():
-                f[1].close()
+            for fh in handles:
+                fh.close()
 
         # 6) Ablage in alle Ziele
         deliveries = []
@@ -187,28 +207,87 @@ class Pipeline:
         total = max(1, len(tlist) * len(results))
         done = 0
         for t in tlist:
+            tgt = targets.get(t["type"])
             for d in results:
                 self.progress("delivery", 100 * done / total, f"{d['filename']} → {t['name']}")
-                folder = naming.render(t.get("path") or "", now=now, profile=self.job["profile_name"],
-                                       scanner=self.job["scanner_name"], job=self.jid, pages=d["pages"], n=d["n"])
-                entry = {"target_id": t["id"], "target": t["name"], "document": d["filename"]}
+                folder = naming.render(t.get("path") or "", **dict(base_ctx, pages=d["pages"], n=d["n"]))
+                pending = [(f["path"], f["name"]) for f in d["files"]]
+                res = []
                 for attempt in range(3):
-                    try:
-                        loc = targets.get(t["type"]).upload(t["config"], d["file"], folder, d["filename"])
-                        entry.update(ok=True, location=loc)
+                    out = tgt.upload_many(t["config"], pending, folder)
+                    res += [x for x in out if x["ok"]]
+                    failed = {x["file"] for x in out if not x["ok"]}
+                    pending = [p for p in pending if p[1] in failed]
+                    if not pending:
                         break
-                    except Exception as exc:  # noqa: BLE001
-                        entry.update(ok=False, error=f"{type(exc).__name__}: {exc}")
+                    if attempt == 2:
+                        res += [x for x in out if not x["ok"]]
+                    else:
                         time.sleep(2 * (attempt + 1))
-                deliveries.append(entry)
+                for x in res:
+                    deliveries.append({"target_id": t["id"], "target": t["name"], "document": x["file"],
+                                       "ok": x["ok"], "location": x.get("location"), "error": x.get("error")})
                 done += 1
+                bad = [x for x in res if not x["ok"]]
                 self.progress("delivery", 100 * done / total,
-                              ("✓ " if entry["ok"] else "✗ ") + f"{t['name']}: " + (entry.get("location") or entry.get("error", "")),
-                              level="info" if entry["ok"] else "error")
+                              (f"✗ {t['name']}: " + "; ".join(f"{x['file']}: {x['error']}" for x in bad)) if bad
+                              else f"✓ {t['name']}: {len(res)} Datei(en) abgelegt" + (f" ({res[0].get('location')})" if len(res) == 1 else ""),
+                              level="error" if bad else "info")
 
         self.c.post_json(f"/api/worker/jobs/{self.jid}/complete",
                          {"deliveries": deliveries, "documents": len(results), "pages_kept": kept,
                           "duration_s": round(time.time() - t0, 1)}, retries=5)
+
+    # ------------------------------------------------------------ Export
+    def _export(self, n, base, formats, final_pdf, prepared, text, dpi, proc, out_cfg, ctx, template, ran_ocr):
+        files = []
+        if "pdf" in formats:
+            files.append({"path": final_pdf, "name": f"{base}.pdf", "format": "pdf"})
+        if "txt" in formats:
+            path = os.path.join(self.work, f"out{n}.txt")
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(text + ("\n" if text else ""))
+            if not text:
+                self.progress("ocr", 100, "TXT ist leer – OCR ist im Profil deaktiviert oder fand keinen Text", "warning")
+            files.append({"path": path, "name": f"{base}.txt", "format": "txt"})
+        image_formats = [f for f in formats if f in ("tiff", "jpg", "png")]
+        if not image_formats:
+            return files
+        # Bilder aus dem fertigen PDF übernehmen (begradigt/gedreht); sonst die aufbereiteten Seiten
+        pages = pdf_page_images(final_pdf) if ran_ocr else None
+        if not pages or len(pages) != len(prepared):
+            pages = [Image.open(p) for p in prepared]
+        q = int(proc.get("jpeg_quality") or 80)
+        if "tiff" in image_formats:
+            path = os.path.join(self.work, f"out{n}.tif")
+            save_multipage_tiff(pages, path, dpi)
+            files.append({"path": path, "name": f"{base}.tif", "format": "tiff"})
+        per_page = []
+        for fmt in [f for f in image_formats if f in ("jpg", "png")]:
+            for i, im in enumerate(pages, start=1):
+                if naming.uses(template, "page"):
+                    pname = naming.render_basename(template, **dict(ctx, page=i))
+                    if pname == base:
+                        pname = f"{base}_{i:03d}"
+                else:
+                    pname = f"{base}_{i:03d}"
+                path = os.path.join(self.work, f"out{n}_{i:03d}.{fmt}")
+                if fmt == "jpg":
+                    im2 = im.convert("L") if im.mode in ("1", "L", "LA", "I;16") else im.convert("RGB")
+                    im2.save(path, "JPEG", quality=q, dpi=(dpi, dpi))
+                else:
+                    im.save(path, "PNG", dpi=(dpi, dpi))
+                per_page.append({"path": path, "name": f"{pname}.{fmt}", "format": fmt})
+        if per_page and out_cfg.get("zip_pages"):
+            import zipfile
+            path = os.path.join(self.work, f"out{n}.zip")
+            with zipfile.ZipFile(path, "w", zipfile.ZIP_STORED) as z:  # Bilder sind bereits komprimiert
+                for f in per_page:
+                    z.write(f["path"], f["name"])
+            files.append({"path": path, "name": f"{base}.zip", "format": "zip"})
+        else:
+            files.extend(per_page)
+        return files
 
     # ---------------------------------------------------------- Aufteilen
     @staticmethod
@@ -256,7 +335,7 @@ class Pipeline:
             Image.fromarray(cv2.cvtColor(img, cv2.COLOR_BGR2RGB)).save(path, quality=q, dpi=(dpi, dpi))
         return path
 
-    def _ocrmypdf(self, src, dst, proc):
+    def _ocrmypdf(self, src, dst, proc, sidecar=None):
         cmd = ["ocrmypdf", "--jobs", str(self.ocr_jobs), "--output-type", "pdfa" if proc.get("pdfa", True) else "pdf",
                "--optimize", str(int(proc.get("optimize", 1)))]
         if proc.get("ocr", True):
@@ -269,11 +348,59 @@ class Pipeline:
             cmd += ["--rotate-pages", "--rotate-pages-threshold", "5"]
         if proc.get("clean"):
             cmd.append("--clean")
+        if sidecar:
+            cmd += ["--sidecar", sidecar]
         cmd += [src, dst]
         log.info("OCR: %s", " ".join(cmd))
         r = subprocess.run(cmd, capture_output=True, text=True)
         if r.returncode not in (0, 10):  # 10 = PDF/A-Konvertierung nur teilweise, PDF ist trotzdem ok
             raise RuntimeError(f"ocrmypdf Fehler {r.returncode}: {r.stderr[-800:]}")
+
+
+EXPORT_FORMATS = ("pdf", "tiff", "jpg", "png", "txt")
+
+
+def first_line(text: str, max_len: int = 60) -> str:
+    """Erste aussagekräftige Textzeile (für {title} im Dateinamen)."""
+    import re
+    for line in (text or "").splitlines():
+        line = " ".join(re.sub(r'[\\/:*?"<>|]+', " ", line).split()).strip(" .,;-_")
+        if sum(ch.isalpha() for ch in line) >= 4:
+            return line[:max_len].strip(" .,;-_")
+    return ""
+
+
+def pdf_page_images(pdf_path: str) -> list | None:
+    """Seitenbilder aus dem (begradigten, ggf. gedrehten) PDF holen – je Seite das größte Bild."""
+    try:
+        import pikepdf
+        out = []
+        with pikepdf.open(pdf_path) as pdf:
+            for page in pdf.pages:
+                imgs = list(page.images.values())
+                if not imgs:
+                    return None
+                raw = max(imgs, key=lambda x: int(x.get("/Width", 0)) * int(x.get("/Height", 0)))
+                im = pikepdf.PdfImage(raw).as_pil_image()
+                rot = int(page.obj.get("/Rotate", 0)) % 360
+                if rot:
+                    im = im.rotate(-rot, expand=True)
+                out.append(im)
+        return out
+    except Exception as exc:  # noqa: BLE001
+        log.info("Seitenbilder nicht aus PDF lesbar (%s) – verwende aufbereitete Seiten", exc)
+        return None
+
+
+def save_multipage_tiff(pages: list, path: str, dpi: int):
+    conv = []
+    for im in pages:
+        if im.mode not in ("1", "L", "RGB"):
+            im = im.convert("RGB")
+        conv.append(im)
+    # 1-Bit: CCITT G4 (sehr klein), sonst verlustfrei mit Deflate
+    comp = "group4" if all(i.mode == "1" for i in conv) else "tiff_adobe_deflate"
+    conv[0].save(path, "TIFF", save_all=True, append_images=conv[1:], compression=comp, dpi=(dpi, dpi))
 
 
 def binarize(img: np.ndarray, dpi: int) -> np.ndarray:

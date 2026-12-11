@@ -59,10 +59,13 @@ DEFAULT_SETTINGS = {
     },
     "output": {
         "filename": "{date}_{time}_{profile}",
+        "formats": ["pdf"],         # pdf | tiff | jpg | png | txt
+        "zip_pages": False,         # Einzelseiten (jpg/png) als ZIP bündeln
         "targets": [],              # [{target_id, path}]
     },
 }
 
+EXPORT_FORMATS = ("pdf", "tiff", "jpg", "png", "txt")
 PAPER_SIZES = {"A4": (210, 297), "A5": (148, 210), "A6": (105, 148), "Letter": (215.9, 279.4),
                "Legal": (215.9, 355.6)}
 
@@ -89,6 +92,9 @@ def normalize(settings: dict) -> dict:
         raise ValueError("Ungültiger Duplex-Modus")
     if sc["paper"] not in (*PAPER_SIZES, "auto"):
         raise ValueError("Ungültiges Papierformat")
+    out = s["output"]
+    out["formats"] = [f for f in dict.fromkeys(out.get("formats") or []) if f in EXPORT_FORMATS] or ["pdf"]
+    out["zip_pages"] = bool(out.get("zip_pages"))
     return s
 
 

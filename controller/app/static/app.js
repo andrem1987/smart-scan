@@ -46,6 +46,13 @@ const NAV = [
   { id: 'system', label: 'System', icon: 'gear', tint: '#5a6878' },
 ];
 const TILE_COLORS = ['#2c6db5', '#237a4b', '#8a5cc7', '#d0782a', '#c2417a', '#3c8c9a', '#45556a', '#b93a26'];
+const EXPORT_FORMATS = [
+  { id: 'pdf', label: 'PDF', desc: 'durchsuchbares PDF (bzw. PDF/A, siehe Verarbeitung)' },
+  { id: 'tiff', label: 'TIFF', desc: 'mehrseitiges TIFF – S/W mit CCITT G4, sonst verlustfrei' },
+  { id: 'jpg', label: 'JPG', desc: 'eine JPEG-Datei pro Seite' },
+  { id: 'png', label: 'PNG', desc: 'eine PNG-Datei pro Seite (verlustfrei)' },
+  { id: 'txt', label: 'TXT', desc: 'erkannter Text (OCR) als Textdatei' },
+];
 const STATE_TINT = { pending: '#5a6878', scanning: '#2c6db5', uploading: '#2c6db5', queued: '#5a6878', processing: '#8a5cc7',
   delivering: '#3c8c9a', done: '#237a4b', partial: '#d0782a', failed: '#b93a26', cancelled: '#5a6878' };
 
@@ -80,7 +87,7 @@ function app() {
     jobs: [], job: null, profiles: [], targets: [], targetTypes: [], defaults: null, stats: {},
     toasts: [], buttonEvents: [], quick: {}, setup: null,
     jobFilter: '', overlayFor: {}, debugImages: 'pixelated', feedbackDays: 30,
-    STATE_LABELS, STEP_LABELS, COLOR_LABELS, DUPLEX_LABELS, NAV, TILE_COLORS, STATE_TINT, ic,
+    STATE_LABELS, STEP_LABELS, COLOR_LABELS, DUPLEX_LABELS, NAV, TILE_COLORS, STATE_TINT, EXPORT_FORMATS, ic,
     appsOpen: false, userOpen: false, theme: 'auto', zoomSrc: null,
     sw: null, pw: null, tf: null,   // Wizards: Scanner, Profil, Speicherziel
     es: null,
@@ -627,7 +634,8 @@ function app() {
     // ------------------------------------------------------ Profil-Wizard
     newProfileWizard(existing = null, forScanner = null) {
       const base = existing ? clone(existing) : { name: '', description: '', settings: clone(this.defaults.defaults), scanner_ids: forScanner ? [forScanner] : [] };
-      this.pw = { step: 1, edit: !!existing, id: existing ? existing.id : null, data: base,
+      if (!base.settings.output.formats) base.settings.output.formats = ['pdf'];
+      this.pw = { step: 1, edit: !!existing, id: existing ? existing.id : null, data: base, preview: null,
         devKey: '', devVal: '', advanced: false, newTarget: { target_id: '', path: '{year}' } };
     },
     applyPreset(p) {
@@ -637,8 +645,53 @@ function app() {
     },
     pwNeedsBlank() { const s = this.pw.data.settings; return s.scan.duplex === 'auto' || s.processing.split === 'blank_sheet'; },
     pwSteps() { return ['Grunddaten', 'Scan', 'Leerseiten', 'Verarbeitung', 'Ablage', 'Prüfen']; },
-    pwNext() { this.pw.step++; if (this.pw.step === 3 && !this.pwNeedsBlank()) this.pw.step++; },
+    pwNext() { this.pw.step++; if (this.pw.step === 3 && !this.pwNeedsBlank()) this.pw.step++; if (this.pw.step >= 5) this.refreshPreview(); },
     pwPrev() { this.pw.step--; if (this.pw.step === 3 && !this.pwNeedsBlank()) this.pw.step--; },
+    toggleFormat(id) {
+      const f = this.pw.data.settings.output.formats, i = f.indexOf(id);
+      if (i >= 0) { if (f.length > 1) f.splice(i, 1); else this.toast('Mindestens ein Format ist nötig', 'error'); }
+      else f.push(id);
+    },
+    formatHint() {
+      const f = this.pw.data.settings.output.formats, s = this.pw.data.settings;
+      const h = [];
+      if (f.includes('txt') && !s.processing.ocr) h.push('Für TXT muss OCR (Schritt Verarbeitung) aktiv sein.');
+      if (f.some(x => ['jpg', 'png', 'tiff'].includes(x))) h.push('Bilder werden – wie im PDF – begradigt und gedreht exportiert.');
+      return h.join(' ') || 'Mehrere Formate gleichzeitig möglich; alle Dateien gehen an jedes Speicherziel (Paperless erhält nur das PDF bzw. das beste Format).';
+    },
+    variableGroups() {
+      const g = {};
+      for (const v of (this.defaults.variables || [])) (g[v.group] = g[v.group] || []).push(v);
+      return Object.entries(g).map(([name, vars]) => ({ name, vars }));
+    },
+    insertVar(name) {
+      const el = this.$refs.fname, o = this.pw.data.settings.output, tok = '{' + name + '}';
+      const start = el && el.selectionStart != null ? el.selectionStart : o.filename.length;
+      const end = el && el.selectionEnd != null ? el.selectionEnd : start;
+      o.filename = o.filename.slice(0, start) + tok + o.filename.slice(end);
+      this.$nextTick(() => { if (el) { el.focus(); el.setSelectionRange(start + tok.length, start + tok.length); } });
+      this.refreshPreview();
+    },
+    async refreshPreview() {
+      if (!this.pw) return;
+      try { this.pw.preview = await api('/api/naming/preview', { method: 'POST', body: { template: this.pw.data.settings.output.filename, profile: this.pw.data.name } }); }
+      catch (e) { this.pw.preview = { ok: false, error: e.message }; }
+    },
+    previewFiles() {
+      const p = this.pw.preview, o = this.pw.data.settings.output;
+      if (!p || !p.ok) return [];
+      const out = [];
+      for (const f of o.formats) {
+        if (f === 'pdf' || f === 'txt') out.push(`${p.basename}.${f}`);
+        else if (f === 'tiff') out.push(`${p.basename}.tif`);
+      }
+      const imgs = o.formats.filter(f => f === 'jpg' || f === 'png');
+      if (imgs.length) {
+        if (o.zip_pages) out.push(`${p.basename}.zip`);
+        else for (const f of imgs) out.push(`${p.page_example || p.basename + '_001'}.${f} …`);
+      }
+      return out;
+    },
     filenamePreview() {
       const t = this.pw.data.settings.output.filename || '';
       const now = new Date(); const pad = n => String(n).padStart(2, '0');
@@ -696,6 +749,8 @@ function app() {
         { auto: 'Rückseite autom.', duplex: 'beidseitig', simplex: 'einseitig' }[s.scan.duplex], s.scan.paper === 'auto' ? 'Auto-Länge' : s.scan.paper];
       if (s.processing.ocr) parts.push('OCR ' + s.processing.languages);
       if (s.processing.split === 'blank_sheet') parts.push('Trennblatt');
+      const f = (s.output && s.output.formats) || ['pdf'];
+      if (f.length !== 1 || f[0] !== 'pdf') parts.push(f.map(x => x.toUpperCase()).join('+'));
       return parts.join(' · ');
     },
 

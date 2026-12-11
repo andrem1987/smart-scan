@@ -12,9 +12,9 @@
 <link rel="manifest" href="/static/manifest.webmanifest">
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/static/icon.svg">
-<link rel="stylesheet" href="/static/app.css?v=3">
+<link rel="stylesheet" href="/static/app.css?v=4">
 <script>try{var t=localStorage.getItem('ss_theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
-<script src="/static/app.js?v=3"></script>
+<script src="/static/app.js?v=4"></script>
 <script defer src="/static/alpine.min.js"></script>
 </head>
 <body x-data="app()" x-init="init()">
@@ -304,16 +304,20 @@
       <div class="grp">Dokumente &amp; Ablage</div>
       <div class="list">
         <template x-for="d in job.documents" :key="d.n">
-          <a class="row" :href="`/api/jobs/${job.id}/documents/${d.n}`" target="_blank">
-            <span class="ico tint" style="--tc:#2c6db5" x-html="ic('doc')"></span>
-            <span class="main"><strong x-text="d.filename"></strong><span x-text="`${d.pages} Seiten · ${fmtSize(d.size)}`"></span></span>
-            <span class="end" x-html="ic('download')"></span>
-          </a>
+          <div style="display:contents">
+            <template x-for="f in (d.files && d.files.length ? d.files : [{ name: d.filename, format: 'pdf', size: d.size, legacy: true }])" :key="f.name">
+              <a class="row" :href="f.legacy ? `/api/jobs/${job.id}/documents/${d.n}` : `/api/jobs/${job.id}/files/${encodeURIComponent(f.stored)}`" target="_blank">
+                <span class="ico tint" :style="`--tc:${({pdf:'#b93a26', tiff:'#8a5cc7', jpg:'#d0782a', png:'#3c8c9a', txt:'#5a6878', zip:'#45556a'})[f.format] || '#2c6db5'}`" x-html="ic('doc')"></span>
+                <span class="main"><strong x-text="f.name"></strong><span x-text="`${f.format.toUpperCase()} · ${d.pages} Seite(n) · ${fmtSize(f.size)}`"></span></span>
+                <span class="end" x-html="ic('download')"></span>
+              </a>
+            </template>
+          </div>
         </template>
         <template x-for="d in job.deliveries">
           <div class="row">
             <span class="ico tint" :style="`--tc:${d.ok ? '#237a4b' : '#b93a26'}`" x-html="ic(d.ok ? 'check' : 'x')"></span>
-            <span class="main"><strong x-text="d.target"></strong><span class="wrap" x-text="d.location || d.error"></span></span><span></span>
+            <span class="main"><strong x-text="d.target + (d.document ? ' · ' + d.document : '')"></strong><span class="wrap" x-text="d.location || d.error"></span></span><span></span>
           </div>
         </template>
         <div class="row no-ico" x-show="!job.documents.length && !job.deliveries.length"><span class="main muted small">Noch kein PDF erzeugt.</span><span></span></div>
@@ -790,8 +794,41 @@
       </div>
 
       <div x-show="pw.step === 5">
-        <label class="field"><span>Dateiname</span><input class="input" x-model="pw.data.settings.output.filename">
-          <small>Vorschau: <b x-text="filenamePreview()"></b><br>{date} {time} {year} {month} {day} {profile} {scanner} {job} {pages} {n} · {now:%d.%m.%Y}</small></label>
+        <div class="field"><span>Exportformate</span>
+          <div class="chips">
+            <template x-for="f in EXPORT_FORMATS" :key="f.id">
+              <button type="button" class="chip" :aria-pressed="pw.data.settings.output.formats.includes(f.id)" @click="toggleFormat(f.id)" :title="f.desc">
+                <span x-text="f.label"></span></button>
+            </template>
+          </div>
+          <small x-text="formatHint()"></small>
+        </div>
+        <label class="switch first" x-show="pw.data.settings.output.formats.some(f => f === 'jpg' || f === 'png')">
+          <span><b>Einzelseiten als ZIP bündeln</b><small>Statt einer Datei pro Seite ein ZIP je Dokument</small></span>
+          <input type="checkbox" x-model="pw.data.settings.output.zip_pages"></label>
+
+        <div class="field" style="margin-top:6px"><span>Dateiname</span>
+          <input class="input" x-ref="fname" x-model="pw.data.settings.output.filename" @input.debounce.300ms="refreshPreview()" @focus="refreshPreview()" spellcheck="false" autocapitalize="off">
+          <div class="fname-preview" :class="{ bad: pw.preview && !pw.preview.ok }">
+            <template x-if="pw.preview && pw.preview.ok">
+              <div><template x-for="f in previewFiles()"><div><span x-html="ic('doc')" style="display:contents"></span><span x-text="f"></span></div></template></div>
+            </template>
+            <span x-show="pw.preview && !pw.preview.ok" x-text="pw.preview && pw.preview.error"></span>
+          </div>
+          <small>Variable antippen, um sie an der Cursorposition einzufügen. Endungen werden automatisch angehängt. Formatangaben wie <code>{title:.30}</code> (kürzen) oder <code>{seq:05d}</code> (auffüllen) sind möglich.</small>
+        </div>
+        <template x-for="g in variableGroups()" :key="g.name">
+          <div><div class="grp" style="margin:10px 2px 6px" x-text="g.name"></div>
+            <div class="chips">
+              <template x-for="v in g.vars" :key="v.name"><button type="button" class="chip var" @click="insertVar(v.name)" :title="v.desc"><code x-text="'{' + v.name + '}'"></code><span class="xs muted" x-text="v.desc"></span></button></template>
+            </div></div>
+        </template>
+        <div class="actions-row" style="margin-top:10px">
+          <span class="small muted">Vorlagen:</span>
+          <template x-for="tpl in ['{date}_{time}_{profile}', '{year}-{month}-{day}_{title:.40}', '{now:%Y%m%d}_{scanner}_{seq:05d}', '{profile}/{date}_{title:.30}']">
+            <button type="button" class="chip" @click="pw.data.settings.output.filename = tpl; refreshPreview()"><code x-text="tpl"></code></button></template>
+        </div>
+
         <div class="grp">Speicherziele</div>
         <div class="edit-rows">
           <template x-for="(t, i) in pw.data.settings.output.targets"><div class="edit-row"><b x-text="targetName(t.target_id)" style="align-self:center"></b>
@@ -810,7 +847,8 @@
           <dt>Scan</dt><dd x-text="profileSummary(pw.data.settings)"></dd>
           <dt>Seiten</dt><dd x-text="DUPLEX_LABELS[pw.data.settings.scan.duplex]"></dd>
           <dt>Leerseiten</dt><dd x-text="pwNeedsBlank() ? 'Empfindlichkeit ' + pw.data.settings.blank.sensitivity : '–'"></dd>
-          <dt>Dateiname</dt><dd x-text="filenamePreview()"></dd>
+          <dt>Formate</dt><dd x-text="pw.data.settings.output.formats.map(f => f.toUpperCase()).join(', ') + (pw.data.settings.output.zip_pages ? ' (Einzelseiten als ZIP)' : '')"></dd>
+          <dt>Dateiname</dt><dd x-text="pw.preview && pw.preview.ok ? previewFiles().join(', ') : pw.data.settings.output.filename"></dd>
           <dt>Ablage</dt><dd x-text="pw.data.settings.output.targets.map(t => targetName(t.target_id) + (t.path ? ' / ' + t.path : '')).join(', ') || 'nur Webinterface'"></dd>
           <dt>Scanner</dt><dd x-text="pw.data.scanner_ids.length ? pw.data.scanner_ids.map(id => (scannerById(id) || { name: '#' + id }).name).join(', ') : 'alle'"></dd>
         </dl>

@@ -12,9 +12,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from . import db
-from .db import Job, Node, Page, Target, utcnow
+from .db import Job, Node, Page, Scanner, Target, utcnow
 from .security import require_node, reveal_target_config
-from .services import job_dir, update_job
+from .services import agent_label, job_dir, update_job
 
 router = APIRouter(prefix="/api/worker", tags=["worker"])
 _claim_lock = threading.Lock()
@@ -57,8 +57,12 @@ def claim(body: HeartbeatIn, node_id: str = Depends(require_node), s: Session = 
         if tgt:
             targets.append({"id": tgt.id, "name": tgt.name, "type": tgt.type, "path": t.get("path", ""),
                             "config": reveal_target_config(tgt.type, tgt.config)})
+    sc = s.get(Scanner, job.scanner_id) if job.scanner_id else None
+    meta = {"source": job.source, "button": (job.trigger or {}).get("button") or "",
+            "function": (job.trigger or {}).get("function"), "seq": (job.trigger or {}).get("seq") or 0,
+            "agent": agent_label(s.get(Node, sc.agent_id)) if sc else ""}
     return {"job": {
-        "id": job.id, "created_at": job.created_at.isoformat(), "scanner_name": job.scanner_name,
+        "id": job.id, "created_at": job.created_at.isoformat(), "scanner_name": job.scanner_name, "meta": meta,
         "profile_name": job.profile_name, "settings": job.settings,
         "dpi": job.settings.get("scan", {}).get("resolution", 300),
         "pages": [{"index": p.index, "side": p.side, "sheet": p.sheet, "override": p.override} for p in job.pages],
@@ -132,19 +136,33 @@ async def analysis(job_id: str, request: Request, node_id: str = Depends(require
 
 @router.post("/jobs/{job_id}/documents")
 async def documents(job_id: str, request: Request, node_id: str = Depends(require_node)):
+    """Alle erzeugten Dateien (PDF, TIFF, Einzelseiten, TXT, ZIP) für Download/Archiv speichern."""
     form = await request.form()
     docs = json.loads(form["documents"])
     d = os.path.join(job_dir(job_id), "documents")
     os.makedirs(d, exist_ok=True)
     for f in os.listdir(d):
         os.remove(os.path.join(d, f))
+    used = set()
     for doc in docs:
-        up = form.get(f"doc_{doc['n']}")
-        if up is not None:
-            with open(os.path.join(d, f"doc_{doc['n']}.pdf"), "wb") as fh:
+        for f in doc.get("files", []):
+            up = form.get(f.pop("key", ""))
+            if up is None:
+                continue
+            stored = os.path.basename(f["name"]).replace("/", "_") or "datei"
+            stem, ext = os.path.splitext(stored)
+            i = 2
+            while stored in used:
+                stored = f"{stem}_{i}{ext}"
+                i += 1
+            used.add(stored)
+            with open(os.path.join(d, stored), "wb") as fh:
                 while chunk := await up.read(1024 * 1024):
                     fh.write(chunk)
-            doc["size"] = os.path.getsize(os.path.join(d, f"doc_{doc['n']}.pdf"))
+            f["stored"] = stored
+            f["size"] = os.path.getsize(os.path.join(d, stored))
+        pdf = next((f for f in doc.get("files", []) if f.get("format") == "pdf"), None)
+        doc["size"] = (pdf or (doc.get("files") or [{}])[0]).get("size", 0)
     s = db.SessionLocal()
     try:
         job = _job(s, job_id)
