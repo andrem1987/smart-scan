@@ -333,6 +333,8 @@ class Pipeline:
             if paper_rgb:
                 log.info("Seite %s: Weißabgleich, Papier war RGB %s", p["index"], paper_rgb)
                 p["white_balance"] = paper_rgb
+        if color in ("color", "gray") and proc.get("background", "normal") not in ("aus", "", None, False):
+            img = lift_background(img, proc.get("background", "normal"))
         if proc.get("deskew", True):
             # Eigene Schräglagen-Korrektur vor OCR (vor dem Zuschnitt: die Überlänge gibt Spielraum)
             if self._deskewer is None:
@@ -487,6 +489,61 @@ def white_balance(img: np.ndarray, max_cast: float = 0.25) -> tuple[np.ndarray, 
     for c in range(3):
         out[..., c] = cv2.LUT(img[..., c], lut[:, c])
     return out, tuple(int(v) for v in paper[::-1])   # Papierfarbe als RGB (für das Protokoll)
+
+
+BACKGROUND_DELTA = {"leicht": 25, "normal": 40, "stark": 60}
+
+
+def paper_background(img: np.ndarray) -> np.ndarray | None:
+    """Lokale Papierfarbe je Bildstelle (float32, gleiche Form wie img), oder None bei dunklem Papier.
+
+    Geschätzt nur aus papierähnlichen Pixeln (hell, ungesättigt) und dazwischen weich interpoliert
+    (normalisierte Faltung). Text, Logos und farbige Flächen fließen nicht ein – sie werden deshalb
+    nicht „weggerechnet“, auch wenn sie groß sind. Gleicht ungleichmäßige Ausleuchtung und örtliche
+    Farbstiche aus."""
+    f = 0.125
+    small = cv2.resize(img, None, fx=f, fy=f, interpolation=cv2.INTER_AREA).astype(np.float32)
+    g = small if small.ndim == 2 else small.mean(axis=2)
+    paper = float(np.percentile(g, 85))
+    if paper < 150:
+        return None
+    mask = (g > paper - 45)
+    if small.ndim == 3:
+        mask &= (small.max(axis=2) - small.min(axis=2)) < 30
+    m = mask.astype(np.float32)
+    sigma = max(3.0, small.shape[1] / 25)          # ≈ 8–9 mm
+    num = cv2.GaussianBlur(small * (m[..., None] if small.ndim == 3 else m), (0, 0), sigma)
+    den = cv2.GaussianBlur(m, (0, 0), sigma)
+    den = den[..., None] if small.ndim == 3 else den
+    bg = np.where(den > 0.02, num / np.maximum(den, 1e-6), paper)
+    bg = np.maximum(bg, paper - 60)                 # keine absurd dunklen Schätzungen
+    return cv2.resize(bg, (img.shape[1], img.shape[0]), interpolation=cv2.INTER_LINEAR)
+
+
+def lift_background(img: np.ndarray, strength: str = "normal") -> np.ndarray:
+    """Papier reinweiß machen und durchscheinende Rückseiten ausblenden.
+
+    1. Bild durch die lokale Papierfarbe teilen → Papier überall 255, ohne Schatten/Farbstich.
+    2. Was danach nur wenig dunkler als Papier ist und kaum gesättigt (= Durchscheinen),
+       stufenlos zu Weiß anheben. Darunter bleibt alles unverändert: Text, Bleistift,
+       Textmarker und farbige Flächen."""
+    delta = BACKGROUND_DELTA.get(strength)
+    if not delta:
+        return img
+    bg = paper_background(img)
+    if bg is None:
+        return img   # dunkles/farbiges Papier – nicht anfassen
+    norm = np.clip(img.astype(np.float32) * (255.0 / np.maximum(bg, 1)), 0, 255)
+    v = norm if norm.ndim == 2 else norm.mean(axis=2)
+    full, none = 255 - delta * 0.4, 255 - delta
+    w = np.clip((v - none) / (full - none), 0, 1)
+    w = w * w * (3 - 2 * w)                          # weicher Übergang
+    if norm.ndim == 3:
+        sat = norm.max(axis=2) - norm.min(axis=2)
+        w *= np.clip((40 - sat) / 15.0, 0, 1)        # farbige Stellen schützen
+        w = w[..., None]
+    out = norm + w * (255 - norm)
+    return np.clip(out, 0, 255).astype(np.uint8)
 
 
 def clean_edges(img: np.ndarray, dpi: int, info: dict | None = None) -> np.ndarray:

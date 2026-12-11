@@ -53,7 +53,8 @@ DEFAULT_SETTINGS = {
         "ocr": True,
         "languages": "deu+eng",
         "edges": True,
-        "white_balance": True,      # Farbstich (z. B. blau) bei Farbscans automatisch entfernen              # Scannerhintergrund an den Blatträndern entfernen
+        "white_balance": True,
+        "background": "normal",     # Hintergrund aufhellen / Durchscheinen ausblenden: aus | leicht | normal | stark      # Farbstich (z. B. blau) bei Farbscans automatisch entfernen              # Scannerhintergrund an den Blatträndern entfernen
         "deskew": True,
         "rotate": True,
         "clean": False,
@@ -92,6 +93,8 @@ def normalize(settings: dict) -> dict:
     sc["extra_length_mm"] = max(0.0, min(50.0, float(sc.get("extra_length_mm") if sc.get("extra_length_mm") not in (None, "") else 10)))
     sc["auto_length"] = bool(sc.get("auto_length", True))
     sc["fit_format"] = bool(sc.get("fit_format", True))
+    if s["processing"].get("background") not in ("aus", "leicht", "normal", "stark"):
+        s["processing"]["background"] = "normal"
     if not isinstance(s.get("preset"), str) or not s.get("preset"):
         s.pop("preset", None)
     for k in ("brightness", "contrast"):
