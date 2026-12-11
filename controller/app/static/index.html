@@ -394,62 +394,78 @@
     <div class="empty" x-show="!status.agents.length && !status.scanners.length"><h2>Noch kein Agent verbunden</h2>
       <p>Auf jedem Raspberry Pi mit Scanner einen Agent starten – Anleitung unter <a href="#system">System</a>. Alle Agents werden hier verwaltet und nutzen denselben Processor.</p></div>
     <template x-for="g in agentGroups()" :key="g.agent ? g.agent.id : 'orphan'">
-      <div class="agent-group">
-        <div class="agent-head">
+      <div class="agent-card" :class="{ closed: isCollapsed('a', g.agent ? g.agent.id : 'orphan') }">
+        <div class="agent-bar" @click="toggleCollapse('a', g.agent ? g.agent.id : 'orphan')" role="button" tabindex="0"
+             @keydown.enter.prevent="toggleCollapse('a', g.agent ? g.agent.id : 'orphan')" :aria-expanded="!isCollapsed('a', g.agent ? g.agent.id : 'orphan')">
+          <span class="chev" x-html="ic('chevronDown')"></span>
           <span class="ico tint" :style="`--tc:${g.agent && g.agent.online ? '#d0782a' : '#5a6878'}`" x-html="ic('server')"></span>
           <div class="t">
             <h2 x-text="g.agent ? g.agent.display : 'Agent nicht mehr vorhanden'"></h2>
-            <small x-show="g.agent" x-text="g.agent ? ((g.agent.online ? 'online' : 'offline ' + ago(g.agent.last_seen)) + ' · ' + (g.agent.hostname || g.agent.name) + ' · v' + g.agent.version) : ''"></small>
+            <small x-text="agentSubline(g)"></small>
           </div>
           <template x-if="g.agent">
-            <div class="actions-row">
-              <button class="iconbtn" @click="renameNode(g.agent)" title="Bezeichnung / Standort" x-html="ic('edit')"></button>
-              <button class="iconbtn" x-show="g.agent.online" @click="discover(g.agent)" title="Geräte suchen" x-html="ic('refresh')"></button>
+            <div class="actions-row" @click.stop>
+              <button class="iconbtn ghost" @click="renameNode(g.agent)" title="Bezeichnung / Standort" x-html="ic('edit')"></button>
+              <button class="iconbtn ghost" x-show="g.agent.online" @click="discover(g.agent)" title="Geräte suchen" x-html="ic('refresh')"></button>
             </div>
           </template>
         </div>
-        <div class="notice warn small" x-show="g.agent && g.agent.duplicate_name">Mehrere Agents heißen „<span x-text="g.agent && g.agent.display"></span>“. Über den Stift eine eindeutige Bezeichnung vergeben (z. B. Standort).</div>
+        <div class="agent-body">
+          <div class="notice warn small" style="margin:10px 12px" x-show="g.agent && g.agent.duplicate_name">Mehrere Agents heißen „<span x-text="g.agent && g.agent.display"></span>“. Über den Stift eine eindeutige Bezeichnung vergeben (z. B. Standort).</div>
 
-        <template x-for="sc in g.scanners" :key="sc.id">
-          <div class="card" :class="statusClass(sc.status)">
-            <div class="section-head" style="margin:0 0 6px">
-              <h2 x-text="sc.name"></h2>
-              <div class="actions-row"><button class="iconbtn" @click="newScannerWizard(sc)" title="Bearbeiten" x-html="ic('edit')"></button>
-                <button class="iconbtn danger" @click="deleteScanner(sc)" title="Entfernen" x-html="ic('trash')"></button></div>
-            </div>
-            <div class="power"><span class="dot"></span><span x-text="sc.status.label"></span><span class="badge" x-show="!sc.enabled">deaktiviert</span></div>
-            <div class="xs muted" style="margin-top:4px; overflow-wrap:anywhere" x-text="[sc.vendor, sc.model, sc.device].filter(Boolean).join(' · ')"></div>
-            <div class="small" style="margin-top:8px; display:flex; gap:8px; align-items:center" x-show="displayHint(sc)">
-              <span class="fn-display" x-text="functionLabel(sc.fn_display)"></span><span x-text="displayHint(sc).replace(/^Display \S+ → /, '')"></span></div>
-            <template x-if="sc.status.moved_to">
-              <div class="notice warn small" style="display:flex; gap:10px; align-items:center; flex-wrap:wrap">
-                <span style="flex:1; min-width:180px" x-text="`Dieser Scanner hängt jetzt am Agent „${sc.status.moved_to.agent_name}“.`"></span>
-                <button class="btn small" @click="moveScanner(sc, sc.status.moved_to.agent_id)">Dorthin umziehen</button>
+          <template x-for="sc in g.scanners" :key="sc.id">
+            <div class="sc-item" :class="statusClass(sc.status) + (isCollapsed('s', sc.id, true) ? '' : ' open')">
+              <div class="sc-row" @click="toggleCollapse('s', sc.id, true)" role="button" tabindex="0" @keydown.enter.prevent="toggleCollapse('s', sc.id, true)"
+                   :aria-expanded="!isCollapsed('s', sc.id, true)">
+                <span class="dot"></span>
+                <div class="t">
+                  <strong x-text="sc.name"></strong>
+                  <small x-text="scannerSubline(sc)"></small>
+                </div>
+                <span class="fn-display sm" :class="{ on: sc.fn_display !== null && sc.fn_display !== undefined }" x-show="sc.fn_display !== null && sc.fn_display !== undefined"
+                      x-text="functionLabel(sc.fn_display)" title="Aktuelle Funktion am Display"></span>
+                <span class="chev" x-html="ic('chevronDown')"></span>
               </div>
-            </template>
-            <div class="grp" style="margin-top:14px">Tastenbelegung</div>
-            <div class="list" x-show="sc.buttons.length">
-              <template x-for="b in sc.buttons"><div class="row">
-                <span class="ico" x-html="ic('power')"></span>
-                <span class="main"><strong x-text="profileName(b.profile_id)"></strong><span x-text="'Taste ' + b.button + ' · Funktion ' + functionLabel(b.function)"></span></span>
-                <span class="end"><span class="fn-display sm" :class="{ on: sc.fn_display !== null && sc.fn_display !== undefined && (b.function === null || b.function === undefined || +b.function === +sc.fn_display) }" x-text="functionLabel(b.function) === 'beliebig' ? '*' : functionLabel(b.function)"></span></span>
-              </div></template>
+              <template x-if="sc.status.moved_to">
+                <div class="notice warn small sc-notice">
+                  <span style="flex:1; min-width:180px" x-text="`Hängt jetzt am Agent „${sc.status.moved_to.agent_name}“.`"></span>
+                  <button class="btn small" @click="moveScanner(sc, sc.status.moved_to.agent_id)">Dorthin umziehen</button>
+                </div>
+              </template>
+              <div class="sc-details" x-show="!isCollapsed('s', sc.id, true)">
+                <dl class="kv">
+                  <dt>Tasten</dt>
+                  <dd>
+                    <template x-if="sc.buttons.length">
+                      <div class="key-list">
+                        <template x-for="b in sc.buttons"><span class="key" :class="{ on: sc.fn_display !== null && sc.fn_display !== undefined && (b.function === null || b.function === undefined || +b.function === +sc.fn_display) }">
+                          <b x-text="(b.button === 'scan' ? '' : (b.button === 'email' ? 'Send to ' : b.button + ' ')) + (functionLabel(b.function) === 'beliebig' ? (b.button === 'scan' ? '*' : '') : functionLabel(b.function))"></b><span x-text="profileName(b.profile_id)"></span></span></template>
+                      </div>
+                    </template>
+                    <span class="muted" x-show="!sc.buttons.length">keine belegt</span>
+                  </dd>
+                  <dt>Auto-Scan</dt>
+                  <dd x-text="sc.paper_trigger && sc.paper_trigger.enabled ? 'beim Einlegen → ' + profileName(sc.paper_trigger.profile_id) : 'aus'"></dd>
+                  <dt>Gerät</dt>
+                  <dd><span x-show="scannerModel(sc)" x-text="scannerModel(sc)"></span> <code class="xs" x-text="sc.device"></code></dd>
+                </dl>
+                <div class="actions-row" style="margin-top:10px">
+                  <button class="btn small" @click="newScannerWizard(sc)"><span x-html="ic('edit')" style="display:contents"></span>Bearbeiten</button>
+                  <button class="btn small danger" @click="deleteScanner(sc)"><span x-html="ic('trash')" style="display:contents"></span>Entfernen</button>
+                </div>
+              </div>
             </div>
-            <p class="small muted" x-show="!sc.buttons.length">Keine Tasten belegt.</p>
-            <p class="small muted" style="margin-top:8px" x-show="sc.paper_trigger && sc.paper_trigger.enabled" x-text="'Automatisch scannen beim Einlegen → ' + profileName(sc.paper_trigger.profile_id)"></p>
-          </div>
-        </template>
+          </template>
 
-        <div class="list" x-show="g.free.length" style="margin-top:12px">
           <template x-for="d in g.free" :key="d.name">
-            <button class="row" @click="setupDevice(g.agent, d)">
-              <span class="ico tint" style="--tc:#2c6db5" x-html="ic('plus')"></span>
-              <span class="main"><strong x-text="`${d.vendor} ${d.model}`"></strong><span x-text="'Neu gefunden · ' + d.name"></span></span>
-              <span class="end"><b class="small" style="color:var(--accent)">Einrichten</b></span>
+            <button class="sc-row sc-new" @click="setupDevice(g.agent, d)">
+              <span class="ico tint" style="--tc:#2c6db5; width:28px; height:28px" x-html="ic('plus')"></span>
+              <div class="t"><strong x-text="`${d.vendor} ${d.model}`"></strong><small>Neu gefunden – noch nicht eingerichtet</small></div>
+              <b class="small" style="color:var(--accent)">Einrichten</b>
             </button>
           </template>
+          <p class="small muted sc-empty" x-show="g.agent && !g.scanners.length && !g.free.length">Kein Scanner angeschlossen oder eingeschaltet.</p>
         </div>
-        <p class="small muted" x-show="g.agent && !g.scanners.length && !g.free.length" style="margin:0 4px">An diesem Agent ist derzeit kein Scanner angeschlossen oder eingeschaltet.</p>
       </div>
     </template>
   </section>

@@ -112,7 +112,7 @@ function app() {
     sw: null, pw: null, tf: null,   // Wizards: Scanner, Profil, Speicherziel
     es: null,
     // Dashboard
-    swipeOpen: null, presetsOpen: false, busyPreset: null, exp: null, imp: null,
+    swipeOpen: null, collapsed: {}, presetsOpen: false, busyPreset: null, exp: null, imp: null,
     tiles: [], editMode: false, resizeId: null, _pos: {}, tilesBackup: null, at: null, _drag: null, _grid: null, _scheduleLayout: null,
     TILE_TYPES: [
       { type: 'scanprofile', label: 'Scanprofil (1-Klick-Scan)', desc: 'Startet ein Profil auf einem bestimmten Scanner mit einem Klick.', w: 1 },
@@ -128,6 +128,7 @@ function app() {
 
     async init() {
       try { this.theme = localStorage.getItem('ss_theme') || 'auto'; } catch (e) {}
+      try { this.collapsed = JSON.parse(localStorage.getItem('ss_collapsed') || '{}') || {}; } catch (e) { this.collapsed = {}; }
       window.addEventListener('unauthorized', () => { this.loggedIn = false; });
       window.addEventListener('hashchange', () => this.applyHash());
       try { this.me = await api('/api/me'); this.loggedIn = true; await this.afterLogin(); }
@@ -879,6 +880,40 @@ function app() {
       const orphan = this.status.scanners.filter(sc => !known.has(sc.agent_id));
       if (orphan.length) groups.push({ agent: null, scanners: orphan, free: [] });
       return groups;
+    },
+    // Auf-/Zuklappen (Agents standardmäßig offen, Scanner-Details standardmäßig zu); im Browser gemerkt
+    isCollapsed(kind, id, def = false) { const v = this.collapsed[kind + ':' + id]; return v === undefined ? def : v; },
+    toggleCollapse(kind, id, def = false) {
+      this.collapsed = { ...this.collapsed, [kind + ':' + id]: !this.isCollapsed(kind, id, def) };
+      try { localStorage.setItem('ss_collapsed', JSON.stringify(this.collapsed)); } catch (e) {}
+    },
+    agentSubline(g) {
+      const a = g.agent;
+      const n = g.scanners.length, cnt = n === 1 ? '1 Scanner' : `${n} Scanner`;
+      const neu = g.free.length ? ` · ${g.free.length} neu` : '';
+      if (!a) return cnt;
+      const ident = a.name !== a.display ? a.name : (a.hostname && a.hostname !== a.display ? a.hostname : '');
+      return [a.online ? 'online' : 'offline ' + this.ago(a.last_seen), ident, cnt + neu, 'v' + a.version]
+        .filter(Boolean).join(' · ');
+    },
+    scannerSubline(sc) {
+      const parts = [sc.status.label.replace(/^Eingeschaltet und bereit$/, 'bereit').replace(/^Eingeschaltet – /, '').replace(/^Eingeschaltet \((.+)\)$/, '$1')];
+      if (!sc.enabled) parts.push('deaktiviert');
+      const fn = sc.fn_display;
+      if (fn !== null && fn !== undefined) {
+        const prof = this.mappedProfile(sc.buttons, 'scan', fn);
+        if (prof) parts.push(`Display ${this.functionLabel(fn)} → ${prof}`);
+      } else if (sc.buttons.length) {
+        parts.push(sc.buttons.length === 1 ? '1 Taste belegt' : `${sc.buttons.length} Tasten belegt`);
+      }
+      return parts.join(' · ');
+    },
+    scannerModel(sc) {
+      // Hersteller/Modell nur zeigen, wenn es nicht schon im Namen steht
+      const m = [sc.vendor, sc.model].filter(Boolean).join(' ');
+      const norm = (x) => (x || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+      if (!m || (sc.model && norm(sc.name).includes(norm(sc.model).replace(/dj$|s$/, '')))) return '';
+      return m;
     },
     agentDisplay(id) { const a = this.status.agents.find(a => a.id === id); return a ? a.display : id; },
     async renameNode(n) {
