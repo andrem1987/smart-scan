@@ -32,6 +32,7 @@ class DeviceWorker(threading.Thread):
         self.power_save = None
         self.paper = None
         self.error = None
+        self.fail_since: float | None = None   # Verbindung abgebrochen – wird geprüft (z. B. ausgeschaltet)
         self.last_values: dict = {}
         self.cooldown_until = 0.0
         self.paper_since = None
@@ -42,6 +43,7 @@ class DeviceWorker(threading.Thread):
     # ------------------------------------------------------------ Status
     def state(self) -> dict:
         return {"busy": self.busy, "power_save": self.power_save, "paper": self.paper, "error": self.error,
+                "checking": self.fail_since is not None and self.error is None,
                 "online": self.present, "function": self.last_values.get("function")}
 
     # ------------------------------------------------------------ Thread
@@ -62,6 +64,7 @@ class DeviceWorker(threading.Thread):
                 continue
             if not self.present:
                 self._close()
+                self.fail_since, self.error = None, None
                 time.sleep(1)
                 continue
             try:
@@ -72,12 +75,22 @@ class DeviceWorker(threading.Thread):
                     log.info("%s geöffnet – Tasten: %s", self.name_, sb.button_names(self.handle.sensors))
                 values = self.handle.read_sensors()
                 self._on_sensors(values)
+                self.fail_since, self.error = None, None
             except Exception as exc:  # noqa: BLE001
-                if self.error != str(exc):
+                # Meist wurde der Scanner gerade ausgeschaltet oder abgezogen. Statt die rohe
+                # SANE-Meldung („Error during device I/O“, „Invalid argument“) sofort als Fehler zu
+                # melden: Geräteerkennung sofort anstoßen und abwarten. Ist das Gerät weg, wird es
+                # als „aus“ angezeigt; bleibt es da und die Fehler halten an, erst dann als Fehler.
+                now = time.time()
+                if self.fail_since is None:
+                    self.fail_since = now
+                    log.info("%s: Verbindung unterbrochen (%s) – prüfe, ob das Gerät noch da ist", self.name_, exc)
+                    self.agent.discover_now.set()
+                elif now - self.fail_since > self.agent.error_grace and self.error != str(exc)[:200]:
                     log.warning("%s: %s", self.name_, exc)
-                self.error = str(exc)[:200]
+                    self.error = str(exc)[:200]
                 self._close()
-                time.sleep(3)
+                time.sleep(2)
                 continue
             time.sleep(interval)
         self._close()

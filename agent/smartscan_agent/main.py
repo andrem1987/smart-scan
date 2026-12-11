@@ -37,6 +37,8 @@ class Agent:
         self.scan_format = "tiff" if os.environ.get("SCAN_FORMAT", "png").lower() in ("tif", "tiff") else "png"
         self.poll_interval = float(os.environ.get("POLL_INTERVAL", "2"))
         self.discovery_interval = float(os.environ.get("DISCOVERY_INTERVAL", "20"))
+        # So lange nach einem Verbindungsabbruch „wird geprüft“ statt „Fehler“ (Erkennung dauert einige Sekunden)
+        self.error_grace = float(os.environ.get("ERROR_GRACE", "30"))
         self.ignore = [x.strip() for x in os.environ.get("IGNORE_DEVICES", "").split(",") if x.strip()]
         if os.environ.get("SMARTSCAN_SIMULATE", "").lower() in ("1", "true", "yes"):
             from .backends import SimBackend

@@ -76,6 +76,8 @@ def scanner_status(scanner: Scanner, agent: Node | None, agents: dict | None = N
         return {"state": "off", "label": "Ausgeschaltet / nicht verbunden", "power": False}
     if st.get("busy"):
         return {"state": "busy", "label": "Scannt …", "power": True}
+    if st.get("checking"):
+        return {"state": "checking", "label": "Verbindung unterbrochen – wird geprüft …", "power": None}
     if st.get("error"):
         return {"state": "error", "label": f"Fehler: {st['error']}", "power": True}
     if st.get("power_save"):

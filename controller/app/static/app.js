@@ -539,7 +539,7 @@ function app() {
     spLabel(t) {
       const sc = this.scannerById(t.config.scanner_id);
       if (!sc) return 'Scanner fehlt';
-      const short = { ready: 'bereit', standby: 'Standby', busy: 'scannt …', off: 'aus', unknown: 'Agent offline', error: 'Fehler', moved: 'anderer Agent' }[sc.status.state] || '';
+      const short = { ready: 'bereit', standby: 'Standby', busy: 'scannt …', off: 'aus', unknown: 'Agent offline', error: 'Fehler', checking: 'wird geprüft …', moved: 'anderer Agent' }[sc.status.state] || '';
       return `${sc.name} · ${short}`;
     },
     profileById(id) { return this.profiles.find(p => p.id == id); },

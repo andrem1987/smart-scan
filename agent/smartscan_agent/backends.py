@@ -74,6 +74,8 @@ class SimHandle:
         pass
 
     def read_sensors(self):
+        if self.b.powered_off():
+            raise OSError("Error during device I/O")
         with self.b.lock:
             vals = {"page-loaded": True, "power-save": False, "function": self.b.function,
                     "scan": self.b.pressed == "scan", "email": self.b.pressed == "email"}
@@ -99,10 +101,24 @@ class SimBackend:
             if function is not None:
                 self.function = int(function)
 
+    @staticmethod
+    def powered_off() -> bool:
+        """Test: Datei aus SIM_POWER_FILE enthält „off“ → Scanner gilt als ausgeschaltet."""
+        f = os.environ.get("SIM_POWER_FILE")
+        try:
+            return bool(f) and open(f).read().strip() == "off"
+        except OSError:
+            return False
+
     def list_devices(self):
+        if self.powered_off():
+            time.sleep(2)   # wie scanimage -L
+            return []
         return [SIM_DEVICE]
 
     def open(self, device):
+        if self.powered_off():
+            raise OSError("Invalid argument")
         return SimHandle(self)
 
     def run_scan(self, worker, cmd, out_dir, job_id):
