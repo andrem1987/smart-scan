@@ -134,19 +134,22 @@
   <section x-show="route === 'dashboard'">
     <div class="edit-banner" x-show="editMode">
       <span x-html="ic('layout')" style="display:contents"></span>
-      <span class="sp">Kacheln frei in jede Spalte ziehen – darunterliegende Kacheln rücken lückenlos nach. <b>1/4 … 4/4</b> ändert die Breite, <b>×</b> entfernt die Kachel.</span>
+      <span class="sp">Kacheln frei in jede Spalte ziehen – darunterliegende Kacheln rücken lückenlos nach. Den Griff am rechten Rand ziehen, um die Breite zu ändern, <b>✎</b> bearbeitet, <b>×</b> entfernt die Kachel.</span>
     </div>
     <div class="empty" x-show="!tiles.length && !editMode"><h2>Keine Kacheln</h2><p>Über „Bearbeiten“ oben rechts Kacheln hinzufügen.</p></div>
 
     <div id="tilegrid" class="tiles" :class="{ editing: editMode }">
       <div id="tileghost" class="tile-drop"></div>
       <template x-for="t in tiles" :key="t.id">
-        <div class="tile" :data-id="t.id" :data-w="t.w" @pointerdown="startDrag($event, t)"
-             :class="{ hd: t.type === 'heading', sp: t.type === 'scanprofile', missing: t.type === 'scanprofile' && (!scannerById(t.config.scanner_id) || !profileById(t.config.profile_id)) }">
+        <div class="tile" :data-id="t.id" :data-w="t.w" @pointerdown="startDrag($event, t)" x-effect="$el.style.setProperty('--acc', t.config.color || '')"
+             :class="{ acc: !!t.config.color && t.type !== 'scanprofile', resizing: resizeId === t.id, hd: t.type === 'heading', sp: t.type === 'scanprofile', missing: t.type === 'scanprofile' && (!scannerById(t.config.scanner_id) || !profileById(t.config.profile_id)) }">
           <template x-if="editMode"><span class="tile-grip" x-html="ic('grip')"></span></template>
+          <template x-if="editMode && t.type !== 'heading'">
+            <span class="tile-resize" @pointerdown.stop.prevent="startResize($event, t)" title="Breite ziehen"><span x-text="tileWidthLabel(t)"></span></span>
+          </template>
           <template x-if="editMode">
             <div class="tile-tools">
-              <template x-if="t.type !== 'heading'"><button type="button" @click="resizeTile(t)" :title="'Breite ' + t.w + '/4'" x-text="t.w + '/4'"></button></template>
+              <button type="button" @click="openEditTile(t)" title="Bearbeiten" x-html="ic('edit')"></button>
               <button type="button" class="rm" @click="removeTile(t)" title="Entfernen" x-html="ic('x')"></button>
             </div>
           </template>
@@ -160,7 +163,7 @@
 
           <template x-if="t.type === 'welcome'">
             <div>
-              <div class="tile-head"><span class="ico tint" style="--tc:#2c6db5; width:34px; height:34px" x-html="ic('bolt')"></span><h2>Willkommen bei smart-scan</h2>
+              <div class="tile-head"><span class="ico tint" style="--tc:#2c6db5; width:34px; height:34px" x-html="ic('bolt')"></span><h2 x-text="t.config.title || 'Willkommen bei smart-scan'"></h2>
                 <span class="badge" :class="setupSteps().every(x => x.done) ? 'ok' : ''" x-text="setupSteps().filter(x => x.done).length + '/' + setupSteps().length"></span></div>
               <ol class="setup-steps">
                 <template x-for="st in setupSteps()"><li :class="{ done: st.done }"><span class="chk" x-html="ic(st.done ? 'check' : 'chevronRight')"></span><span x-html="st.html"></span></li></template>
@@ -185,7 +188,7 @@
             <div :class="scannerById(t.config.scanner_id) ? statusClass(scannerById(t.config.scanner_id).status) : 'st-off'">
               <template x-if="scannerById(t.config.scanner_id)">
                 <div x-data="{ get sc() { return scannerById(t.config.scanner_id) } }">
-                  <div class="tile-head"><span class="ico tint" style="--tc:#d0782a; width:34px; height:34px" x-html="ic('scanner')"></span><h2 x-text="sc.name"></h2></div>
+                  <div class="tile-head"><span class="ico tint" style="--tc:#d0782a; width:34px; height:34px" x-html="ic('scanner')"></span><h2 x-text="t.config.title || sc.name"></h2></div>
                   <div class="power"><span class="dot"></span><span x-text="sc.status.label"></span></div>
                   <div class="xs muted" style="margin:2px 0 6px" x-text="sc.model + (status.agents.length > 1 ? ' · ' + sc.agent_name : '')"></div>
                   <div class="small" style="margin:0 0 10px; display:flex; gap:8px; align-items:center" x-show="displayHint(sc)">
@@ -204,7 +207,7 @@
 
           <template x-if="t.type === 'progress'">
             <div>
-              <div class="tile-head"><span class="ico tint" style="--tc:#2c6db5; width:34px; height:34px" x-html="ic('activity')"></span><h2>Scan-Fortschritt</h2>
+              <div class="tile-head"><span class="ico tint" style="--tc:#2c6db5; width:34px; height:34px" x-html="ic('activity')"></span><h2 x-text="t.config.title || 'Scan-Fortschritt'"></h2>
                 <span class="badge accent" x-show="activeJobs().length" x-text="activeJobs().length + ' aktiv'"></span></div>
               <template x-for="j in progressJobs()" :key="j.id">
                 <a class="mini-job" :href="'#job/' + j.id">
@@ -219,7 +222,7 @@
 
           <template x-if="t.type === 'recent_jobs'">
             <div>
-              <div class="tile-head"><span class="ico tint" style="--tc:#237a4b; width:34px; height:34px" x-html="ic('doc')"></span><h2>Letzte Jobs</h2><a class="linkbtn small" href="#jobs">Alle</a></div>
+              <div class="tile-head"><span class="ico tint" style="--tc:#237a4b; width:34px; height:34px" x-html="ic('doc')"></span><h2 x-text="t.config.title || 'Letzte Jobs'"></h2><a class="linkbtn small" href="#jobs">Alle</a></div>
               <template x-for="j in jobs.slice(0, 6)" :key="j.id">
                 <a class="mini-job" :href="'#job/' + j.id">
                   <div class="l1"><b x-text="j.profile_name"></b><span class="xs" :class="'s-' + j.state" x-text="STATE_LABELS[j.state]"></span></div>
@@ -232,7 +235,7 @@
 
           <template x-if="t.type === 'services'">
             <div>
-              <div class="tile-head"><span class="ico tint" style="--tc:#5a6878; width:34px; height:34px" x-html="ic('server')"></span><h2>Dienste</h2></div>
+              <div class="tile-head"><span class="ico tint" style="--tc:#5a6878; width:34px; height:34px" x-html="ic('server')"></span><h2 x-text="t.config.title || 'Dienste'"></h2></div>
               <template x-for="n in [...status.agents, ...status.workers]" :key="n.id">
                 <div class="mini-job"><div class="l1"><span class="power"><span class="dot" :class="{ on: n.online }"></span><b x-text="n.display || n.name"></b></span>
                   <span class="xs muted" x-text="n.kind === 'agent' ? 'Agent' : 'Processor'"></span></div>
@@ -244,7 +247,7 @@
 
           <template x-if="t.type === 'stats'">
             <div>
-              <div class="tile-head"><span class="ico tint" style="--tc:#8a5cc7; width:34px; height:34px" x-html="ic('bolt')"></span><h2>30 Tage</h2></div>
+              <div class="tile-head"><span class="ico tint" style="--tc:#8a5cc7; width:34px; height:34px" x-html="ic('bolt')"></span><h2 x-text="t.config.title || '30 Tage'"></h2></div>
               <div class="stats">
                 <div><div class="big-num" x-text="stats.pages_scanned || 0"></div><div class="lbl">Seiten gescannt</div></div>
                 <div><div class="big-num" x-text="stats.pages_kept || 0"></div><div class="lbl">übernommen</div></div>
@@ -256,7 +259,7 @@
 
           <template x-if="t.type === 'buttons'">
             <div>
-              <div class="tile-head"><span class="ico tint" style="--tc:#c2417a; width:34px; height:34px" x-html="ic('power')"></span><h2>Tastendrücke</h2></div>
+              <div class="tile-head"><span class="ico tint" style="--tc:#c2417a; width:34px; height:34px" x-html="ic('power')"></span><h2 x-text="t.config.title || 'Tastendrücke'"></h2></div>
               <template x-for="e in buttonEvents.slice(0, 5)">
                 <div class="mini-job"><div class="l1"><b x-text="e.button + (e.function != null ? ' / ' + e.function : '')"></b><span class="xs muted" x-text="fmtDate(e.at).split(', ')[1]"></span></div>
                   <div class="l2" x-text="e.action"></div></div>
@@ -549,10 +552,14 @@
 <template x-if="at">
 <div class="sheet-bg" @click.self="at = null" @keydown.escape.window="at = null">
   <div class="sheet">
-    <div class="sheet-head"><h2>Kachel hinzufügen</h2><button class="iconbtn ghost" @click="at = null" x-html="ic('x')"></button></div>
+    <div class="sheet-head"><h2 x-text="at.editId ? tileTypeInfo(at.type).label + ' bearbeiten' : 'Kachel hinzufügen'"></h2><button class="iconbtn ghost" @click="at = null" x-html="ic('x')"></button></div>
     <div class="sheet-body">
-      <template x-for="tt in TILE_TYPES" :key="tt.type">
-        <button type="button" class="pick" :aria-pressed="at.type === tt.type" @click="at.type = tt.type"><span class="box"></span><span><b x-text="tt.label"></b><small x-text="tt.desc"></small></span></button>
+      <template x-if="!at.editId">
+        <div>
+          <template x-for="tt in TILE_TYPES" :key="tt.type">
+            <button type="button" class="pick" :aria-pressed="at.type === tt.type" @click="at.type = tt.type"><span class="box"></span><span><b x-text="tt.label"></b><small x-text="tt.desc"></small></span></button>
+          </template>
+        </div>
       </template>
       <template x-if="at.type === 'heading'">
         <label class="field" style="margin-top:8px"><span>Text</span><input class="input" x-model="at.text" placeholder="z. B. Büro, Belege, Archiv …" maxlength="120"></label>
@@ -563,21 +570,30 @@
             <option value="">Scanner wählen …</option>
             <template x-for="sc in status.scanners"><option :value="sc.id" x-text="sc.name" :selected="sc.id == at.scanner_id"></option></template></select></label>
           <template x-if="at.type === 'scanprofile'">
-            <div>
-              <label class="field"><span>Profil</span><select class="input" x-model="at.profile_id">
-                <option value="">Profil wählen …</option>
-                <template x-for="p in (scannerById(at.scanner_id) ? profilesFor(scannerById(at.scanner_id)) : [])"><option :value="p.id" x-text="p.name"></option></template></select></label>
-              <label class="field"><span>Beschriftung (optional)</span><input class="input" x-model="at.label" placeholder="Standard: Profilname"></label>
-              <div class="field"><span>Farbe</span><div class="color-row">
-                <button type="button" :aria-pressed="!at.color" @click="at.color = ''" style="--c: conic-gradient(#2c6db5, #237a4b, #8a5cc7, #d0782a, #c2417a, #2c6db5)" title="Automatisch"></button>
-                <template x-for="c in TILE_COLORS"><button type="button" :aria-pressed="at.color === c" @click="at.color = c" :style="`--c:${c}`"></button></template>
-              </div></div>
-            </div>
+            <label class="field"><span>Profil</span><select class="input" x-model="at.profile_id">
+              <option value="">Profil wählen …</option>
+              <template x-for="p in (scannerById(at.scanner_id) ? profilesFor(scannerById(at.scanner_id)) : [])"><option :value="p.id" x-text="p.name" :selected="p.id == at.profile_id"></option></template></select></label>
           </template>
         </div>
       </template>
+      <template x-if="at.type !== 'heading'">
+        <label class="field" style="margin-top:8px"><span x-text="at.type === 'scanprofile' ? 'Beschriftung (optional)' : 'Titel (optional)'"></span>
+          <input class="input" x-model="at.label" maxlength="60" :placeholder="at.type === 'scanprofile' ? 'Standard: Profilname' : 'Standard: ' + tileDefaultTitle(at)"></label>
+      </template>
+      <div class="field" style="margin-top:8px"><span x-text="at.type === 'scanprofile' ? 'Farbe' : (at.type === 'heading' ? 'Textfarbe' : 'Akzentfarbe')"></span><div class="color-row">
+        <button type="button" :aria-pressed="!at.color" @click="at.color = ''" style="--c: conic-gradient(#2c6db5, #237a4b, #8a5cc7, #d0782a, #c2417a, #2c6db5)" :title="at.type === 'scanprofile' ? 'Automatisch' : 'Standard'"></button>
+        <template x-for="c in TILE_COLORS"><button type="button" :aria-pressed="at.color === c" @click="at.color = c" :style="`--c:${c}`"></button></template>
+      </div></div>
+      <template x-if="at.type !== 'heading'">
+        <div class="field" style="margin-top:8px"><span>Breite</span>
+          <div><div class="seg">
+            <template x-for="n in [1, 2, 3, 4]"><button type="button" class="seg-btn" :aria-pressed="(at.w || tileTypeInfo(at.type).w) === n" @click="at.w = n" x-text="n + '/4'"></button></template>
+          </div></div>
+          <small x-text="'Auf dem Handy: ' + (Math.ceil((at.w || tileTypeInfo(at.type).w) / 2)) + '/2'"></small></div>
+      </template>
     </div>
-    <div class="sheet-foot"><button class="btn" @click="at = null">Abbrechen</button><span class="spacer"></span><button class="btn primary" @click="addTile()">Hinzufügen</button></div>
+    <div class="sheet-foot"><button class="btn" @click="at = null">Abbrechen</button><span class="spacer"></span>
+      <button class="btn primary" @click="addTile()" x-text="at.editId ? 'Übernehmen' : 'Hinzufügen'"></button></div>
   </div>
 </div>
 </template>

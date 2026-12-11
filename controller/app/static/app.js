@@ -92,7 +92,7 @@ function app() {
     sw: null, pw: null, tf: null,   // Wizards: Scanner, Profil, Speicherziel
     es: null,
     // Dashboard
-    tiles: [], editMode: false, tilesBackup: null, at: null, _drag: null, _grid: null, _scheduleLayout: null,
+    tiles: [], editMode: false, resizeId: null, _pos: {}, tilesBackup: null, at: null, _drag: null, _grid: null, _scheduleLayout: null,
     TILE_TYPES: [
       { type: 'scanprofile', label: 'Scanprofil (1-Klick-Scan)', desc: 'Startet ein Profil auf einem bestimmten Scanner mit einem Klick.', w: 1 },
       { type: 'scanner', label: 'Scanner', desc: 'Ein-/Aus-Status eines Scanners mit Profilauswahl.', w: 1 },
@@ -224,7 +224,8 @@ function app() {
     // 4-Spalten-Position auf die aktuelle Spaltenzahl abbilden
     mapTile(t, cols) {
       if (t.type === 'heading') return { w: cols, x: 0 };   // Überschrift: immer ganze Zeile
-      const w = Math.min(t.w || 1, cols);
+      // Desktop 4 Spalten → Handy 2 Spalten: Breite halbieren, aufrunden (1→1, 2→1, 3→2, 4→2)
+      const w = Math.max(1, Math.min(cols, Math.ceil((t.w || 1) * cols / 4)));
       let x = (t.x === undefined || t.x === null) ? null : t.x;
       if (x !== null) x = Math.max(0, Math.min(x, cols - w));
       return { w, x };
@@ -286,12 +287,13 @@ function app() {
     layoutTiles() {
       if (!this._grid) return;
       const cols = this.gridCols();
-      this.applyLayout(this.computeLayout(this.tiles, cols, this.measureTiles()));
+      this._pos = this.computeLayout(this.tiles, cols, this.measureTiles());
+      this.applyLayout(this._pos);
     },
 
     // Freies Ziehen im Bearbeitungsmodus (Maus und Touch über Pointer Events)
     startDrag(ev, t) {
-      if (!this.editMode || (ev.button !== undefined && ev.button > 0) || ev.target.closest('.tile-tools, .tile-edit')) return;
+      if (!this.editMode || (ev.button !== undefined && ev.button > 0) || ev.target.closest('.tile-tools, .tile-edit, .tile-resize')) return;
       const el = ev.currentTarget, r = el.getBoundingClientRect();
       ev.preventDefault();
       const d = { t, el, grabX: ev.clientX - r.left, grabY: ev.clientY - r.top, sx: ev.clientX, sy: ev.clientY,
@@ -391,13 +393,79 @@ function app() {
     },
     resetDashboard() { if (confirm('Standard-Kacheln wiederherstellen?')) { this.tiles = this.defaultTiles(); this.relayout(); } },
     removeTile(t) { this.tiles = this.tiles.filter(x => x.id !== t.id); this.relayout(); },
+    tileWidthLabel(t) {
+      const cols = this._grid ? this.gridCols() : 4;
+      return `${this.mapTile(t, cols).w}/${cols}`;
+    },
+    // Breite durch Ziehen am rechten Rand; rastet auf Spalten ein
+    startResize(ev, t) {
+      if (!this.editMode || t.type === 'heading') return;
+      const el = ev.currentTarget.closest('.tile'), grid = this._grid, GAP = 12;
+      const cols = this.gridCols();
+      if (cols < 2) return this.toast('Auf sehr schmalen Bildschirmen ist jede Kachel einspaltig');
+      const gr = grid.getBoundingClientRect(), colW = (gr.width - (cols - 1) * GAP) / cols;
+      const x = (this._pos[t.id] || this.mapTile(t, cols)).x || 0;
+      const startW4 = t.w;
+      // Nachbarn in derselben Reihe (Desktop) merken: sie weichen beim Verbreitern nach rechts aus
+      const startPos = clone(this._pos), me0 = startPos[t.id] || { top: 0, h: 0 };
+      const startX = Object.fromEntries(this.tiles.map(o => [o.id, o.x]));
+      const rowMates = cols >= 4 ? this.tiles.filter(o => {
+        const p = startPos[o.id];
+        return o.id !== t.id && o.type !== 'heading' && p && p.x > x && p.top < me0.top + me0.h && p.top + p.h > me0.top;
+      }).sort((a, b) => startPos[a.id].x - startPos[b.id].x) : [];
+      this.resizeId = t.id;
+      try { ev.currentTarget.setPointerCapture(ev.pointerId); } catch (e) {}
+      const target = ev.currentTarget;
+      const move = (e) => {
+        const right = e.clientX - gr.left;
+        let n = Math.round((right + GAP / 2) / (colW + GAP)) - x;
+        n = Math.max(1, Math.min(cols - x, n));
+        let w4;
+        if (cols >= 4) w4 = n;
+        else {
+          // Handy: 1/2 ↔ Desktop 1–2, 2/2 ↔ Desktop 3–4. Unverändert gelassene Breite behält den Desktop-Wert,
+          // eine geänderte wird auf die volle Entsprechung gesetzt (1/2 → 2/4, 2/2 → 4/4).
+          const cur = Math.ceil(startW4 * cols / 4);
+          w4 = n === cur ? startW4 : Math.min(4, Math.round(n * 4 / cols));
+        }
+        if (w4 !== t.w) {
+          t.w = w4;
+          if (t.x !== undefined && t.x !== null && t.x + t.w > 4) t.x = 4 - t.w;
+          let next = x + t.w;
+          for (const o of rowMates) {
+            const ox = startX[o.id] ?? startPos[o.id].x;
+            if (ox >= next) { o.x = ox; next = ox + o.w; continue; }   // hat ohnehin Platz → ursprüngliche Spalte
+            if (next + o.w <= 4) { o.x = next; next += o.w; } else { o.x = ox; }
+          }
+          this.$nextTick(() => this.layoutTiles());
+        }
+      };
+      const up = () => {
+        target.removeEventListener('pointermove', move); target.removeEventListener('pointerup', up); target.removeEventListener('pointercancel', up);
+        this.resizeId = null;
+        this.relayout();
+      };
+      target.addEventListener('pointermove', move);
+      target.addEventListener('pointerup', up);
+      target.addEventListener('pointercancel', up);
+    },
+    tileDefaultTitle(a) {
+      if (a.type === 'scanner') return (this.scannerById(a.scanner_id) || {}).name || 'Scannername';
+      return { welcome: 'Willkommen bei smart-scan', progress: 'Scan-Fortschritt', recent_jobs: 'Letzte Jobs', services: 'Dienste',
+        stats: '30 Tage', buttons: 'Tastendrücke' }[a.type] || '';
+    },
+    openEditTile(t) {
+      const c = t.config || {};
+      this.at = { editId: t.id, type: t.type, w: t.w, scanner_id: c.scanner_id || '', profile_id: c.profile_id || '',
+        label: (t.type === 'scanprofile' ? c.label : c.title) || '', color: c.color || '', text: c.text || '' };
+    },
     resizeTile(t) {
       t.w = t.w >= 4 ? 1 : t.w + 1;
       if (t.x !== undefined && t.x !== null && t.x + t.w > 4) t.x = 4 - t.w;
       this.relayout();
     },
     tileTypeInfo(type) { return this.TILE_TYPES.find(x => x.type === type) || { label: type }; },
-    openAddTile() { this.at = { type: 'scanprofile', text: '', scanner_id: (this.status.scanners[0] || {}).id || '', profile_id: '', label: '', color: '' }; },
+    openAddTile() { this.at = { type: 'scanprofile', text: '', w: 0, scanner_id: (this.status.scanners[0] || {}).id || '', profile_id: '', label: '', color: '' }; },
     addTile() {
       const a = this.at, info = this.tileTypeInfo(a.type), config = {};
       if (a.type === 'scanprofile' || a.type === 'scanner') {
@@ -408,13 +476,26 @@ function app() {
         if (!a.profile_id) return this.toast('Bitte ein Profil wählen', 'error');
         config.profile_id = +a.profile_id;
         if (a.label) config.label = a.label;
-        if (a.color) config.color = a.color;
+      } else if (a.type !== 'heading' && (a.label || '').trim()) {
+        config.title = a.label.trim();
       }
       if (a.type === 'heading') {
         if (!(a.text || '').trim()) return this.toast('Bitte einen Text eingeben', 'error');
         config.text = a.text.trim();
       }
-      this.tiles.push({ id: this.tileId(), type: a.type, w: info.w, ...(a.type === 'heading' ? { x: 0 } : {}), config });
+      if (a.color) config.color = a.color;
+      const w = a.type === 'heading' ? 4 : (a.w || info.w);
+      if (a.editId) {
+        const t = this.tiles.find(x => x.id === a.editId);
+        if (t) {
+          t.config = config;
+          t.w = w;
+          if (t.x !== undefined && t.x !== null && t.x + t.w > 4) t.x = 4 - t.w;
+        }
+        this.at = null;
+        return this.relayout();
+      }
+      this.tiles.push({ id: this.tileId(), type: a.type, w, ...(a.type === 'heading' ? { x: 0 } : {}), config });
       this.at = null;
       this.relayout();
       this.$nextTick(() => { const el = document.getElementById('tilegrid'); if (el) el.lastElementChild?.scrollIntoView({ behavior: 'smooth', block: 'center' }); });

@@ -290,6 +290,20 @@ textarea.input { min-height: 96px; font-family: var(--mono); font-size: .85rem; 
 .tile[data-w="2"] { grid-column: span 2; } .tile[data-w="3"] { grid-column: span 3; } .tile[data-w="4"] { grid-column: span 4; }
 @media (max-width: 899px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .tile[data-w="3"], .tile[data-w="4"] { grid-column: span 2; } }
 @media (max-width: 380px) { .tiles { grid-template-columns: minmax(0, 1fr); } .tile { grid-column: 1 / -1 !important; } }
+/* Eigene Akzentfarbe */
+.tile.acc { background: color-mix(in srgb, var(--acc) 7%, var(--surface)); border-color: color-mix(in srgb, var(--acc) 40%, var(--line)); }
+.tile.acc .tile-head .ico.tint { --tc: var(--acc) !important; }
+.tile.acc .tile-head h2 { color: color-mix(in srgb, var(--acc) 70%, var(--ink)); }
+.tile.hd.acc { background: none; border: 0; }
+.tile.hd.acc .tile-heading h2 { color: var(--acc); }
+/* Breite ziehen */
+.tile-resize { position: absolute; right: -9px; top: 50%; transform: translateY(-50%); width: 18px; height: 46px; border-radius: 999px; background: var(--accent);
+  color: #fff; z-index: 3; cursor: ew-resize; touch-action: none; display: grid; place-items: center; box-shadow: var(--shadow); pointer-events: auto !important; }
+.tile-resize::before { content: ""; width: 2px; height: 18px; border-left: 2px solid rgba(255,255,255,.85); border-right: 2px solid rgba(255,255,255,.85); box-sizing: content-box; }
+.tile-resize > span { position: absolute; right: 22px; top: 50%; transform: translateY(-50%); background: var(--ink); color: var(--surface); font-size: .72rem; font-weight: 800;
+  padding: 3px 7px; border-radius: 999px; white-space: nowrap; opacity: 0; transition: opacity .12s; pointer-events: none; }
+.tile.resizing .tile-resize > span, .tile-resize:hover > span { opacity: 1; }
+.tile.resizing { outline-color: var(--accent) !important; outline-style: solid !important; }
 /* Überschrift über die ganze Zeile */
 .tile.hd { background: none; border: 0; padding: 10px 2px 0; }
 .tile-heading h2 { font-size: 1.15rem; font-weight: 800; margin: 0; overflow-wrap: anywhere; }

@@ -125,7 +125,7 @@ def put_dashboard(body: DashboardIn, s: Session = Depends(db.get_session)):
         cfg = t.get("config") or {}
         if t["type"] == "heading":   # Überschrift: immer ganze Zeile, Text begrenzt
             w, x = 4, 0
-            cfg = {"text": str(cfg.get("text") or "")[:120]}
+            cfg = {"text": str(cfg.get("text") or "")[:120], **({"color": cfg["color"]} if cfg.get("color") else {})}
         t["config"] = cfg
         tiles.append({"id": str(t.get("id") or ""), "type": t["type"], "w": w, "x": x, "config": t.get("config") or {}})
     s.merge(KV(key="dashboard", value=json.dumps(tiles)))
