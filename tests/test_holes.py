@@ -86,3 +86,21 @@ def test_bilevel_stays_bilevel():
     bw = np.where(img < 160, 0, 255).astype(np.uint8)
     out, found = remove_holes(bw, DPI)
     assert len(found) == 1 and set(np.unique(out)) <= {0, 255}
+
+
+def test_double_hole_touching_vertical_text_column():
+    """Wie bei Bankbriefen: Firmenangaben senkrecht am linken Rand, die Lochung berührt die Schrift."""
+    img = blank()
+    col = np.full((int(9 * MM), int(120 * MM)), 248, np.uint8)
+    for i in range(2):
+        cv2.putText(col, "Muster Bank AG - Sitz Musterstadt - HRB 1747 - AG Musterstadt", (5, int((3.5 + i * 4) * MM)), cv2.FONT_HERSHEY_SIMPLEX, 0.9, 30, 2)
+    rot = cv2.rotate(col, cv2.ROTATE_90_COUNTERCLOCKWISE)
+    y0, x0 = int(60 * MM), int(3 * MM)
+    img[y0:y0 + rot.shape[0], x0:x0 + rot.shape[1]] = np.minimum(img[y0:y0 + rot.shape[0], x0:x0 + rot.shape[1]], rot)
+    for cx in (13.0, 15.0):                       # doppelt gelocht, überlappt die Schrift
+        cv2.circle(img, (int(cx * MM), int(108.5 * MM)), int(2.75 * MM), 140, -1)
+    out, found = remove_holes(img, DPI)
+    assert len(found) == 1
+    assert out[int(106.5 * MM):int(110.5 * MM), int(12 * MM):int(16 * MM)].min() > 200   # Loch weg
+    far = slice(int(70 * MM), int(95 * MM)), slice(x0, x0 + rot.shape[1])
+    assert np.array_equal(out[far], img[far])                                          # Schrift unverändert

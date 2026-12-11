@@ -13,7 +13,7 @@ Erkennung je Fleck, dessen Mitte 3–18 mm vom nächsten Blattrand liegt:
      Kreise um alle Mittelachsen-Punkte nachzeichnen und mit dem Fleck vergleichen
      (Überdeckung ≥ 85 %). Ein Loch, zwei oder drei überlappende Löcher passen, ein
      gefülltes Quadrat, ein Balken, ein Logo oder Text nicht.
-Entfernt wird per Inpainting – überdeckt ein Loch eine Linie, wird sie weitergeführt.
+Entfernt wird mit der umgebenden Papierfarbe – überdeckt ein Loch eine Linie, wird sie weitergeführt.
 """
 from __future__ import annotations
 
@@ -75,6 +75,7 @@ def find_holes(img: np.ndarray, dpi: int) -> list[dict]:
         if at_border:
             dt = dt[pad:-pad, pad:-pad]
         r = float(dt.max())
+        log.debug('Kandidat x=%d y=%d %dx%d r=%.2fmm', x, y, bw, bh, r / mm)
         if not (rmin <= r <= rmax):
             continue
         # Fleck durch Kreise vom Radius r nachzeichnen
@@ -87,50 +88,102 @@ def find_holes(img: np.ndarray, dpi: int) -> list[dict]:
                 cv2.circle(recon, (int(xx), int(yy)), int(round(dt[yy, xx])), 1, -1)
         inter = np.logical_and(recon, comp).sum()
         union = np.logical_or(recon, comp).sum()
+        removal = comp
         if union == 0 or inter / union < 0.85:
-            continue
-        n, _ = cv2.connectedComponents(centers)
-        n_circ = max(1, int(round(comp.sum() / (np.pi * r * r))))
+            # Loch berührt Schrift (z. B. senkrecht gedruckte Firmenangaben am Rand): Die Kreise
+            # liegen vollständig im Fleck, der Rest ist Schrift. Unterscheidbar am Tonwert –
+            # ein Loch ist gleichmäßig (Scannerhintergrund), Schrift ist Tinte auf Papier.
+            gsub = g[y0:y1, x0:x1]
+            log.debug('  IoU %.2f, Präzision %.2f, Abdeckung %.2f', inter / max(union, 1), inter / max(1, recon.sum()), inter / max(1, comp.sum()))
+            if not _hole_with_text(gsub, comp, recon, inter, mm):
+                continue
+            removal = recon   # nur das Loch entfernen, die Schrift bleibt
+        n_circ = max(1, int(round(removal.sum() / (np.pi * r * r))))
         if n_circ > 4:
             continue
         edge_mm = min(cx, cy, w - cx, h - cy) / mm
-        found.append({"x": x0, "y": y0, "w": x1 - x0, "h": y1 - y0, "mask": comp.astype(bool),
+        found.append({"x": x0, "y": y0, "w": x1 - x0, "h": y1 - y0, "mask": removal.astype(bool),
                       "radius_mm": round(r / mm, 2), "circles": n_circ, "edge_mm": round(edge_mm, 1)})
     return found
 
 
+def _hole_with_text(g: np.ndarray, comp: np.ndarray, recon: np.ndarray, inter: int, mm: float) -> bool:
+    """Fleck = Loch(er) + angrenzende Schrift?  Kreise liegen im Fleck, decken ihn großteils ab,
+    das Lochinnere ist gleichmäßig und der Rest sieht anders aus (Tinte/Papier-Gemisch)."""
+    rec = int(recon.sum())
+    if rec == 0 or inter / rec < 0.9 or inter / max(1, int(comp.sum())) < 0.5:
+        return False
+    k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (max(3, int(0.8 * mm)) | 1,) * 2)
+    core = cv2.erode(recon, k).astype(bool)
+    rest = np.logical_and(comp.astype(bool), ~cv2.dilate(recon, k).astype(bool))
+    if core.sum() < 20 or rest.sum() < 10:
+        return False
+    inside, outside = g[core].astype(np.float32), g[rest].astype(np.float32)
+    log.debug("  Loch: Median %.0f Streuung %.1f | Rest: Median %.0f Streuung %.1f (%d px)",
+              np.median(inside), inside.std(), np.median(outside), outside.std(), outside.size)
+    tone_ok = inside.std() <= 28 and (abs(float(np.median(outside)) - float(np.median(inside))) > 25
+                                      or outside.std() > 1.5 * inside.std() + 12)
+    # Schrift hängt einseitig am Loch; bei einem Quadrat o. ä. liegen die Überstände ringsum
+    ys, xs = np.nonzero(recon)
+    cy, cx = ys.mean(), xs.mean()
+    ry, rx = np.nonzero(rest)
+    ang = np.arctan2(ry - cy, rx - cx)
+    best = max(float(np.mean(np.cos(ang - a) > 0)) for a in np.linspace(-np.pi, np.pi, 16, endpoint=False))
+    log.debug("  einseitig: %.2f, Tonwert passt: %s", best, tone_ok)
+    return tone_ok or best >= 0.85
+
+
 def _continue_lines(src: np.ndarray, out: np.ndarray, full: np.ndarray, dpi: int) -> None:
-    """Waagerechte/senkrechte Linien (Tabellenrahmen, Falzmarken), die auf beiden Seiten eines
-    entfernten Lochs ankommen, quer durch die Lochfläche weiterführen."""
+    """Waagerechte/senkrechte Linien (Tabellenrahmen, Falzlinien), die auf beiden Seiten eines
+    entfernten Lochs ankommen, quer durch die Lochfläche weiterführen.
+
+    Als Linie gilt nur, was auf beiden Seiten mindestens 4 mm durchgehend dunkel und höchstens
+    1,5 mm dick ist – Schrift neben dem Loch wird so nicht zu Strichen verlängert."""
     g = src if src.ndim == 2 else cv2.cvtColor(src, cv2.COLOR_BGR2GRAY)
-    paper = _paper_level(g)
-    probe = max(2, int(0.8 * dpi / 25.4))
+    mm = dpi / 25.4
+    dark = g < _paper_level(g) - 60
+    L, max_thick = max(3, int(4 * mm)), max(2, int(1.5 * mm))
     n, lab, st, _ = cv2.connectedComponentsWithStats(full)
+    H, W = g.shape
     for i in range(1, n):
         x, y, w, h = st[i][:4]
         reg = lab[y:y + h, x:x + w] == i
         for horizontal in (True, False):
+            hits = []
             for k in range(h if horizontal else w):
                 line = reg[k] if horizontal else reg[:, k]
                 idx = np.nonzero(line)[0]
                 if idx.size == 0:
                     continue
-                a, b = idx[0], idx[-1]
+                a0, b0 = idx[0], idx[-1]
                 if horizontal:
                     yy = y + k
-                    l = g[yy, max(0, x + a - probe): x + a]
-                    r = g[yy, x + b + 1: x + b + 1 + probe]
+                    l, r = dark[yy, max(0, x + a0 - L): x + a0], dark[yy, x + b0 + 1: min(W, x + b0 + 1 + L)]
                 else:
                     xx = x + k
-                    l = g[max(0, y + a - probe): y + a, xx]
-                    r = g[y + b + 1: y + b + 1 + probe, xx]
-                if l.size and r.size and l.max() < paper - 60 and r.max() < paper - 60:
+                    l, r = dark[max(0, y + a0 - L): y + a0, xx], dark[y + b0 + 1: min(H, y + b0 + 1 + L), xx]
+                if l.size >= L * 0.8 and r.size >= L * 0.8 and l.mean() >= 0.9 and r.mean() >= 0.9:
+                    hits.append((k, a0, b0))
+            # nur dünne Bündel zusammenhängender Treffer = Linie
+            groups, cur = [], []
+            for hit in hits:
+                if cur and hit[0] != cur[-1][0] + 1:
+                    groups.append(cur); cur = []
+                cur.append(hit)
+            if cur:
+                groups.append(cur)
+            for grp in groups:
+                if len(grp) > max_thick:
+                    continue
+                for k, a0, b0 in grp:
                     if horizontal:
-                        val = (src[yy, x + a - 1].astype(np.int32) + src[yy, min(src.shape[1] - 1, x + b + 1)]) // 2
-                        out[yy, x + a: x + b + 1] = val
+                        yy = y + k
+                        val = (src[yy, x + a0 - 1].astype(np.int32) + src[yy, min(W - 1, x + b0 + 1)]) // 2
+                        out[yy, x + a0: x + b0 + 1] = val
                     else:
-                        val = (src[y + a - 1, xx].astype(np.int32) + src[min(src.shape[0] - 1, y + b + 1), xx]) // 2
-                        out[y + a: y + b + 1, xx] = val
+                        xx = x + k
+                        val = (src[y + a0 - 1, xx].astype(np.int32) + src[min(H - 1, y + b0 + 1), xx]) // 2
+                        out[y + a0: y + b0 + 1, xx] = val
 
 
 def remove_holes(img: np.ndarray, dpi: int) -> tuple[np.ndarray, list[dict]]:
@@ -142,9 +195,20 @@ def remove_holes(img: np.ndarray, dpi: int) -> tuple[np.ndarray, list[dict]]:
     for hl in holes:
         y, x = hl["y"], hl["x"]
         full[y:y + hl["h"], x:x + hl["w"]] |= hl["mask"].astype(np.uint8)
-    grow = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (max(3, int(1.2 * mm)) | 1,) * 2)
+    grow = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (max(3, int(0.9 * mm)) | 1,) * 2)
     full = cv2.dilate(full, grow)   # Schattenkante mitnehmen
-    out = cv2.inpaint(img, full * 255, max(3, int(1.5 * mm)), cv2.INPAINT_TELEA)
+    # Mit Papierfarbe füllen (gemessen im Ring direkt um die Lochung) – kein Verwischen
+    # benachbarter Schrift wie beim Inpainting
+    ring = cv2.dilate(full, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (max(5, int(2.5 * mm)) | 1,) * 2)).astype(bool) & ~full.astype(bool)
+    g = img if img.ndim == 2 else cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    paper = _paper_level(g)
+    sample = ring & (g >= paper - 30)
+    if img.ndim == 3:
+        fill = np.median(img[sample], axis=0) if sample.sum() > 20 else np.array([paper] * 3)
+    else:
+        fill = np.median(img[sample]) if sample.sum() > 20 else paper
+    out = img.copy()
+    out[full.astype(bool)] = np.asarray(fill, dtype=img.dtype)
     _continue_lines(img, out, full, dpi)
     if out.ndim == 2 and len(np.unique(img[::17, ::17])) <= 2:
         out = np.where(out >= 128, 255, 0).astype(np.uint8)
