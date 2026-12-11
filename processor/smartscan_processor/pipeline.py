@@ -18,6 +18,7 @@ from PIL import Image
 from smartscan_common import naming, targets
 from smartscan_common.client import ControllerClient
 
+from . import deskew
 from .blank import ALGO_VERSION, BlankParams, analyze, ocr_has_text
 
 log = logging.getLogger("smartscan.pipeline")
@@ -35,6 +36,8 @@ class Pipeline:
         self.settings = job["settings"]
         self.work = tempfile.mkdtemp(prefix=f"job-{self.jid[:8]}-", dir=work_root)
         self.ocr_jobs = ocr_jobs
+        self._deskewer = None
+        self._fallback_deskew = False
 
     # ------------------------------------------------------------ helpers
     def progress(self, step: str, percent: float, message: str = "", level: str = "info"):
@@ -157,7 +160,12 @@ class Pipeline:
                         function=meta.get("function"), color=color, dpi=dpi, seq=int(meta.get("seq") or 0))
         for n, doc in enumerate(docs, start=1):
             self.progress("pdf", 100 * (n - 1) / len(docs), f"Dokument {n}/{len(docs)}: Bilder aufbereiten")
+            self._fallback_deskew = False
             imgs = [self._prepare_image(p, color, dpi, proc) for p in doc]
+            skews = [f"S.{i}: {p['skew']['angle']:+.2f}°" + (" (Rückseite übernommen)" if "Vorderseite" in p['skew']['reason'] else "")
+                     for i, p in enumerate(doc, start=1) if p.get("skew", {}).get("applied")]
+            if skews:
+                self.progress("pdf", 100 * (n - 1) / len(docs), "Gerade ausgerichtet – " + ", ".join(skews))
             raw_pdf = os.path.join(self.work, f"doc{n}_raw.pdf")
             with open(raw_pdf, "wb") as fh:
                 fh.write(img2pdf.convert(imgs, layout_fun=img2pdf.default_layout_fun))
@@ -317,6 +325,15 @@ class Pipeline:
         if img.ndim == 3 and img.shape[2] == 4:
             img = cv2.cvtColor(img, cv2.COLOR_BGRA2BGR)
         scan = self.settings.get("scan", {})
+        if proc.get("deskew", True):
+            # Eigene Schräglagen-Korrektur vor OCR (vor dem Zuschnitt: die Überlänge gibt Spielraum)
+            if self._deskewer is None:
+                self._deskewer = deskew.SheetDeskewer()
+            img, sk = self._deskewer.process(img, dpi, p)
+            p["skew"] = dict(sk.dict(), applied=sk.confident and abs(sk.angle) >= deskew.MIN_ANGLE)
+            log.info("Seite %s: Schräglage %+.2f° (%s, Verhältnis %.1f, %s)", p["index"], sk.angle, sk.axis, sk.ratio, sk.reason)
+            if not sk.confident:
+                self._fallback_deskew = True
         if scan.get("paper") in PAPER_HEIGHT_MM:
             img = trim_bottom(img, dpi, PAPER_HEIGHT_MM[scan["paper"]])
         out_base = os.path.join(self.work, f"page_{p['index']:04d}")
@@ -345,8 +362,8 @@ class Pipeline:
             cmd += ["-l", proc.get("languages") or "deu+eng"]
         else:
             cmd += ["--tesseract-timeout", "0"]  # nur Vorverarbeitung, kein Text
-        if proc.get("deskew", True):
-            cmd.append("--deskew")
+        if proc.get("deskew", True) and getattr(self, "_fallback_deskew", False):
+            cmd.append("--deskew")   # Rückfallebene nur, wenn eine Seite nicht sicher erkannt wurde
         if proc.get("rotate", True):
             cmd += ["--rotate-pages", "--rotate-pages-threshold", "5"]
         if proc.get("clean"):

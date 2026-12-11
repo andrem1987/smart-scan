@@ -814,7 +814,7 @@
       <div x-show="pw.step === 4">
         <label class="switch first"><span><b>OCR</b><small>PDF durchsuchbar machen</small></span><input type="checkbox" x-model="pw.data.settings.processing.ocr"></label>
         <label class="field" x-show="pw.data.settings.processing.ocr"><span>Sprachen (Tesseract)</span><input class="input" x-model="pw.data.settings.processing.languages"><small>z. B. deu+eng</small></label>
-        <label class="switch"><span><b>Gerade ausrichten</b><small>Schief eingezogene Seiten korrigieren</small></span><input type="checkbox" x-model="pw.data.settings.processing.deskew"></label>
+        <label class="switch"><span><b>Gerade ausrichten</b><small>Schief eingezogene Seiten vor der OCR korrigieren (bis ±20°, auch quer liegende Seiten)</small></span><input type="checkbox" x-model="pw.data.settings.processing.deskew"></label>
         <label class="switch"><span><b>Automatisch drehen</b><small>Auf dem Kopf / quer</small></span><input type="checkbox" x-model="pw.data.settings.processing.rotate"></label>
         <label class="switch"><span><b>Bild säubern</b><small>unpaper vor der OCR</small></span><input type="checkbox" x-model="pw.data.settings.processing.clean"></label>
         <label class="switch"><span><b>PDF/A</b><small>Für Langzeitarchivierung</small></span><input type="checkbox" x-model="pw.data.settings.processing.pdfa"></label>
