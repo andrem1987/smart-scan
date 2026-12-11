@@ -141,7 +141,7 @@ function app() {
         const d = JSON.parse(ev.data);
         this.buttonEvents.unshift(d); this.buttonEvents = this.buttonEvents.slice(0, 20);
         if (this.sw && this.sw.step === 3 && d.device === this.sw.data.device) this.sw.lastPress = d;
-        this.toast(`Taste „${d.button}“${d.function != null ? ' / Funktion ' + d.function : ''}: ${d.action}`);
+        this.toast(`Taste „${d.button}“${d.function != null ? ' / Funktion ' + this.functionLabel(d.function) : ''}: ${d.action}`);
       });
       this.es.addEventListener('options', (ev) => {
         const d = JSON.parse(ev.data);
@@ -440,7 +440,7 @@ function app() {
     },
     buttonsOn(scanner, profile) {
       return (scanner.buttons || []).filter(b => b.profile_id === profile.id)
-        .map(b => b.button + (b.function != null ? ' ' + b.function : '')).join(', ');
+        .map(b => b.button + ' ' + this.functionLabel(b.function)).join(', ');
     },
     profileGroups() {
       const groups = this.status.scanners.map(sc => ({ scanner: sc, profiles: this.profilesFor(sc) }));
@@ -538,6 +538,49 @@ function app() {
       if (!this.sw.data.overrides.device_options) this.sw.data.overrides.device_options = {};
       if (existing) { this.sw.step = 2; this.loadScannerOptions(true); }
     },
+    // Fujitsu: Funktionstaste am Display (1–9, C). Das Backend liefert eine Zahl 0–15;
+    // zweistellige Werte entsprechen der Hex-Ziffer am Display (12 → „C“).
+    FUNCTION_CHOICES: [1, 2, 3, 4, 5, 6, 7, 8, 9, 12],
+    functionLabel(v) {
+      if (v === null || v === undefined || v === '') return 'beliebig';
+      const n = +v;
+      return n >= 10 && n <= 15 ? n.toString(16).toUpperCase() : String(n);
+    },
+    liveFunction(agentId, device) {
+      const a = this.status.agents.find(x => x.id === agentId);
+      const st = a && a.states ? a.states[device] : null;
+      return st && st.function !== undefined ? st.function : null;
+    },
+    mappedProfile(buttons, button, fn) {
+      const exact = buttons.find(b => b.button === button && b.function !== null && b.function !== undefined && b.function !== '' && +b.function === +fn);
+      const any = buttons.find(b => b.button === button && (b.function === null || b.function === undefined || b.function === ''));
+      const m = exact || any;
+      return m ? this.profileName(m.profile_id) : null;
+    },
+    displayHint(sc) {
+      // „Display 3 → Scan: S/W Dokument · Send to: –“
+      const fn = sc.fn_display;
+      if (fn === null || fn === undefined) return '';
+      const parts = this.swButtonsFor(sc.buttons).map(b => `${b === 'scan' ? 'Scan' : (b === 'email' ? 'Send to' : b)}: ${this.mappedProfile(sc.buttons, b, fn) || '–'}`);
+      return `Display ${this.functionLabel(fn)} → ${parts.join(' · ')}`;
+    },
+    swButtonsFor(buttons) { const s = new Set(['scan', ...buttons.map(b => b.button)]); return [...s]; },
+    suggestScriptMapping() {
+      // Belegung wie im bisherigen scanbd-Script: Scan + Funktion 1–5
+      const byName = n => (this.profiles.find(p => p.name === n) || {}).id;
+      const plan = [[1, 'S/W Dokument'], [2, 'Farbe'], [3, 'Graustufen'], [4, 'S/W Stapel mit Trennblatt'], [5, 'Belege / Auto-Länge']];
+      const missing = plan.filter(([, n]) => !byName(n)).map(([, n]) => n);
+      if (missing.length === plan.length) return this.toast('Zuerst unter Profile → „Vorlagen“ die empfohlenen Profile anlegen', 'error');
+      let added = 0;
+      for (const [fn, name] of plan) {
+        const pid = byName(name);
+        if (!pid) continue;
+        const ex = this.sw.data.buttons.find(b => b.button === 'scan' && +b.function === fn);
+        if (ex) ex.profile_id = pid; else { this.sw.data.buttons.push({ button: 'scan', function: fn, profile_id: pid }); added++; }
+      }
+      this.sw.data.buttons.sort((a, b) => (a.button + String(a.function ?? 0).padStart(2, '0')).localeCompare(b.button + String(b.function ?? 0).padStart(2, '0')));
+      this.toast(`Belegung übernommen${missing.length ? ' – fehlende Profile: ' + missing.join(', ') : ''}`);
+    },
     swSteps() { return ['Gerät wählen', 'Name & Optionen', 'Tasten belegen', 'Geräte-Optionen', 'Prüfen']; },
     pwVisibleSteps() { return this.pwSteps().map((n, i) => ({ n, i: i + 1 })).filter(x => x.i !== 3 || this.pwNeedsBlank()); },
     pwStepPos() { const v = this.pwVisibleSteps(); return { pos: v.findIndex(x => x.i === this.pw.step) + 1, total: v.length }; },
@@ -577,7 +620,7 @@ function app() {
       if (!profile_id) return this.toast('Bitte ein Profil wählen', 'error');
       const f = (func === '' || func === null || func === undefined) ? null : +func;
       if (this.sw.data.buttons.some(b => b.button === button && (b.function ?? null) === f))
-        return this.toast('Diese Taste/Funktion ist bereits belegt', 'error');
+        return this.toast(`Taste ${button} / Funktion ${this.functionLabel(f)} ist bereits belegt`, 'error');
       this.sw.data.buttons.push({ button, function: f, profile_id: +profile_id });
       this.sw.data.buttons.sort((a, b) => (a.button + (a.function ?? 0)).localeCompare(b.button + (b.function ?? 0)));
     },

@@ -76,7 +76,8 @@ def _scanner_dict(sc: Scanner, agents: dict[str, Node]) -> dict:
             "agent_name": agent_label(agent) if agent else sc.agent_id,
             "device": sc.device, "vendor": sc.vendor, "model": sc.model, "enabled": sc.enabled,
             "buttons": sc.buttons or [], "paper_trigger": sc.paper_trigger or {}, "overrides": sc.overrides or {},
-            "default_profile_id": sc.default_profile_id, "status": scanner_status(sc, agent, agents)}
+            "default_profile_id": sc.default_profile_id, "status": scanner_status(sc, agent, agents),
+            "fn_display": (((agent.info or {}).get("states") or {}).get(sc.device) or {}).get("function") if agent else None}
 
 
 @router.get("/status")

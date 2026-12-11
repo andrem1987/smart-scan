@@ -182,7 +182,9 @@
                 <div x-data="{ get sc() { return scannerById(t.config.scanner_id) } }">
                   <div class="tile-head"><span class="ico tint" style="--tc:#d0782a; width:34px; height:34px" x-html="ic('scanner')"></span><h2 x-text="sc.name"></h2></div>
                   <div class="power"><span class="dot"></span><span x-text="sc.status.label"></span></div>
-                  <div class="xs muted" style="margin:2px 0 10px" x-text="sc.model + (status.agents.length > 1 ? ' · ' + sc.agent_name : '')"></div>
+                  <div class="xs muted" style="margin:2px 0 6px" x-text="sc.model + (status.agents.length > 1 ? ' · ' + sc.agent_name : '')"></div>
+                  <div class="small" style="margin:0 0 10px; display:flex; gap:8px; align-items:center" x-show="displayHint(sc)">
+                    <span class="fn-display sm" x-text="functionLabel(sc.fn_display)"></span><span class="muted" x-text="displayHint(sc).replace(/^Display \S+ → /, '')"></span></div>
                   <div style="display:flex; gap:8px">
                     <select class="input sm" x-model="quick[sc.id]" style="flex:1">
                       <template x-for="p in profilesFor(sc)" :key="p.id"><option :value="p.id" x-text="p.name" :selected="p.id === sc.default_profile_id"></option></template>
@@ -400,6 +402,8 @@
             </div>
             <div class="power"><span class="dot"></span><span x-text="sc.status.label"></span><span class="badge" x-show="!sc.enabled">deaktiviert</span></div>
             <div class="xs muted" style="margin-top:4px; overflow-wrap:anywhere" x-text="[sc.vendor, sc.model, sc.device].filter(Boolean).join(' · ')"></div>
+            <div class="small" style="margin-top:8px; display:flex; gap:8px; align-items:center" x-show="displayHint(sc)">
+              <span class="fn-display" x-text="functionLabel(sc.fn_display)"></span><span x-text="displayHint(sc).replace(/^Display \S+ → /, '')"></span></div>
             <template x-if="sc.status.moved_to">
               <div class="notice warn small" style="display:flex; gap:10px; align-items:center; flex-wrap:wrap">
                 <span style="flex:1; min-width:180px" x-text="`Dieser Scanner hängt jetzt am Agent „${sc.status.moved_to.agent_name}“.`"></span>
@@ -410,7 +414,8 @@
             <div class="list" x-show="sc.buttons.length">
               <template x-for="b in sc.buttons"><div class="row">
                 <span class="ico" x-html="ic('power')"></span>
-                <span class="main"><strong x-text="profileName(b.profile_id)"></strong><span x-text="'Taste ' + b.button + ' · Funktion ' + (b.function ?? 'beliebig')"></span></span><span></span>
+                <span class="main"><strong x-text="profileName(b.profile_id)"></strong><span x-text="'Taste ' + b.button + ' · Funktion ' + functionLabel(b.function)"></span></span>
+                <span class="end"><span class="fn-display sm" :class="{ on: sc.fn_display !== null && sc.fn_display !== undefined && (b.function === null || b.function === undefined || +b.function === +sc.fn_display) }" x-text="functionLabel(b.function) === 'beliebig' ? '*' : functionLabel(b.function)"></span></span>
               </div></template>
             </div>
             <p class="small muted" x-show="!sc.buttons.length">Keine Tasten belegt.</p>
@@ -623,10 +628,15 @@
       </div>
 
       <div x-show="sw.step === 3">
+        <div class="notice small" style="display:flex; align-items:center; gap:12px; flex-wrap:wrap" x-show="liveFunction(sw.data.agent_id, sw.data.device) !== null">
+          <span class="fn-display" x-text="functionLabel(liveFunction(sw.data.agent_id, sw.data.device))"></span>
+          <span style="flex:1; min-width:180px">Aktuell am Display des Scanners. Mit der Function-Taste weiterschalten – die Anzeige hier folgt live.
+            <b x-show="mappedProfile(sw.data.buttons, 'scan', liveFunction(sw.data.agent_id, sw.data.device))" x-text="'Scan startet: ' + mappedProfile(sw.data.buttons, 'scan', liveFunction(sw.data.agent_id, sw.data.device))"></b></span>
+        </div>
         <div class="press" :class="{ got: sw.lastPress }">
           <template x-if="!sw.lastPress"><div><b>Jetzt eine Taste am Scanner drücken</b><div class="small muted" style="margin-top:4px">Vorher am Display die Funktionsnummer wählen – die Taste wird hier live erkannt.</div></div></template>
           <template x-if="sw.lastPress"><div>
-            <b x-text="`Erkannt: Taste „${sw.lastPress.button}“${sw.lastPress.function != null ? ', Funktion ' + sw.lastPress.function : ''}`"></b>
+            <b x-text="`Erkannt: Taste „${sw.lastPress.button}“${sw.lastPress.function != null ? ', Funktion ' + functionLabel(sw.lastPress.function) : ''}`"></b>
             <select class="input" x-model="sw.manual.profile_id" style="margin:10px 0"><option value="">Profil wählen …</option><template x-for="p in profiles"><option :value="p.id" x-text="p.name"></option></template></select>
             <div class="actions-row" style="justify-content:center">
               <button class="btn primary" @click="addMapping(sw.lastPress.button, sw.lastPress.function, sw.manual.profile_id); sw.lastPress = null">Belegen</button>
@@ -636,24 +646,28 @@
             <button class="btn small" @click="simulateButton('scan', sw.manual.function || 1)">Scan</button>
             <button class="btn small" @click="simulateButton('email', sw.manual.function || 1)">Send to</button></div>
         </div>
-        <h3>Belegung</h3>
+        <div class="section-head" style="margin:18px 2px 8px"><h3 style="margin:0">Belegung</h3>
+          <button class="btn small" x-show="swHasFunction() || !sw.options" @click="suggestScriptMapping()" title="Scan + Funktion 1–5 wie im bisherigen scanbd-Script"><span x-html="ic('bolt')" style="display:contents"></span>Wie bisheriges Script</button></div>
         <div class="edit-rows">
           <template x-for="(b, i) in sw.data.buttons">
             <div class="edit-row r4">
               <input class="input sm" :value="b.button" disabled>
-              <input class="input sm" :value="b.function ?? 'beliebig'" disabled>
+              <input class="input sm" :value="functionLabel(b.function)" disabled>
               <select class="input sm" x-model.number="b.profile_id"><template x-for="p in profiles"><option :value="p.id" x-text="p.name" :selected="p.id == b.profile_id"></option></template></select>
               <button class="iconbtn danger" @click="sw.data.buttons.splice(i, 1)" x-html="ic('trash')"></button>
             </div>
           </template>
           <div class="edit-row r4">
             <select class="input sm" x-model="sw.manual.button"><template x-for="b in swButtons()"><option :value="b" x-text="b" :selected="b === sw.manual.button"></option></template></select>
-            <input class="input sm" type="number" inputmode="numeric" min="0" max="99" placeholder="Funktion" x-model="sw.manual.function" :disabled="sw.options && !swHasFunction()">
+            <select class="input sm" x-model="sw.manual.function" :disabled="sw.options && !swHasFunction()" title="Funktionsnummer am Display">
+              <option value="">beliebig</option>
+              <template x-for="f in FUNCTION_CHOICES"><option :value="f" x-text="functionLabel(f)"></option></template>
+            </select>
             <select class="input sm" x-model="sw.manual.profile_id"><option value="">Profil …</option><template x-for="p in profiles"><option :value="p.id" x-text="p.name"></option></template></select>
             <button class="iconbtn" style="background:var(--accent); color:var(--accent-ink); border:0" @click="addMapping(sw.manual.button, sw.manual.function, sw.manual.profile_id)" x-html="ic('plus')"></button>
           </div>
         </div>
-        <p class="small muted" style="margin-top:10px">fi-6130: <code>scan</code> = „Scan“, <code>email</code> = „Send to“. Zusammen mit der Funktionsnummer am Display ergeben sich viele Kombinationen. Leere Funktion = gilt für alle Nummern ohne eigene Belegung.</p>
+        <p class="small muted" style="margin-top:10px">fi-6130: <code>scan</code> = „Scan“, <code>email</code> = „Send to“. Mit der Function-Taste (1–9, C) ergeben sich bis zu 20 Belegungen. „beliebig“ gilt für alle Anzeigen ohne eigene Belegung. Am zuverlässigsten: Ziffer am Display wählen und die Taste drücken – dann übernimmt der Wizard den exakten Wert.</p>
         <h3>Automatisch scannen beim Einlegen</h3>
         <label class="switch first"><span><b>Scan starten, sobald Papier im Einzug liegt</b><small>Sensor page-loaded</small></span><input type="checkbox" x-model="sw.data.paper_trigger.enabled"></label>
         <div class="edit-row" x-show="sw.data.paper_trigger.enabled" style="grid-template-columns: minmax(0,1fr) 110px">
@@ -680,7 +694,7 @@
           <dt>Name</dt><dd x-text="sw.data.name"></dd>
           <dt>Gerät</dt><dd x-text="sw.data.device"></dd>
           <dt>Agent</dt><dd x-text="agentDisplay(sw.data.agent_id)"></dd>
-          <dt>Tasten</dt><dd x-text="sw.data.buttons.map(b => `${b.button}${b.function != null ? ' ' + b.function : ''} → ${profileName(b.profile_id)}`).join(', ') || 'keine'"></dd>
+          <dt>Tasten</dt><dd x-text="sw.data.buttons.map(b => `${b.button} ${functionLabel(b.function)} → ${profileName(b.profile_id)}`).join(', ') || 'keine'"></dd>
           <dt>Auto-Scan</dt><dd x-text="sw.data.paper_trigger.enabled ? profileName(sw.data.paper_trigger.profile_id) : 'aus'"></dd>
           <dt>Overrides</dt><dd x-text="Object.entries(sw.data.overrides.device_options).map(([k, v]) => k + '=' + v).join(', ') || 'keine'"></dd>
         </dl>

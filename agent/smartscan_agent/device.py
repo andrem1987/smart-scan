@@ -42,7 +42,7 @@ class DeviceWorker(threading.Thread):
     # ------------------------------------------------------------ Status
     def state(self) -> dict:
         return {"busy": self.busy, "power_save": self.power_save, "paper": self.paper, "error": self.error,
-                "online": self.present}
+                "online": self.present, "function": self.last_values.get("function")}
 
     # ------------------------------------------------------------ Thread
     def run(self):
