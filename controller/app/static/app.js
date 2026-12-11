@@ -120,6 +120,7 @@ function app() {
       await this.loadDashboard();
       this.applyHash();
       this.connectEvents();
+      this.$nextTick(() => this.initMasonry());
       setInterval(() => this.loadStatus(), 4000);
     },
     connectEvents() {
@@ -185,6 +186,29 @@ function app() {
     },
 
     // ----------------------------------------------------------- Dashboard
+    initMasonry() {
+      const grid = document.getElementById('tilegrid');
+      if (!grid) return setTimeout(() => this.initMasonry(), 100);
+      const GAP = 12;
+      let queued = false;
+      const layout = () => {
+        queued = false;
+        for (const el of grid.children) {
+          if (!el.classList || !el.classList.contains('tile')) continue;
+          // Höhe des Inhalts (Kachel ist oben ausgerichtet und wird nicht gestreckt)
+          const h = el.getBoundingClientRect().height;
+          el.style.gridRowEnd = `span ${Math.max(1, Math.ceil(h + GAP))}`;
+        }
+      };
+      const schedule = () => { if (!queued) { queued = true; requestAnimationFrame(layout); } };
+      const ro = new ResizeObserver(schedule);
+      const watch = () => { ro.disconnect(); for (const el of grid.children) if (el.classList && el.classList.contains('tile')) ro.observe(el); schedule(); };
+      // neue/verschobene/entfernte Kacheln (Alpine, Drag & Drop) und Größenänderungen des Fensters
+      new MutationObserver(watch).observe(grid, { childList: true });
+      window.addEventListener('resize', schedule);
+      grid.classList.add('masonry');
+      watch();
+    },
     tileId() { return Math.random().toString(36).slice(2, 10); },
     async loadDashboard() {
       const d = await api('/api/dashboard');

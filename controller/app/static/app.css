@@ -276,6 +276,10 @@ textarea.input { min-height: 96px; font-family: var(--mono); font-size: .85rem; 
 
 /* ---------------------------------------------------------------- Dashboard-Kacheln */
 .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; align-items: start; }
+/* Masonry: 1-px-Zeilen, jede Kachel belegt so viele Zeilen wie ihr Inhalt hoch ist (siehe layoutTiles in app.js).
+   Dadurch schließen Kacheln einer Spalte direkt aneinander an, unabhängig von der Nachbarspalte. */
+.tiles.masonry { grid-auto-rows: 1px; row-gap: 0; column-gap: 12px; }
+.tiles.masonry > .tile { align-self: start; }
 .tile { grid-column: span var(--w, 1); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-l); padding: 14px 16px; min-width: 0; position: relative; }
 .tile-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; min-width: 0; }
 .tile-head h2 { font-size: 1rem; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
