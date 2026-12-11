@@ -114,6 +114,15 @@ def presets() -> list[dict]:
           scan={"color": "color"}),
         p("Graustufen", "Graustufen, Rückseite automatisch erkennen (bisher Funktion 3).",
           scan={"color": "gray"}),
+        p("DMS-Archiv",
+          "Für die Ablage im Dokumentenmanagement (z. B. Paperless-ngx): Graustufen 300 dpi, durchsuchbares PDF/A, "
+          "verlustfreie Optimierung, Rückseiten erkennen mit hoher Empfindlichkeit (im Zweifel behalten), "
+          "Doppeleinzug stoppt. Für farbige Stempel/Markierungen auf „Farbe“ umstellen.",
+          scan={"color": "gray", "resolution": 300, "duplex": "auto", "paper": "A4"},
+          blank={"sensitivity": "hoch", "ocr_verify": True, "remove_holes": True},
+          processing={"ocr": True, "languages": "deu+eng", "deskew": True, "rotate": True, "clean": False,
+                      "pdfa": True, "optimize": 1, "jpeg_quality": 85, "split": "none"},
+          output={"filename": "{date}_{title:.50}", "formats": ["pdf"]}),
         p("Halbton (Diffusion)",
           "Schwarz/Weiß mit Rasterung durch den Scanner, Fehlerdiffusion (fein verteilte, körnige Punkte) – "
           "gut für Fotos und Grafiken in S/W. Für reinen Text ist „S/W Dokument“ besser.",
