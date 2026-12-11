@@ -200,7 +200,7 @@ function app() {
       if (r === 'job' && arg) this.openJob(arg);
       if (r === 'jobs') this.loadJobs();
       if (r === 'system') { api('/api/setup-info').then(s => this.setup = s); api('/api/stats').then(s => this.stats = s); }
-      if (r === 'dashboard') api('/api/stats').then(s => this.stats = s);
+      if (r === 'dashboard') { api('/api/stats').then(s => this.stats = s); this.$nextTick(() => this.relayout()); }
     },
 
     // --------------------------------------------------------------- Laden
@@ -241,7 +241,11 @@ function app() {
     relayout() { if (this._scheduleLayout) this.$nextTick(() => this._scheduleLayout()); },
     gridCols() {
       if (!this._grid) return 4;
-      return getComputedStyle(this._grid).gridTemplateColumns.split(' ').filter(Boolean).length || 4;
+      // Aufgelöste Spaltenbreiten zählen („171px 171px“). Bei ausgeblendetem Raster liefert der
+      // Browser nur die Formel („repeat(2, minmax(0, 1fr))“) – dann die Spaltenzahl der CSS-Regeln nehmen.
+      const tpl = getComputedStyle(this._grid).gridTemplateColumns;
+      if (/^[\d.]+px( [\d.]+px)*$/.test(tpl.trim())) return tpl.trim().split(' ').length;
+      return matchMedia('(max-width: 380px)').matches ? 1 : matchMedia('(max-width: 899px)').matches ? 2 : 4;
     },
     // 4-Spalten-Position auf die aktuelle Spaltenzahl abbilden
     mapTile(t, cols) {
@@ -307,7 +311,9 @@ function app() {
       }
     },
     layoutTiles() {
-      if (!this._grid) return;
+      // Nicht rechnen, solange die Übersicht ausgeblendet ist (anderer Bereich geöffnet) –
+      // beim Zurückkehren wird neu berechnet
+      if (!this._grid || !this._grid.offsetParent || !this._grid.clientWidth) return;
       const cols = this.gridCols();
       this._pos = this.computeLayout(this.tiles, cols, this.measureTiles());
       this.applyLayout(this._pos);
