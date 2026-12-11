@@ -146,6 +146,41 @@ def init():
             cur.close()
     SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
     Base.metadata.create_all(engine)
+    migrate()
+
+
+def migrate():
+    """Einmalige Datenumstellungen (je Schritt per KV-Eintrag gemerkt)."""
+    import copy
+    s = SessionLocal()
+    try:
+        # 2026-12: buffermode=On ließ kurz nach dem Scan eingelegte Blätter in den laufenden
+        # Scan rutschen → in bestehenden Profilen und Scanner-Overrides auf Off umstellen.
+        # Nur einmal, damit ein danach bewusst gesetztes „On“ erhalten bleibt.
+        key = "migration:buffermode_off"
+        if not s.get(KV, key):
+            changed = 0
+            for p in s.query(Profile):
+                st = copy.deepcopy(p.settings or {})
+                dev = (st.get("scan") or {}).get("device_options") or {}
+                if str(dev.get("buffermode", "")).lower() == "on":
+                    dev["buffermode"] = "Off"
+                    p.settings = st
+                    changed += 1
+            for sc in s.query(Scanner):
+                ov = copy.deepcopy(sc.overrides or {})
+                dev = ov.get("device_options") or {}
+                if str(dev.get("buffermode", "")).lower() == "on":
+                    dev["buffermode"] = "Off"
+                    sc.overrides = ov
+                    changed += 1
+            s.add(KV(key=key, value=str(changed)))
+            if changed:
+                bump_config_version(s)
+                print(f"[smart-scan] buffermode in {changed} Profil(en)/Scanner(n) auf Off umgestellt", flush=True)
+            s.commit()
+    finally:
+        s.close()
 
 
 def get_session():
