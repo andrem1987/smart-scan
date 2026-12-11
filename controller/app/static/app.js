@@ -58,8 +58,8 @@ const NAV = [
   { id: 'targets', label: 'Speicherziele', icon: 'cloud', tint: '#3c8c9a' },
   { id: 'system', label: 'System', icon: 'gear', tint: '#5a6878' },
 ];
-// Automatische Farben (bleiben stabil, damit sich bestehende Kacheln nicht umfärben)
-const AUTO_COLORS = ['#2c6db5', '#237a4b', '#8a5cc7', '#d0782a', '#c2417a', '#3c8c9a', '#45556a', '#b93a26'];
+// Einheitliche Farbe für Profil-Buttons (kräftig genug für weiße Schrift, hell wie dunkel)
+const PROFILE_COLOR = '#2c6db5';
 // Auswahl im Kachel-Dialog – alle kräftig genug für weiße Schrift
 const TILE_COLORS = [
   '#1f4e8c', '#2c6db5', '#0e7490', '#3c8c9a', '#0f766e', '#237a4b', '#4d7c0f', '#a16207',
@@ -531,11 +531,9 @@ function app() {
       if (r) this.tiles = tiles;
     },
     scannerById(id) { return this.status.scanners.find(s => s.id == id); },
-    tileColor(t) {
-      if (t.config.color) return t.config.color;
-      return AUTO_COLORS[((t.config.profile_id || 0) + (t.config.scanner_id || 0) * 3) % AUTO_COLORS.length];
-    },
-    profileColor(p) { return AUTO_COLORS[p.id % AUTO_COLORS.length]; },
+    // Profil-Buttons einheitlich in der Akzentfarbe; eine im Kachel-Dialog gewählte Farbe hat Vorrang
+    tileColor(t) { return (t.config && t.config.color) || PROFILE_COLOR; },
+    profileColor(p) { return PROFILE_COLOR; },
     spReady(t) { const sc = this.scannerById(t.config.scanner_id); return !!(sc && this.profileById(t.config.profile_id) && sc.enabled && sc.status.power && sc.status.state !== 'busy'); },
     spLabel(t) {
       const sc = this.scannerById(t.config.scanner_id);

@@ -695,7 +695,7 @@
           <input class="input" x-model="at.label" maxlength="60" :placeholder="at.type === 'scanprofile' ? 'Standard: Profilname' : 'Standard: ' + tileDefaultTitle(at)"></label>
       </template>
       <div class="field" style="margin-top:8px"><span x-text="at.type === 'scanprofile' ? 'Farbe' : (at.type === 'heading' ? 'Textfarbe' : 'Akzentfarbe')"></span><div class="color-row">
-        <button type="button" :aria-pressed="!at.color" @click="at.color = ''" style="--c: conic-gradient(#2c6db5, #237a4b, #8a5cc7, #d0782a, #c2417a, #2c6db5)" :title="at.type === 'scanprofile' ? 'Automatisch' : 'Standard'"></button>
+        <button type="button" :aria-pressed="!at.color" @click="at.color = ''" style="--c: conic-gradient(#2c6db5, #237a4b, #8a5cc7, #d0782a, #c2417a, #2c6db5)" :title="'Standard'"></button>
         <template x-for="c in TILE_COLORS"><button type="button" :aria-pressed="at.color === c" @click="at.color = c" :style="`--c:${c}`"></button></template>
       </div></div>
       <template x-if="at.type !== 'heading'">
