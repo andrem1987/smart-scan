@@ -96,7 +96,8 @@ class Spool:
             with open(os.path.join(d, p["file"]), "rb") as fh:
                 r = self.c.request("POST", f"/api/agent/jobs/{job_id}/pages", timeout=300,
                                    data={"index": p["index"], "side": p["side"], "sheet": p["sheet"]},
-                                   files={"file": (p["file"], fh, "image/png")})
+                                   files={"file": (p["file"], fh,
+                                                   "image/tiff" if p["file"].endswith(".tif") else "image/png")})
             if r.status_code == 409:
                 log.info("Job %s wurde abgebrochen – lokale Daten werden gelöscht", job_id[:8])
                 shutil.rmtree(d, ignore_errors=True)

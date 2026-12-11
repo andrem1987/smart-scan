@@ -278,12 +278,16 @@ textarea.input { min-height: 96px; font-family: var(--mono); font-size: .85rem; 
 .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; align-items: start; }
 /* Masonry: 1-px-Zeilen, jede Kachel belegt so viele Zeilen wie ihr Inhalt hoch ist (siehe layoutTiles in app.js).
    Dadurch schließen Kacheln einer Spalte direkt aneinander an, unabhängig von der Nachbarspalte. */
-.tiles.masonry { grid-auto-rows: 1px; row-gap: 0; column-gap: 12px; }
+.tiles.masonry { grid-auto-rows: 1px; row-gap: 0; column-gap: 12px; position: relative; }
+.tile-drop { display: none; border: 2px dashed var(--accent); border-radius: var(--r-l); background: color-mix(in srgb, var(--accent) 8%, transparent); pointer-events: none; }
+.tile.dragging { z-index: 30; cursor: grabbing; box-shadow: 0 24px 50px -16px rgba(0,0,0,.55); opacity: .96; outline-color: var(--accent) !important; }
+.tiles.editing .tile { touch-action: none; }
 .tiles.masonry > .tile { align-self: start; }
-.tile { grid-column: span var(--w, 1); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-l); padding: 14px 16px; min-width: 0; position: relative; }
+.tile { grid-column: span 1; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-l); padding: 14px 16px; min-width: 0; position: relative; }
 .tile-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; min-width: 0; }
 .tile-head h2 { font-size: 1rem; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-@media (max-width: 899px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .tile { grid-column: span min(var(--w, 1), 2); } .tile[style*="--w: 3"], .tile[style*="--w: 4"] { grid-column: 1 / -1; } }
+.tile[data-w="2"] { grid-column: span 2; } .tile[data-w="3"] { grid-column: span 3; } .tile[data-w="4"] { grid-column: span 4; }
+@media (max-width: 899px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .tile[data-w="3"], .tile[data-w="4"] { grid-column: span 2; } }
 @media (max-width: 380px) { .tiles { grid-template-columns: minmax(0, 1fr); } .tile { grid-column: 1 / -1 !important; } }
 /* 1-Klick-Scanprofil */
 .tile.sp { padding: 0; border: 0; background: none; }
@@ -313,7 +317,6 @@ textarea.input { min-height: 96px; font-family: var(--mono); font-size: .85rem; 
 .tile-grip { position: absolute; left: 50%; top: -11px; transform: translateX(-50%); width: 34px; height: 20px; border-radius: 999px; background: var(--accent); color: #fff;
   display: grid; place-items: center; z-index: 2; pointer-events: none; }
 .tile-grip svg { width: 16px; height: 16px; }
-.tile-ghost { opacity: .35; }
 .add-tile { grid-column: span 1; min-height: 128px; border: 2px dashed var(--line); border-radius: var(--r-l); background: none; color: var(--ink-2); font: inherit; font-weight: 650;
   display: grid; place-items: center; gap: 6px; cursor: pointer; }
 .add-tile:hover { border-color: var(--accent); color: var(--accent); }

@@ -230,6 +230,36 @@ Alle Jobs landen in derselben Warteschlange; der Processor arbeitet sie nacheina
 
 > Wichtig: Das Volume `./spool` beim Neuaufsetzen eines Pis behalten (oder `AGENT_ID` fest setzen). Sonst meldet sich der Pi als neuer Agent und die Scanner müssen wie oben beschrieben umgezogen werden.
 
+### B5. Raspberry Pi 2 und andere 32-Bit-Geräte
+
+Ein Raspberry Pi 2 (ARMv7, 32 Bit, 1 GB RAM) eignet sich gut als **Agent** am Scanner – Controller und Processor laufen dann auf einem anderen Gerät (Teil B). Das Agent-Image wird zusätzlich für `linux/arm/v7` gebaut; es braucht nur SANE und Python aus Debian und kommt mit wenig Speicher aus.
+
+| Dienst | Raspberry Pi 2 (32 Bit) |
+|---|---|
+| Agent | ✓ unterstützt |
+| Controller | ✗ nur 64 Bit (amd64/arm64) |
+| Processor | ✗ nur 64 Bit – OCR wäre auf dem Pi 2 ohnehin sehr langsam |
+
+**Docker installieren:** Docker liefert für 32-Bit-Raspberry-Pi-OS ab Engine v29 keine Pakete mehr. Für ARMv7 werden stattdessen die Debian-`armhf`-Pakete verwendet:
+
+```bash
+sudo apt-get update && sudo apt-get install -y ca-certificates curl
+sudo install -m 0755 -d /etc/apt/keyrings
+sudo curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc
+echo "deb [arch=armhf signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian $(. /etc/os-release && echo $VERSION_CODENAME) stable" \
+  | sudo tee /etc/apt/sources.list.d/docker.list
+sudo apt-get update && sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-compose-plugin
+sudo usermod -aG docker $USER
+```
+
+**Agent einrichten** wie in [B3](#b3-gerät-3--agent-am-raspberry-pi), mit einer zusätzlichen Einstellung in `deploy/agent/compose.yml`:
+
+```yaml
+SCAN_FORMAT: tiff      # unkomprimiert übertragen – spart die PNG-Komprimierung auf der schwachen CPU
+```
+
+Mit `tiff` muss der Pi die Seiten nicht komprimieren und hält mit dem Einzug des fi-6130 Schritt; dafür ist der Upload größer (Graustufen-A4 bei 300 dpi ≈ 9 MB pro Seite). Im kabelgebundenen Netz ist das kein Problem. Steht der Pi im WLAN, kann `png` (Standard) die bessere Wahl sein. Lokal bauen lässt sich das 32-Bit-Image mit `docker build -f agent/Dockerfile -t ghcr.io/andrem1987/smart-scan-agent:latest .` direkt auf dem Pi.
+
 ---
 
 ## Ersteinrichtung in der Weboberfläche

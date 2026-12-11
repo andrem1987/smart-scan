@@ -59,7 +59,7 @@ sudo systemctl disable --now scanbd scanbm.socket saned.socket 2>/dev/null
 
 | Rolle | Wo | Datei |
 |---|---|---|
-| Agent | Raspberry Pi mit Scanner(n) | `deploy/agent/compose.yml` |
+| Agent | Raspberry Pi mit Scanner(n) – auch 32 Bit (Pi 2) | `deploy/agent/compose.yml` |
 | Processor | leistungsstarker Server (beliebig viele) | `deploy/processor/compose.yml` |
 | Controller | Server/NAS, erreichbar für Browser, Agents und Processoren | `deploy/controller/compose.yml` |
 
@@ -126,6 +126,7 @@ API-Dokumentation: `http://<host>:8080/api/docs`.
 | `AGENT_NAME` | Agent | Hostname | Anzeigename (in der Oberfläche änderbar) |
 | `AGENT_ID` | Agent | wird erzeugt | feste Kennung; sonst automatisch in `spool/agent-id` |
 | `BUTTON_POLL_INTERVAL` | Agent | 0.25 | Sekunden zwischen Tastenabfragen |
+| `SCAN_FORMAT` | Agent | png | `tiff` spart CPU auf schwachen Pis (z. B. Pi 2), größerer Upload |
 | `IGNORE_DEVICES` | Agent | – | Gerätepräfixe ignorieren, z. B. `v4l:,net:` |
 | `WORKER_NAME` | Processor | Hostname | Anzeigename |
 | `WORKER_CONCURRENCY` | Processor | 1 | parallele Jobs |

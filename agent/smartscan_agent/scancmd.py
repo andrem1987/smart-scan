@@ -42,10 +42,11 @@ def _clamp(o: dict, v: float) -> float:
     return v
 
 
-def build(device: str, scan: dict, options: list[dict], out_pattern: str) -> tuple[list[str], list[str], dict]:
-    """→ (Befehl, Warnungen, Infos)"""
+def build(device: str, scan: dict, options: list[dict], out_pattern: str, fmt: str = "png"
+          ) -> tuple[list[str], list[str], dict]:
+    """→ (Befehl, Warnungen, Infos). fmt: png (kleiner Upload, mehr CPU) oder tiff (kaum CPU, z. B. Pi 2)."""
     opts = {o["name"]: o for o in options if o.get("name")}
-    cmd = ["scanimage", "-d", device, "--format=png", f"--batch={out_pattern}", "--batch-print"]
+    cmd = ["scanimage", "-d", device, f"--format={fmt}", f"--batch={out_pattern}", "--batch-print"]
     warn: list[str] = []
     info: dict = {}
 

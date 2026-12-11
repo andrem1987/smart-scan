@@ -12,10 +12,9 @@
 <link rel="manifest" href="/static/manifest.webmanifest">
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/static/icon.svg">
-<link rel="stylesheet" href="/static/app.css?v=2">
+<link rel="stylesheet" href="/static/app.css?v=3">
 <script>try{var t=localStorage.getItem('ss_theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
-<script src="/static/app.js?v=2"></script>
-<script src="/static/sortable.min.js"></script>
+<script src="/static/app.js?v=3"></script>
 <script defer src="/static/alpine.min.js"></script>
 </head>
 <body x-data="app()" x-init="init()">
@@ -137,7 +136,7 @@
   <section x-show="route === 'dashboard'">
     <div class="edit-banner" x-show="editMode">
       <span x-html="ic('layout')" style="display:contents"></span>
-      <span class="sp">Kacheln ziehen zum Verschieben. <b>1/4 … 4/4</b> ändert die Breite, <b>×</b> entfernt die Kachel.</span>
+      <span class="sp">Kacheln frei in jede Spalte ziehen – darunterliegende Kacheln rücken lückenlos nach. <b>1/4 … 4/4</b> ändert die Breite, <b>×</b> entfernt die Kachel.</span>
     </div>
     <template x-if="!status.scanners.length && !editMode">
       <div class="card" style="margin-bottom:14px">
@@ -153,8 +152,10 @@
     <div class="empty" x-show="!tiles.length && !editMode"><h2>Keine Kacheln</h2><p>Über „Bearbeiten“ Kacheln hinzufügen.</p></div>
 
     <div id="tilegrid" class="tiles" :class="{ editing: editMode }">
+      <div id="tileghost" class="tile-drop"></div>
       <template x-for="t in tiles" :key="t.id">
-        <div class="tile" :class="{ sp: t.type === 'scanprofile', missing: t.type === 'scanprofile' && (!scannerById(t.config.scanner_id) || !profileById(t.config.profile_id)) }" :style="`--w: ${t.w}`">
+        <div class="tile" :data-id="t.id" :data-w="t.w" @pointerdown="startDrag($event, t)"
+             :class="{ sp: t.type === 'scanprofile', missing: t.type === 'scanprofile' && (!scannerById(t.config.scanner_id) || !profileById(t.config.profile_id)) }">
           <template x-if="editMode"><span class="tile-grip" x-html="ic('grip')"></span></template>
           <template x-if="editMode">
             <div class="tile-tools">

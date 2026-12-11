@@ -85,7 +85,7 @@ function app() {
     sw: null, pw: null, tf: null,   // Wizards: Scanner, Profil, Speicherziel
     es: null,
     // Dashboard
-    tiles: [], editMode: false, tilesBackup: null, sortable: null, at: null, _next: null,
+    tiles: [], editMode: false, tilesBackup: null, at: null, _drag: null, _grid: null, _scheduleLayout: null,
     TILE_TYPES: [
       { type: 'scanprofile', label: 'Scanprofil (1-Klick-Scan)', desc: 'Startet ein Profil auf einem bestimmten Scanner mit einem Klick.', w: 1 },
       { type: 'scanner', label: 'Scanner', desc: 'Ein-/Aus-Status eines Scanners mit Profilauswahl.', w: 1 },
@@ -186,28 +186,149 @@ function app() {
     },
 
     // ----------------------------------------------------------- Dashboard
+    // Layout: jede Kachel hat eine feste Startspalte (x, 0–3 im 4-Spalten-Raster) und Breite (w).
+    // In Listenreihenfolge rutscht jede Kachel in ihrer Spalte so weit nach oben wie möglich –
+    // Kacheln einer Spalte schließen also lückenlos an, unabhängig von der Nachbarspalte.
     initMasonry() {
       const grid = document.getElementById('tilegrid');
       if (!grid) return setTimeout(() => this.initMasonry(), 100);
-      const GAP = 12;
+      this._grid = grid;
       let queued = false;
-      const layout = () => {
-        queued = false;
-        for (const el of grid.children) {
-          if (!el.classList || !el.classList.contains('tile')) continue;
-          // Höhe des Inhalts (Kachel ist oben ausgerichtet und wird nicht gestreckt)
-          const h = el.getBoundingClientRect().height;
-          el.style.gridRowEnd = `span ${Math.max(1, Math.ceil(h + GAP))}`;
-        }
+      const schedule = () => {
+        if (queued) return;
+        queued = true;
+        requestAnimationFrame(() => { queued = false; if (!this._drag) this.layoutTiles(); });
       };
-      const schedule = () => { if (!queued) { queued = true; requestAnimationFrame(layout); } };
+      this._scheduleLayout = schedule;
       const ro = new ResizeObserver(schedule);
-      const watch = () => { ro.disconnect(); for (const el of grid.children) if (el.classList && el.classList.contains('tile')) ro.observe(el); schedule(); };
-      // neue/verschobene/entfernte Kacheln (Alpine, Drag & Drop) und Größenänderungen des Fensters
+      const watch = () => { ro.disconnect(); for (const el of grid.querySelectorAll(':scope > .tile')) ro.observe(el); schedule(); };
       new MutationObserver(watch).observe(grid, { childList: true });
       window.addEventListener('resize', schedule);
       grid.classList.add('masonry');
       watch();
+    },
+    relayout() { if (this._scheduleLayout) this.$nextTick(() => this._scheduleLayout()); },
+    gridCols() {
+      if (!this._grid) return 4;
+      return getComputedStyle(this._grid).gridTemplateColumns.split(' ').filter(Boolean).length || 4;
+    },
+    // 4-Spalten-Position auf die aktuelle Spaltenzahl abbilden (Tablet 2, Handy 1)
+    mapTile(t, cols) {
+      const w = Math.min(t.w || 1, cols);
+      let x = (t.x === undefined || t.x === null) ? null : t.x;
+      if (x !== null && cols !== 4) x = Math.round(x * cols / 4);
+      if (x !== null) x = Math.max(0, Math.min(x, cols - w));
+      return { w, x };
+    },
+    computeLayout(list, cols, heights) {
+      const GAP = 12, bottoms = new Array(cols).fill(0), pos = {};
+      for (const t of list) {
+        let { w, x } = this.mapTile(t, cols);
+        if (x === null) {   // noch keine Spalte: kürzeste passende Stelle
+          let best = 0, bestTop = Infinity;
+          for (let c = 0; c <= cols - w; c++) { const top = Math.max(...bottoms.slice(c, c + w)); if (top < bestTop) { bestTop = top; best = c; } }
+          x = best;
+          if (cols === 4) t.x = best;
+        }
+        const top = Math.max(...bottoms.slice(x, x + w));
+        const h = heights[t.id] || 0;
+        pos[t.id] = { x, w, top, h };
+        for (let c = x; c < x + w; c++) bottoms[c] = top + h + GAP;
+      }
+      return pos;
+    },
+    measureTiles() {
+      const h = {};
+      for (const el of this._grid.querySelectorAll(':scope > .tile')) h[el.dataset.id] = el.offsetHeight;
+      return h;
+    },
+    applyLayout(pos) {
+      for (const el of this._grid.querySelectorAll(':scope > .tile')) {
+        const p = pos[el.dataset.id];
+        if (!p) continue;
+        el.style.gridColumn = `${p.x + 1} / span ${p.w}`;
+        el.style.gridRow = `${p.top + 1} / span ${Math.max(1, p.h)}`;
+      }
+    },
+    layoutTiles() {
+      if (!this._grid) return;
+      const cols = this.gridCols();
+      this.applyLayout(this.computeLayout(this.tiles, cols, this.measureTiles()));
+    },
+
+    // Freies Ziehen im Bearbeitungsmodus (Maus und Touch über Pointer Events)
+    startDrag(ev, t) {
+      if (!this.editMode || (ev.button !== undefined && ev.button > 0) || ev.target.closest('.tile-tools')) return;
+      const el = ev.currentTarget, r = el.getBoundingClientRect();
+      ev.preventDefault();
+      const d = { t, el, grabX: ev.clientX - r.left, grabY: ev.clientY - r.top, sx: ev.clientX, sy: ev.clientY,
+        px: ev.clientX, py: ev.clientY, moved: false, order: null, x: t.x, idx: this.tiles.indexOf(t) };
+      this._drag = d;
+      try { el.setPointerCapture(ev.pointerId); } catch (e) {}
+      const ghost = document.getElementById('tileghost');
+      const move = (e) => {
+        d.px = e.clientX; d.py = e.clientY;
+        if (!d.moved) {
+          if (Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < 6) return;
+          d.moved = true; el.classList.add('dragging'); ghost.style.display = 'block';
+          const loop = () => {   // Rand-Scrollen + Position nachführen
+            if (!this._drag) return;
+            if (d.py < 90) window.scrollBy(0, -14); else if (d.py > window.innerHeight - 70) window.scrollBy(0, 14);
+            this.dragUpdate();
+            d.raf = requestAnimationFrame(loop);
+          };
+          d.raf = requestAnimationFrame(loop);
+        }
+      };
+      const up = () => {
+        el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up);
+        cancelAnimationFrame(d.raf);
+        this.dragEnd();
+      };
+      el.addEventListener('pointermove', move);
+      el.addEventListener('pointerup', up);
+      el.addEventListener('pointercancel', up);
+    },
+    dragUpdate() {
+      const d = this._drag, grid = this._grid, GAP = 12;
+      if (!d || !d.moved) return;
+      const cols = this.gridCols(), gr = grid.getBoundingClientRect();
+      const colW = (gr.width - (cols - 1) * GAP) / cols;
+      const heights = this.measureTiles();
+      const { w } = this.mapTile(d.t, cols);
+      const left = d.px - gr.left - d.grabX, top = d.py - gr.top - d.grabY;
+      const nx = Math.max(0, Math.min(Math.round(left / (colW + GAP)), cols - w));
+      const x4 = cols === 4 ? nx : Math.max(0, Math.min(Math.round(nx * 4 / cols), 4 - Math.min(d.t.w, 4)));
+      const others = this.tiles.filter(x => x.id !== d.t.id);
+      const me = { id: d.t.id, w: d.t.w, x: x4 };
+      let best = null;
+      for (let i = 0; i <= others.length; i++) {
+        const list = [...others.slice(0, i), me, ...others.slice(i)].map(x => ({ id: x.id, w: x.w, x: x.x }));
+        const pos = this.computeLayout(list, cols, heights);
+        // Abstand der Oberkante zur Zeigerposition; bei Gleichstand möglichst wenig umsortieren
+        const score = Math.abs(pos[me.id].top - top) + Math.abs(i - d.idx) * 0.01;
+        if (!best || score < best.score) best = { score, list, pos };
+      }
+      d.order = best.list.map(x => x.id); d.x = x4;
+      this.applyLayout(best.pos);
+      const p = best.pos[me.id], ghost = document.getElementById('tileghost');
+      ghost.style.gridColumn = `${p.x + 1} / span ${p.w}`;
+      ghost.style.gridRow = `${p.top + 1} / span ${Math.max(1, p.h)}`;
+      d.el.style.transform = `translate(${left - d.el.offsetLeft}px, ${top - d.el.offsetTop}px)`;
+    },
+    dragEnd() {
+      const d = this._drag;
+      this._drag = null;
+      document.getElementById('tileghost').style.display = 'none';
+      if (!d) return;
+      d.el.classList.remove('dragging');
+      d.el.style.transform = '';
+      if (d.moved && d.order) {
+        const byId = Object.fromEntries(this.tiles.map(t => [t.id, t]));
+        byId[d.t.id].x = d.x;
+        this.tiles = d.order.map(id => byId[id]);
+      }
+      this.relayout();
     },
     tileId() { return Math.random().toString(36).slice(2, 10); },
     async loadDashboard() {
@@ -228,33 +349,20 @@ function app() {
     startEdit() {
       this.tilesBackup = clone(this.tiles);
       this.editMode = true;
-      this.$nextTick(() => {
-        const el = document.getElementById('tilegrid');
-        if (!el || !window.Sortable) return;
-        this.sortable = Sortable.create(el, {
-          animation: 150, draggable: '.tile', filter: '.tile-tools', preventOnFilter: false,
-          ghostClass: 'tile-ghost', delay: 120, delayOnTouchOnly: true,
-          onStart: (e) => { this._next = e.item.nextSibling; },
-          onEnd: (e) => {
-            // DOM-Verschiebung rückgängig machen – Alpine rendert anhand des Arrays neu
-            e.from.insertBefore(e.item, this._next);
-            const from = e.oldDraggableIndex, to = e.newDraggableIndex;
-            if (from === to || from === undefined) return;
-            const [m] = this.tiles.splice(from, 1);
-            this.tiles.splice(to, 0, m);
-          },
-        });
-      });
+      this.relayout();
     },
-    stopSortable() { if (this.sortable) { this.sortable.destroy(); this.sortable = null; } },
-    cancelEdit() { this.stopSortable(); this.tiles = this.tilesBackup || this.tiles; this.editMode = false; this.at = null; },
+    cancelEdit() { this._drag = null; this.tiles = this.tilesBackup || this.tiles; this.editMode = false; this.at = null; this.relayout(); },
     async saveEdit() {
       const r = await this.run(() => api('/api/dashboard', { method: 'PUT', body: { tiles: this.tiles } }), 'Dashboard gespeichert');
-      if (r) { this.stopSortable(); this.editMode = false; this.at = null; }
+      if (r) { this.editMode = false; this.at = null; this.relayout(); }
     },
-    resetDashboard() { if (confirm('Standard-Kacheln wiederherstellen?')) this.tiles = this.defaultTiles(); },
-    removeTile(t) { this.tiles = this.tiles.filter(x => x.id !== t.id); },
-    resizeTile(t) { t.w = t.w >= 4 ? 1 : t.w + 1; },
+    resetDashboard() { if (confirm('Standard-Kacheln wiederherstellen?')) { this.tiles = this.defaultTiles(); this.relayout(); } },
+    removeTile(t) { this.tiles = this.tiles.filter(x => x.id !== t.id); this.relayout(); },
+    resizeTile(t) {
+      t.w = t.w >= 4 ? 1 : t.w + 1;
+      if (t.x !== undefined && t.x !== null && t.x + t.w > 4) t.x = 4 - t.w;
+      this.relayout();
+    },
     tileTypeInfo(type) { return this.TILE_TYPES.find(x => x.type === type) || { label: type }; },
     openAddTile() { this.at = { type: 'scanprofile', scanner_id: (this.status.scanners[0] || {}).id || '', profile_id: '', label: '', color: '' }; },
     addTile() {
@@ -271,6 +379,7 @@ function app() {
       }
       this.tiles.push({ id: this.tileId(), type: a.type, w: info.w, config });
       this.at = null;
+      this.relayout();
       this.$nextTick(() => { const el = document.getElementById('tilegrid'); if (el) el.lastElementChild?.scrollIntoView({ behavior: 'smooth', block: 'center' }); });
     },
     async pinProfile(scanner, profile) {

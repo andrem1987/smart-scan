@@ -171,7 +171,9 @@ class DeviceWorker(threading.Thread):
                 h = self.agent.backend.open(self.name_)
                 self.options = h.options
                 h.close()
-            cmd, warnings, info = scancmd.build(self.name_, scan, self.options, os.path.join(d, "page_%04d.png"))
+            fmt = self.agent.scan_format
+            ext = "tif" if fmt == "tiff" else "png"
+            cmd, warnings, info = scancmd.build(self.name_, scan, self.options, os.path.join(d, f"page_%04d.{ext}"), fmt)
             for w in warnings:
                 self._report(job_id, "scanning", f"Hinweis: {w}", level="warning")
             if info.get("skipped_options"):
@@ -183,7 +185,7 @@ class DeviceWorker(threading.Thread):
             log.info("Scan %s: %s", job_id[:8], " ".join(cmd))
             pages, rc, stderr = self.agent.backend.run_scan(self, cmd, d, job_id)
             duplex = info.get("duplex", "simplex") in ("duplex", "auto")
-            files = sorted(f for f in os.listdir(d) if re.match(r"page_\d+\.png$", f))
+            files = sorted(f for f in os.listdir(d) if re.match(r"page_\d+\.(png|tif)$", f))
             meta["pages"] = [{"index": i, "file": f,
                               "side": ("front" if i % 2 == 1 else "back") if duplex else "front",
                               "sheet": (i + 1) // 2 if duplex else i}
@@ -232,7 +234,7 @@ def run_scanimage(worker: DeviceWorker, cmd: list[str], out_dir: str, job_id: st
     pages = 0
     last = 0.0
     for line in proc.stdout:
-        if line.strip().endswith(".png"):
+        if line.strip().endswith((".png", ".tif")):
             pages += 1
             if time.time() - last > 1:
                 last = time.time()

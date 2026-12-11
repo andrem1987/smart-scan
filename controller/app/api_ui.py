@@ -118,8 +118,10 @@ def put_dashboard(body: DashboardIn, s: Session = Depends(db.get_session)):
     for t in body.tiles[:100]:
         if t.get("type") not in TILE_TYPES:
             raise HTTPException(400, f"Unbekannter Kacheltyp {t.get('type')}")
-        tiles.append({"id": str(t.get("id") or ""), "type": t["type"], "w": max(1, min(4, int(t.get("w") or 1))),
-                      "config": t.get("config") or {}})
+        w = max(1, min(4, int(t.get("w") or 1)))
+        x = t.get("x")
+        x = None if x in (None, "") else max(0, min(4 - w, int(x)))   # Startspalte im 4er-Raster
+        tiles.append({"id": str(t.get("id") or ""), "type": t["type"], "w": w, "x": x, "config": t.get("config") or {}})
     s.merge(KV(key="dashboard", value=json.dumps(tiles)))
     s.commit()
     return {"ok": True}
@@ -564,7 +566,17 @@ def page_image(job_id: str, index: int, kind: str, s: Session = Depends(db.get_s
         return _file(os.path.join(job_dir(job_id), "preview", f"{kind}_{index}.jpg"), "image/jpeg")
     if kind == "raw":
         p = s.scalars(select(Page).where(Page.job_id == job_id, Page.index == index)).first() or _404()
-        return _file(os.path.join(job_dir(job_id), "raw", p.filename), p.content_type)
+        path = os.path.join(job_dir(job_id), "raw", p.filename)
+        if p.content_type == "image/tiff" and os.path.exists(path):
+            # Browser zeigen kein TIFF an (SCAN_FORMAT=tiff, z. B. Pi 2) → als JPEG ausliefern
+            import io
+            from PIL import Image
+            im = Image.open(path)
+            im = im.convert("L" if im.mode in ("1", "L", "I;16") else "RGB")
+            buf = io.BytesIO()
+            im.save(buf, "JPEG", quality=85)
+            return Response(buf.getvalue(), media_type="image/jpeg", headers={"Cache-Control": "private, max-age=300"})
+        return _file(path, p.content_type)
     raise HTTPException(404)
 
 

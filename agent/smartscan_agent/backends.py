@@ -138,7 +138,8 @@ class SimBackend:
                 img[noise] = 60
                 if color == "Color":
                     img = cv2.cvtColor(img, cv2.COLOR_GRAY2BGR)
-                cv2.imwrite(os.path.join(out_dir, f"page_{idx:04d}.png"), img)
+                ext = "tif" if "--format=tiff" in cmd else "png"
+                cv2.imwrite(os.path.join(out_dir, f"page_{idx:04d}.{ext}"), img)
                 worker._report(job_id, "scanning", f"{idx} Seiten gescannt", pages=idx)
                 time.sleep(0.3 + random.random() * 0.3)
         return idx, 7, "scanimage: sane_start: Document feeder out of documents\n"
