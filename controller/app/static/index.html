@@ -439,8 +439,8 @@
                   <dd>
                     <template x-if="sc.buttons.length">
                       <div class="key-list">
-                        <template x-for="b in sc.buttons"><span class="key" :class="{ on: sc.fn_display !== null && sc.fn_display !== undefined && (b.function === null || b.function === undefined || +b.function === +sc.fn_display) }">
-                          <b x-text="(b.button === 'scan' ? '' : (b.button === 'email' ? 'Send to ' : b.button + ' ')) + (functionLabel(b.function) === 'beliebig' ? (b.button === 'scan' ? '*' : '') : functionLabel(b.function))"></b><span x-text="profileName(b.profile_id)"></span></span></template>
+                        <template x-for="b in sortedButtons(sc.buttons)"><span class="key" :class="{ on: sc.fn_display !== null && sc.fn_display !== undefined && (b.function === null || b.function === undefined || +b.function === +sc.fn_display) }">
+                          <b x-text="(b.button === 'scan' ? '' : (b.button === 'email' ? 'Send to' : b.button) + (functionLabel(b.function) === 'beliebig' ? '' : ' ')) + (functionLabel(b.function) === 'beliebig' ? (b.button === 'scan' ? '*' : '') : functionLabel(b.function))"></b><span class="arr">→</span><span class="p" x-text="profileName(b.profile_id)"></span></span></template>
                       </div>
                     </template>
                     <span class="muted" x-show="!sc.buttons.length">keine belegt</span>

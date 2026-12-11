@@ -908,6 +908,11 @@ function app() {
       }
       return parts.join(' · ');
     },
+    sortedButtons(btns) {
+      // Scan-Taste zuerst, dann nach Funktionsnummer (1–9, C …), „beliebig“ ans Ende
+      const rank = (b) => (b.button === 'scan' ? 0 : 1) * 1000 + (b.function === null || b.function === undefined ? 999 : +b.function);
+      return [...(btns || [])].sort((a, b) => rank(a) - rank(b));
+    },
     scannerModel(sc) {
       // Hersteller/Modell nur zeigen, wenn es nicht schon im Namen steht
       const m = [sc.vendor, sc.model].filter(Boolean).join(' ');
