@@ -24,10 +24,14 @@ class Agent:
     def __init__(self):
         self.version = VERSION
         self.name = os.environ.get("AGENT_NAME") or socket.gethostname()
-        self.node_id = f"agent:{self.name}"
+        spool_dir = os.environ.get("SPOOL_DIR", "/spool")
+        # Stabile, eindeutige Kennung – auch wenn mehrere Pis denselben Hostnamen
+        # (z. B. „raspberrypi“) oder AGENT_NAME haben. Wird im Spool-Volume gespeichert.
+        self.agent_id = os.environ.get("AGENT_ID") or self._persistent_id(spool_dir)
+        self.node_id = f"agent:{self.agent_id}"
         self.client = ControllerClient(os.environ.get("CONTROLLER_URL", "http://controller:8080"),
                                        os.environ["NODE_TOKEN"], self.node_id, timeout=20)
-        self.spool = Spool(os.environ.get("SPOOL_DIR", "/spool"), self.client)
+        self.spool = Spool(spool_dir, self.client)
         self.button_interval = float(os.environ.get("BUTTON_POLL_INTERVAL", "0.25"))
         self.poll_interval = float(os.environ.get("POLL_INTERVAL", "2"))
         self.discovery_interval = float(os.environ.get("DISCOVERY_INTERVAL", "20"))
@@ -42,6 +46,24 @@ class Agent:
         self.config = self.spool.load_config()
         self.config_version = None
         self.discover_now = threading.Event()
+
+    @staticmethod
+    def _persistent_id(spool_dir: str) -> str:
+        os.makedirs(spool_dir, exist_ok=True)
+        path = os.path.join(spool_dir, "agent-id")
+        try:
+            with open(path) as fh:
+                aid = fh.read().strip()
+            if aid:
+                return aid
+        except OSError:
+            pass
+        import uuid
+        aid = uuid.uuid4().hex[:12]
+        with open(path, "w") as fh:
+            fh.write(aid + "\n")
+        log.info("Neue Agent-Kennung erzeugt: %s (gespeichert in %s)", aid, path)
+        return aid
 
     # ------------------------------------------------------------ Geräte
     def discovery_loop(self):
@@ -155,7 +177,8 @@ class Agent:
             self.backend.press(cmd.get("button", "scan"), cmd.get("function"))
 
     def run(self):
-        log.info("smart-scan Agent %s startet als %s (Backend: %s)", self.version, self.node_id, self.backend.name)
+        log.info("smart-scan Agent %s startet: Name „%s“, Kennung %s (Backend: %s)", self.version, self.name,
+                 self.node_id, self.backend.name)
         threading.Thread(target=self.discovery_loop, daemon=True, name="discovery").start()
         threading.Thread(target=self.spool.loop, daemon=True, name="uploader").start()
         self.spool.wake.set()

@@ -1,5 +1,6 @@
 # Nur der Scan-Agent – auf dem Raspberry Pi, an dem der/die Scanner hängen.
 # Mehrere Scanner am selben Pi werden automatisch erkannt.
+# Weitere Pis: dieselbe Datei auf jedem Pi verwenden, nur AGENT_NAME ändern.
 services:
   agent:
     image: ghcr.io/andrem1987/smart-scan-agent:latest
@@ -9,10 +10,10 @@ services:
       TZ: Europe/Berlin
       CONTROLLER_URL: http://scan-server:8080     # Adresse der Weboberfläche
       NODE_TOKEN: bitte-aendern                  # = NODE_TOKEN des Controllers
-      AGENT_NAME: scanner-pi
+      AGENT_NAME: buero-pi                       # Anzeigename, pro Pi unterschiedlich
       # BUTTON_POLL_INTERVAL: "0.25"             # Sekunden zwischen Tastenabfragen
       # IGNORE_DEVICES: "v4l:,net:"              # Gerätepräfixe ignorieren
     volumes:
       - /dev/bus/usb:/dev/bus/usb
       - /run/udev:/run/udev:ro
-      - ./spool:/spool                           # Offline-Puffer + Konfiguration
+      - ./spool:/spool                           # Offline-Puffer, Konfiguration, Agent-Kennung

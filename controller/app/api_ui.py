@@ -22,8 +22,8 @@ from .events import bus
 from .profiles import DEFAULT_SETTINGS, PAPER_SIZES, normalize, presets
 from .security import (COOKIE, check_login, make_session_cookie, mask_target_config, require_user,
                        reveal_target_config, store_target_config)
-from .services import (ACTIVE_STATES, FINAL_STATES, add_event, agent_job_payload, create_job, job_dir, job_summary,
-                       node_online, push_command, scanner_status, update_job)
+from .services import (ACTIVE_STATES, FINAL_STATES, add_event, agent_job_payload, agent_label, create_job, job_dir,
+                       job_summary, node_online, push_command, scanner_status, update_job)
 
 public = APIRouter(prefix="/api", tags=["auth"])
 router = APIRouter(prefix="/api", tags=["ui"], dependencies=[Depends(require_user)])
@@ -63,7 +63,8 @@ async def events():
 
 # ----------------------------------------------------------------- Status
 def _node_dict(n: Node) -> dict:
-    return {"id": n.id, "kind": n.kind, "name": n.name, "version": n.version, "hostname": n.hostname,
+    return {"id": n.id, "kind": n.kind, "name": n.name, "label": (n.info or {}).get("label") or "",
+            "display": agent_label(n), "version": n.version, "hostname": n.hostname,
             "online": node_online(n), "last_seen": n.last_seen.isoformat(),
             "devices": (n.info or {}).get("devices", []), "states": (n.info or {}).get("states", {}),
             "busy": (n.info or {}).get("busy"), "slots": (n.info or {}).get("slots")}
@@ -71,10 +72,11 @@ def _node_dict(n: Node) -> dict:
 
 def _scanner_dict(sc: Scanner, agents: dict[str, Node]) -> dict:
     agent = agents.get(sc.agent_id)
-    return {"id": sc.id, "name": sc.name, "agent_id": sc.agent_id, "agent_name": agent.name if agent else sc.agent_id,
+    return {"id": sc.id, "name": sc.name, "agent_id": sc.agent_id,
+            "agent_name": agent_label(agent) if agent else sc.agent_id,
             "device": sc.device, "vendor": sc.vendor, "model": sc.model, "enabled": sc.enabled,
             "buttons": sc.buttons or [], "paper_trigger": sc.paper_trigger or {}, "overrides": sc.overrides or {},
-            "default_profile_id": sc.default_profile_id, "status": scanner_status(sc, agent)}
+            "default_profile_id": sc.default_profile_id, "status": scanner_status(sc, agent, agents)}
 
 
 @router.get("/status")
@@ -82,9 +84,14 @@ def status(s: Session = Depends(db.get_session)):
     nodes = s.scalars(select(Node)).all()
     agents = {n.id: n for n in nodes if n.kind == "agent"}
     counts = dict(s.execute(select(Job.state, func.count()).where(Job.state.in_(ACTIVE_STATES)).group_by(Job.state)).all())
+    agent_dicts = [_node_dict(n) for n in nodes if n.kind == "agent"]
+    # Gleich benannte Agents markieren (z. B. zwei Pis mit Hostname „raspberrypi“)
+    names = [a["display"] for a in agent_dicts]
+    for a in agent_dicts:
+        a["duplicate_name"] = names.count(a["display"]) > 1
     return {
         "version": VERSION,
-        "agents": [_node_dict(n) for n in nodes if n.kind == "agent"],
+        "agents": agent_dicts,
         "workers": [_node_dict(n) for n in nodes if n.kind == "worker"],
         "scanners": [_scanner_dict(sc, agents) for sc in s.scalars(select(Scanner).order_by(Scanner.name))],
         "queue": counts,
@@ -124,9 +131,45 @@ def setup_info():
 
 
 # ----------------------------------------------------------------- Agents
+class NodePatch(BaseModel):
+    label: str = ""
+
+
+@router.patch("/nodes/{node_id:path}")
+def patch_node(node_id: str, body: NodePatch, s: Session = Depends(db.get_session)):
+    """Anzeigename/Standort eines Agents oder Workers (z. B. „Büro“, „Keller“)."""
+    n = s.get(Node, node_id) or _404()
+    n.info = {**(n.info or {}), "label": body.label.strip()[:80]}
+    s.commit()
+    return {"ok": True}
+
+
+class MoveIn(BaseModel):
+    agent_id: str
+    device: str | None = None
+
+
+@router.post("/scanners/{sid}/move")
+def move_scanner(sid: int, body: MoveIn, s: Session = Depends(db.get_session)):
+    """Scanner samt Tastenbelegung an einen anderen Agent (anderen Pi) umziehen."""
+    sc = s.get(Scanner, sid) or _404()
+    device = body.device or sc.device
+    if s.scalars(select(Scanner).where(Scanner.agent_id == body.agent_id, Scanner.device == device,
+                                       Scanner.id != sid)).first():
+        raise HTTPException(400, "An diesem Agent ist das Gerät bereits als anderer Scanner eingerichtet")
+    sc.agent_id, sc.device = body.agent_id, device
+    db.bump_config_version(s)
+    s.commit()
+    return {"ok": True}
+
+
 @router.delete("/nodes/{node_id:path}")
 def delete_node(node_id: str, s: Session = Depends(db.get_session)):
     n = s.get(Node, node_id)
+    users = [sc.name for sc in s.scalars(select(Scanner).where(Scanner.agent_id == node_id))]
+    if users:
+        raise HTTPException(400, f"An diesem Agent sind noch Scanner eingerichtet: {', '.join(users)} – "
+                                 "zuerst umziehen oder entfernen")
     if n:
         s.delete(n)
         s.commit()
@@ -433,7 +476,7 @@ def start_scan(body: ScanIn, s: Session = Depends(db.get_session)):
     p = s.get(Profile, body.profile_id) or _404()
     agent = s.get(Node, sc.agent_id)
     st = scanner_status(sc, agent)
-    if st["state"] in ("off", "unknown"):
+    if st["state"] in ("off", "unknown", "moved"):
         raise HTTPException(409, f"Scanner nicht bereit: {st['label']}")
     if st["state"] == "busy":
         raise HTTPException(409, "Scanner scannt gerade")

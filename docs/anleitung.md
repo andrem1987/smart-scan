@@ -207,10 +207,28 @@ Der Agent puffert Scans in `./spool`. Ist der Controller kurz nicht erreichbar, 
 
 > Den fertigen Compose-Ausschnitt inklusive Token zeigt die Weboberfläche auch unter **System & Debug** an.
 
-### B4. Mehrere Scanner
+### B4. Weitere Scanner und weitere Raspberry Pis
 
-- **Mehrere Scanner an einem Pi:** einfach anstecken – der Agent erkennt alle automatisch.
-- **Scanner an verschiedenen Standorten:** auf jedem Pi einen Agent mit eigenem `AGENT_NAME` starten.
+**Mehrere Scanner an einem Pi:** einfach anstecken – der Agent erkennt alle automatisch, jeder wird in der Weboberfläche als eigener Scanner eingerichtet.
+
+**Scanner an verschiedenen Raspberry Pis** (z. B. einer im Büro, einer im Keller), alle über **denselben Controller** verwaltet und vom **selben Processor** verarbeitet:
+
+```
+ Pi „Büro“   ── Agent ─┐
+                       ├──►  Controller  ◄──  Processor
+ Pi „Keller“ ── Agent ─┘
+```
+
+1. Auf **jedem** Pi Schritt [B3](#b3-gerät-3--agent-am-raspberry-pi) wiederholen – mit derselben `CONTROLLER_URL` und demselben `NODE_TOKEN`.
+2. `AGENT_NAME` pro Pi unterschiedlich wählen (z. B. `buero-pi`, `keller-pi`). Das ist nur der Anzeigename – auch wenn zwei Pis versehentlich gleich heißen (z. B. beide Hostname `raspberrypi`), verwechselt smart-scan sie nicht: Jeder Agent erzeugt beim ersten Start eine eindeutige Kennung und speichert sie in `./spool/agent-id`. Die Weboberfläche weist auf doppelte Namen hin.
+3. In der Weboberfläche unter **Scanner** erscheint jeder Pi als eigene Gruppe. Über den Stift lässt sich eine Bezeichnung vergeben (z. B. „Büro“, „Keller“); neu gefundene Geräte stehen direkt darunter mit „Einrichten“.
+4. Profile gelten für alle Scanner (oder gezielt für einzelne). Die Tastenbelegung wird pro Scanner festgelegt – die Tasten am Keller-Scanner können also andere Profile starten als die im Büro.
+
+Alle Jobs landen in derselben Warteschlange; der Processor arbeitet sie nacheinander ab bzw. mit `WORKER_CONCURRENCY: 2` parallel. Bei viel Betrieb einfach einen zweiten Processor starten.
+
+**Scanner an einen anderen Pi umstecken:** Sobald der Scanner am neuen Pi erkannt wird, zeigt die Weboberfläche beim Scanner „Jetzt an Agent … angeschlossen“ mit dem Knopf **Dorthin umziehen**. Name, Tastenbelegung und Profile bleiben erhalten. Alternativ: Scanner bearbeiten → „Anderes Gerät / anderen Agent wählen …“.
+
+> Wichtig: Das Volume `./spool` beim Neuaufsetzen eines Pis behalten (oder `AGENT_ID` fest setzen). Sonst meldet sich der Pi als neuer Agent und die Scanner müssen wie oben beschrieben umgezogen werden.
 
 ---
 
@@ -259,6 +277,7 @@ Zugangsdaten der Speicherziele sind mit `SECRET_KEY` verschlüsselt – den Schl
 | Scanner „Ausgeschaltet / nicht verbunden“ | Scanner einschalten – der Agent sucht alle 20 s neu (oder unter System „Geräte suchen“). |
 | Taste löst nichts aus | Unter **System → Letzte Tastendrücke** prüfen, ob der Druck ankommt. Kommt er an, fehlt die Belegung. Kommt er nicht an, `BUTTON_POLL_INTERVAL` z. B. auf `0.15` senken. |
 | Job bleibt „In Warteschlange“ | Kein Processor online – unter **System** prüfen, Processor-Log ansehen. |
+| Zwei Pis erscheinen als ein Agent | Beide nutzen dasselbe `./spool`-Verzeichnis (z. B. per Image geklont) oder dieselbe `AGENT_ID`. `spool/agent-id` auf einem Pi löschen und den Agent neu starten. |
 | Agent/Processor „offline“ | `CONTROLLER_URL` und `NODE_TOKEN` prüfen; vom Gerät aus `curl <CONTROLLER_URL>/healthz`. |
 | Live-Fortschritt aktualisiert sich nicht (hinter Proxy) | Pufferung im Proxy abschalten (siehe B1). |
 | Rückseite falsch erkannt | Im Job „Falsch erkannt“ markieren, unter **System → Debug-Paket** herunterladen und an Claude schicken. Kurzfristig: Empfindlichkeit im Profil anpassen und „Neu verarbeiten“. |

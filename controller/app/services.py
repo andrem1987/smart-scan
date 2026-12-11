@@ -40,13 +40,39 @@ def node_online(node: Node | None) -> bool:
     return bool(node) and (utcnow() - node.last_seen).total_seconds() < config.NODE_OFFLINE_AFTER
 
 
-def scanner_status(scanner: Scanner, agent: Node | None) -> dict:
+def agent_label(agent: Node | None) -> str:
+    if not agent:
+        return "?"
+    return (agent.info or {}).get("label") or agent.name
+
+
+def moved_to(scanner: Scanner, agents: dict | None) -> dict | None:
+    """Ist das Gerät inzwischen an einem anderen (online) Agent angeschlossen?
+    Nur bei eindeutigen Gerätenamen (mit Seriennummer), nicht bei libusb:BUS:GERÄT."""
+    if not agents or "libusb" in scanner.device:
+        return None
+    for a in agents.values():
+        if a.id != scanner.agent_id and node_online(a) and any(
+                d.get("name") == scanner.device for d in (a.info or {}).get("devices", [])):
+            return {"agent_id": a.id, "agent_name": agent_label(a)}
+    return None
+
+
+def scanner_status(scanner: Scanner, agent: Node | None, agents: dict | None = None) -> dict:
     """Ein-/Aus-Status des Scanners aus Sicht des Agents."""
     if not agent or not node_online(agent):
-        return {"state": "unknown", "label": "Unbekannt (Agent offline)", "power": None}
+        mv = moved_to(scanner, agents)
+        if mv:
+            return {"state": "moved", "label": f"Jetzt an Agent „{mv['agent_name']}“ angeschlossen", "power": None,
+                    "moved_to": mv}
+        return {"state": "unknown", "label": f"Unbekannt (Agent „{agent_label(agent)}“ offline)", "power": None}
     devices = {d["name"]: d for d in agent.info.get("devices", [])}
     st = agent.info.get("states", {}).get(scanner.device, {})
     if scanner.device not in devices:
+        mv = moved_to(scanner, agents)
+        if mv:
+            return {"state": "moved", "label": f"Jetzt an Agent „{mv['agent_name']}“ angeschlossen", "power": None,
+                    "moved_to": mv}
         return {"state": "off", "label": "Ausgeschaltet / nicht verbunden", "power": False}
     if st.get("busy"):
         return {"state": "busy", "label": "Scannt …", "power": True}

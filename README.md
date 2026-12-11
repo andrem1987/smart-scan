@@ -17,7 +17,7 @@ Alle drei Dienste sind eigene Container. Sie können zusammen auf einem Gerät l
 
 ## Funktionen
 
-- **Mehrere Scanner** an einem oder mehreren Agents, automatische Erkennung.
+- **Mehrere Scanner an mehreren Raspberry Pis**: jeder Pi betreibt einen Agent, alle werden über denselben Controller verwaltet und vom selben Processor verarbeitet. Eindeutige Agent-Kennung (auch bei gleichen Hostnamen), Bezeichnung/Standort pro Agent, Scanner-Umzug auf einen anderen Pi mit einem Klick.
 - **Alle Tasten nutzbar**: beim fi-6130 „Scan“ und „Send to“, jeweils kombiniert mit der Funktionsnummer am Display → z. B. Scan + 1 = S/W, Scan + 2 = Farbe, Send to + 1 = Belege … Tasten werden im Scanner-Wizard **live erkannt**, wenn man sie drückt.
 - **Ein-/Aus-Status** jedes Scanners in der Oberfläche (eingeschaltet, Energiesparmodus, scannt, Papier eingelegt, ausgeschaltet/nicht verbunden, Agent offline).
 - **Optional automatisch scannen**, sobald Papier eingelegt wird.
@@ -123,7 +123,8 @@ API-Dokumentation: `http://<host>:8080/api/docs`.
 | `AUTH_DISABLED` | Controller | false | Login abschalten (nur hinter authentifizierendem Proxy) |
 | `RETENTION_DAYS` | Controller | 14 | Rohdaten-Aufbewahrung |
 | `CONTROLLER_URL` | Agent, Processor | http://controller:8080 | Adresse des Controllers |
-| `AGENT_NAME` | Agent | Hostname | Anzeigename, muss pro Agent eindeutig sein |
+| `AGENT_NAME` | Agent | Hostname | Anzeigename (in der Oberfläche änderbar) |
+| `AGENT_ID` | Agent | wird erzeugt | feste Kennung; sonst automatisch in `spool/agent-id` |
 | `BUTTON_POLL_INTERVAL` | Agent | 0.25 | Sekunden zwischen Tastenabfragen |
 | `IGNORE_DEVICES` | Agent | – | Gerätepräfixe ignorieren, z. B. `v4l:,net:` |
 | `WORKER_NAME` | Processor | Hostname | Anzeigename |

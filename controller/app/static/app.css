@@ -187,6 +187,13 @@ a.row:hover, button.row:hover, .row.click:hover { background: var(--surface-2); 
 .st-standby .dot { background: #d6a10b; }
 .st-busy .dot { background: var(--accent); animation: pulse 1s infinite; }
 .st-error .dot { background: var(--minus); }
+.st-moved .dot { background: var(--warn); }
+.agent-head { display: flex; align-items: center; gap: 12px; margin: 4px 2px 10px; }
+.agent-group + .agent-group { margin-top: 30px; padding-top: 18px; border-top: 1px solid var(--line); }
+.agent-head .ico { width: 44px; height: 44px; }
+.agent-head .t { flex: 1; min-width: 0; }
+.agent-head .t h2 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.agent-head .t small { display: block; color: var(--ink-2); font-size: .8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @keyframes pulse { 50% { opacity: .3; } }
 .power { display: inline-flex; align-items: center; gap: 7px; font-size: .85rem; font-weight: 600; }
 .st-off .power, .st-unknown .power { color: var(--ink-2); }

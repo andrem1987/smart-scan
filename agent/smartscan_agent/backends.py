@@ -24,7 +24,8 @@ class SaneBackend:
 
 
 # ------------------------------------------------------------- Simulator
-SIM_DEVICE = {"name": "sim:fi-6130dj:0001", "vendor": "FUJITSU", "model": "fi-6130dj (Simulator)", "type": "scanner"}
+SIM_DEVICE = {"name": f"sim:fi-6130dj:{os.environ.get('SIM_SERIAL', '0001')}", "vendor": "FUJITSU",
+              "model": "fi-6130dj (Simulator)", "type": "scanner"}
 SIM_OPTIONS = [
     {"name": "mode", "title": "Scan mode", "type": "string", "cap": 5, "active": True, "sensor": False,
      "choices": ["Lineart", "Halftone", "Gray", "Color"], "value": "Lineart", "desc": "", "unit": 0, "advanced": False},

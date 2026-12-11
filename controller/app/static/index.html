@@ -181,7 +181,7 @@
                 <div x-data="{ get sc() { return scannerById(t.config.scanner_id) } }">
                   <div class="tile-head"><span class="ico tint" style="--tc:#d0782a; width:34px; height:34px" x-html="ic('scanner')"></span><h2 x-text="sc.name"></h2></div>
                   <div class="power"><span class="dot"></span><span x-text="sc.status.label"></span></div>
-                  <div class="xs muted" style="margin:2px 0 10px" x-text="sc.model"></div>
+                  <div class="xs muted" style="margin:2px 0 10px" x-text="sc.model + (status.agents.length > 1 ? ' · ' + sc.agent_name : '')"></div>
                   <div style="display:flex; gap:8px">
                     <select class="input sm" x-model="quick[sc.id]" style="flex:1">
                       <template x-for="p in profilesFor(sc)" :key="p.id"><option :value="p.id" x-text="p.name" :selected="p.id === sc.default_profile_id"></option></template>
@@ -226,7 +226,7 @@
             <div>
               <div class="tile-head"><span class="ico tint" style="--tc:#5a6878; width:34px; height:34px" x-html="ic('server')"></span><h2>Dienste</h2></div>
               <template x-for="n in [...status.agents, ...status.workers]" :key="n.id">
-                <div class="mini-job"><div class="l1"><span class="power"><span class="dot" :class="{ on: n.online }"></span><b x-text="n.name"></b></span>
+                <div class="mini-job"><div class="l1"><span class="power"><span class="dot" :class="{ on: n.online }"></span><b x-text="n.display || n.name"></b></span>
                   <span class="xs muted" x-text="n.kind === 'agent' ? 'Agent' : 'Processor'"></span></div>
                   <div class="l2" x-text="n.online ? (n.kind === 'agent' ? `${(n.devices || []).length} Gerät(e)` : (n.busy ? 'arbeitet' : 'bereit')) : 'offline ' + ago(n.last_seen)"></div></div>
               </template>
@@ -367,26 +367,62 @@
 
   <!-- ========================================================== Scanner -->
   <section x-show="route === 'scanners'">
-    <div class="empty" x-show="!status.scanners.length"><h2>Noch keine Scanner</h2><p>Scanner werden von einem Agent gefunden und hier eingerichtet.</p>
-      <button class="btn primary" style="margin-top:14px" @click="newScannerWizard()">Scanner hinzufügen</button></div>
-    <template x-for="sc in status.scanners" :key="sc.id">
-      <div class="card" :class="statusClass(sc.status)">
-        <div class="section-head" style="margin:0 0 6px">
-          <h2 x-text="sc.name"></h2>
-          <div class="actions-row"><button class="iconbtn" @click="newScannerWizard(sc)" title="Bearbeiten" x-html="ic('edit')"></button>
-            <button class="iconbtn danger" @click="deleteScanner(sc)" title="Entfernen" x-html="ic('trash')"></button></div>
+    <div class="empty" x-show="!status.agents.length && !status.scanners.length"><h2>Noch kein Agent verbunden</h2>
+      <p>Auf jedem Raspberry Pi mit Scanner einen Agent starten – Anleitung unter <a href="#system">System</a>. Alle Agents werden hier verwaltet und nutzen denselben Processor.</p></div>
+    <template x-for="g in agentGroups()" :key="g.agent ? g.agent.id : 'orphan'">
+      <div class="agent-group">
+        <div class="agent-head">
+          <span class="ico tint" :style="`--tc:${g.agent && g.agent.online ? '#d0782a' : '#5a6878'}`" x-html="ic('server')"></span>
+          <div class="t">
+            <h2 x-text="g.agent ? g.agent.display : 'Agent nicht mehr vorhanden'"></h2>
+            <small x-show="g.agent" x-text="g.agent ? ((g.agent.online ? 'online' : 'offline ' + ago(g.agent.last_seen)) + ' · ' + (g.agent.hostname || g.agent.name) + ' · v' + g.agent.version) : ''"></small>
+          </div>
+          <template x-if="g.agent">
+            <div class="actions-row">
+              <button class="iconbtn" @click="renameNode(g.agent)" title="Bezeichnung / Standort" x-html="ic('edit')"></button>
+              <button class="iconbtn" x-show="g.agent.online" @click="discover(g.agent)" title="Geräte suchen" x-html="ic('refresh')"></button>
+            </div>
+          </template>
         </div>
-        <div class="power"><span class="dot"></span><span x-text="sc.status.label"></span><span class="badge" x-show="!sc.enabled">deaktiviert</span></div>
-        <div class="xs muted" style="margin-top:4px; overflow-wrap:anywhere" x-text="`${sc.vendor} ${sc.model} · ${sc.device} · Agent ${sc.agent_name}`"></div>
-        <div class="grp" style="margin-top:14px">Tastenbelegung</div>
-        <div class="list" x-show="sc.buttons.length">
-          <template x-for="b in sc.buttons"><div class="row">
-            <span class="ico" x-html="ic('power')"></span>
-            <span class="main"><strong x-text="profileName(b.profile_id)"></strong><span x-text="'Taste ' + b.button + ' · Funktion ' + (b.function ?? 'beliebig')"></span></span><span></span>
-          </div></template>
+        <div class="notice warn small" x-show="g.agent && g.agent.duplicate_name">Mehrere Agents heißen „<span x-text="g.agent && g.agent.display"></span>“. Über den Stift eine eindeutige Bezeichnung vergeben (z. B. Standort).</div>
+
+        <template x-for="sc in g.scanners" :key="sc.id">
+          <div class="card" :class="statusClass(sc.status)">
+            <div class="section-head" style="margin:0 0 6px">
+              <h2 x-text="sc.name"></h2>
+              <div class="actions-row"><button class="iconbtn" @click="newScannerWizard(sc)" title="Bearbeiten" x-html="ic('edit')"></button>
+                <button class="iconbtn danger" @click="deleteScanner(sc)" title="Entfernen" x-html="ic('trash')"></button></div>
+            </div>
+            <div class="power"><span class="dot"></span><span x-text="sc.status.label"></span><span class="badge" x-show="!sc.enabled">deaktiviert</span></div>
+            <div class="xs muted" style="margin-top:4px; overflow-wrap:anywhere" x-text="[sc.vendor, sc.model, sc.device].filter(Boolean).join(' · ')"></div>
+            <template x-if="sc.status.moved_to">
+              <div class="notice warn small" style="display:flex; gap:10px; align-items:center; flex-wrap:wrap">
+                <span style="flex:1; min-width:180px" x-text="`Dieser Scanner hängt jetzt am Agent „${sc.status.moved_to.agent_name}“.`"></span>
+                <button class="btn small" @click="moveScanner(sc, sc.status.moved_to.agent_id)">Dorthin umziehen</button>
+              </div>
+            </template>
+            <div class="grp" style="margin-top:14px">Tastenbelegung</div>
+            <div class="list" x-show="sc.buttons.length">
+              <template x-for="b in sc.buttons"><div class="row">
+                <span class="ico" x-html="ic('power')"></span>
+                <span class="main"><strong x-text="profileName(b.profile_id)"></strong><span x-text="'Taste ' + b.button + ' · Funktion ' + (b.function ?? 'beliebig')"></span></span><span></span>
+              </div></template>
+            </div>
+            <p class="small muted" x-show="!sc.buttons.length">Keine Tasten belegt.</p>
+            <p class="small muted" style="margin-top:8px" x-show="sc.paper_trigger && sc.paper_trigger.enabled" x-text="'Automatisch scannen beim Einlegen → ' + profileName(sc.paper_trigger.profile_id)"></p>
+          </div>
+        </template>
+
+        <div class="list" x-show="g.free.length" style="margin-top:12px">
+          <template x-for="d in g.free" :key="d.name">
+            <button class="row" @click="setupDevice(g.agent, d)">
+              <span class="ico tint" style="--tc:#2c6db5" x-html="ic('plus')"></span>
+              <span class="main"><strong x-text="`${d.vendor} ${d.model}`"></strong><span x-text="'Neu gefunden · ' + d.name"></span></span>
+              <span class="end"><b class="small" style="color:var(--accent)">Einrichten</b></span>
+            </button>
+          </template>
         </div>
-        <p class="small muted" x-show="!sc.buttons.length">Keine Tasten belegt.</p>
-        <p class="small muted" style="margin-top:8px" x-show="sc.paper_trigger && sc.paper_trigger.enabled" x-text="'Automatisch scannen beim Einlegen → ' + profileName(sc.paper_trigger.profile_id)"></p>
+        <p class="small muted" x-show="g.agent && !g.scanners.length && !g.free.length" style="margin:0 4px">An diesem Agent ist derzeit kein Scanner angeschlossen oder eingeschaltet.</p>
       </div>
     </template>
   </section>
@@ -400,7 +436,7 @@
         <div class="section-head" :class="g.scanner ? statusClass(g.scanner.status) : ''">
           <div style="min-width:0">
             <h2 x-text="g.scanner ? g.scanner.name : (g.orphan ? 'Ohne gültigen Scanner' : 'Alle Profile')"></h2>
-            <div class="power xs" x-show="g.scanner" style="margin-top:3px"><span class="dot"></span><span x-text="g.scanner && g.scanner.status.label"></span></div>
+            <div class="power xs" x-show="g.scanner" style="margin-top:3px"><span class="dot"></span><span x-text="g.scanner && (g.scanner.status.label + (status.agents.length > 1 ? ' · ' + g.scanner.agent_name : ''))"></span></div>
           </div>
           <button class="btn small" x-show="g.scanner" @click="newProfileWizard(null, g.scanner.id)"><span x-html="ic('plus')" style="display:contents"></span>Profil</button>
         </div>
@@ -459,10 +495,12 @@
       <template x-for="n in [...status.agents, ...status.workers]" :key="n.id">
         <div class="row">
           <span class="ico tint" :style="`--tc:${n.online ? '#237a4b' : '#5a6878'}`" x-html="ic(n.kind === 'agent' ? 'scanner' : 'server')"></span>
-          <span class="main"><strong x-text="n.name + (n.kind === 'agent' ? ' · Agent' : ' · Processor')"></strong>
+          <span class="main"><strong x-text="(n.display || n.name) + (n.kind === 'agent' ? ' · Agent' : ' · Processor')"></strong>
+            <span class="warn" x-show="n.duplicate_name">Name mehrfach vergeben – bitte Bezeichnung setzen</span>
             <span x-text="(n.online ? 'online' : 'offline ' + ago(n.last_seen)) + ' · v' + n.version"></span>
             <template x-for="d in n.devices || []"><span x-text="`${d.vendor} ${d.model}`"></span></template></span>
           <span class="acts">
+            <button class="iconbtn" @click="renameNode(n)" title="Bezeichnung / Standort" x-html="ic('edit')"></button>
             <button class="iconbtn" x-show="n.kind === 'agent' && n.online" @click="discover(n)" title="Geräte suchen" x-html="ic('refresh')"></button>
             <button class="iconbtn danger" x-show="!n.online" @click="deleteNode(n)" title="Entfernen" x-html="ic('trash')"></button>
           </span>
@@ -537,23 +575,29 @@
     </div>
     <div class="sheet-body">
       <div x-show="sw.step === 1">
-        <p class="small muted">Geräte, die von den verbundenen Agents gefunden wurden:</p>
-        <div class="list">
-          <template x-for="x in unconfiguredDevices()">
-            <button class="row" :disabled="x.used" @click="!x.used && pickDevice(x.agent, x.dev)">
-              <span class="ico tint" style="--tc:#d0782a" x-html="ic('scanner')"></span>
-              <span class="main"><strong x-text="`${x.dev.vendor} ${x.dev.model}`"></strong><span x-text="x.dev.name + ' · Agent ' + x.agent.name"></span></span>
-              <span class="end"><span x-show="x.used">eingerichtet</span><span x-show="!x.used" x-html="ic('chevronRight')"></span></span>
-            </button>
-          </template>
-          <div class="row no-ico" x-show="!unconfiguredDevices().length"><span class="main small muted wrap">Kein Gerät gefunden. Ist der Scanner eingeschaltet und der Agent online?</span><span></span></div>
-        </div>
-        <div class="actions-row" style="margin-top:12px"><template x-for="a in status.agents.filter(a => a.online)">
-          <button class="btn small" @click="discover(a)"><span x-html="ic('refresh')" style="display:contents"></span><span x-text="'Suchen auf ' + a.name"></span></button></template></div>
+        <p class="small muted" x-text="sw.edit ? 'Anderes Gerät oder anderen Agent (Raspberry Pi) wählen – Name und Tastenbelegung bleiben erhalten.' : 'Geräte, die von den verbundenen Agents gefunden wurden:'"></p>
+        <template x-for="a in status.agents" :key="a.id">
+          <div>
+            <div class="grp" x-text="a.display + (a.online ? '' : ' (offline)')"></div>
+            <div class="list">
+              <template x-for="x in unconfiguredDevices().filter(x => x.agent.id === a.id)">
+                <button class="row" :disabled="x.used" @click="!x.used && pickDevice(x.agent, x.dev)">
+                  <span class="ico tint" style="--tc:#d0782a" x-html="ic('scanner')"></span>
+                  <span class="main"><strong x-text="`${x.dev.vendor} ${x.dev.model}`"></strong><span x-text="x.dev.name"></span></span>
+                  <span class="end"><span x-show="x.used">eingerichtet</span><span x-show="!x.used" x-html="ic('chevronRight')"></span></span>
+                </button>
+              </template>
+              <div class="row no-ico" x-show="!unconfiguredDevices().some(x => x.agent.id === a.id)"><span class="main small muted wrap">Kein Gerät gefunden – Scanner eingeschaltet?</span>
+                <button class="btn small" x-show="a.online" @click="discover(a)">Suchen</button></div>
+            </div>
+          </div>
+        </template>
+        <p class="small muted" x-show="!status.agents.length">Kein Agent verbunden.</p>
       </div>
 
       <div x-show="sw.step === 2">
-        <label class="field"><span>Name</span><input class="input" x-model="sw.data.name"><small x-text="`${sw.data.device} · Agent ${sw.data.agent_id}`"></small></label>
+        <label class="field"><span>Name</span><input class="input" x-model="sw.data.name"><small x-text="`${sw.data.device} · Agent ${agentDisplay(sw.data.agent_id)}`"></small></label>
+        <button class="linkbtn small" x-show="sw.edit" @click="sw.step = 1" style="margin:-6px 0 10px">Anderes Gerät / anderen Agent wählen …</button>
         <label class="switch first"><span><b>Aktiv</b><small>Tasten und Scans aus dem Webinterface erlaubt</small></span><input type="checkbox" x-model="sw.data.enabled"></label>
         <label class="field" style="margin-top:8px"><span>Standard-Profil für „Scannen“</span>
           <select class="input" x-model="sw.data.default_profile_id"><option value="">–</option><template x-for="p in profiles"><option :value="p.id" x-text="p.name" :selected="p.id == sw.data.default_profile_id"></option></template></select></label>
@@ -630,7 +674,7 @@
         <dl class="kv-list">
           <dt>Name</dt><dd x-text="sw.data.name"></dd>
           <dt>Gerät</dt><dd x-text="sw.data.device"></dd>
-          <dt>Agent</dt><dd x-text="sw.data.agent_id"></dd>
+          <dt>Agent</dt><dd x-text="agentDisplay(sw.data.agent_id)"></dd>
           <dt>Tasten</dt><dd x-text="sw.data.buttons.map(b => `${b.button}${b.function != null ? ' ' + b.function : ''} → ${profileName(b.profile_id)}`).join(', ') || 'keine'"></dd>
           <dt>Auto-Scan</dt><dd x-text="sw.data.paper_trigger.enabled ? profileName(sw.data.paper_trigger.profile_id) : 'aus'"></dd>
           <dt>Overrides</dt><dd x-text="Object.entries(sw.data.overrides.device_options).map(([k, v]) => k + '=' + v).join(', ') || 'keine'"></dd>
@@ -638,7 +682,7 @@
       </div>
     </div>
     <div class="sheet-foot">
-      <button class="btn" @click="sw.step--" x-show="sw.step > 1 && !(sw.edit && sw.step === 2)">Zurück</button>
+      <button class="btn" @click="sw.step--" x-show="sw.step > 1">Zurück</button>
       <span class="spacer"></span>
       <button class="btn" @click="saveScanner()" x-show="sw.edit && sw.step < 5">Speichern</button>
       <button class="btn primary" @click="sw.step++" x-show="sw.step > 1 && sw.step < 5" :disabled="!sw.data.name">Weiter</button>

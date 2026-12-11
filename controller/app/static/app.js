@@ -267,7 +267,7 @@ function app() {
     spLabel(t) {
       const sc = this.scannerById(t.config.scanner_id);
       if (!sc) return 'Scanner fehlt';
-      const short = { ready: 'bereit', standby: 'Standby', busy: 'scannt …', off: 'aus', unknown: 'Agent offline', error: 'Fehler' }[sc.status.state] || '';
+      const short = { ready: 'bereit', standby: 'Standby', busy: 'scannt …', off: 'aus', unknown: 'Agent offline', error: 'Fehler', moved: 'anderer Agent' }[sc.status.state] || '';
       return `${sc.name} · ${short}`;
     },
     profileById(id) { return this.profiles.find(p => p.id == id); },
@@ -392,15 +392,17 @@ function app() {
     pwVisibleSteps() { return this.pwSteps().map((n, i) => ({ n, i: i + 1 })).filter(x => x.i !== 3 || this.pwNeedsBlank()); },
     pwStepPos() { const v = this.pwVisibleSteps(); return { pos: v.findIndex(x => x.i === this.pw.step) + 1, total: v.length }; },
     unconfiguredDevices() {
-      const used = new Set(this.status.scanners.map(s => s.agent_id + '|' + s.device));
+      const used = new Set(this.status.scanners.filter(s => !this.sw || s.id !== this.sw.id).map(s => s.agent_id + '|' + s.device));
       const out = [];
       for (const a of this.status.agents) for (const d of a.devices || [])
         out.push({ agent: a, dev: d, used: used.has(a.id + '|' + d.name) });
       return out;
     },
     pickDevice(a, d) {
+      const multi = this.status.agents.length > 1;
       Object.assign(this.sw.data, { agent_id: a.id, device: d.name, vendor: d.vendor, model: d.model,
-        name: this.sw.data.name || `${d.vendor} ${d.model}`.trim() });
+        name: this.sw.data.name || (`${d.vendor} ${d.model}`.trim() + (multi ? ` (${a.display})` : '')) });
+      this.sw.options = null;
       this.sw.step = 2; this.loadScannerOptions(true);
     },
     async loadScannerOptions(request = false) {
@@ -452,6 +454,31 @@ function app() {
       await this.run(() => api(`/api/scanners/${sc.id}`, { method: 'DELETE' }), 'Entfernt');
       this.loadStatus();
     },
+    agentGroups() {
+      // Scanner nach Agent (= Raspberry Pi / Standort) gruppieren, inkl. noch nicht eingerichteter Geräte
+      const groups = this.status.agents.map(a => ({
+        agent: a, scanners: this.status.scanners.filter(sc => sc.agent_id === a.id),
+        free: (a.devices || []).filter(d => !this.status.scanners.some(sc => sc.agent_id === a.id && sc.device === d.name)),
+      }));
+      const known = new Set(this.status.agents.map(a => a.id));
+      const orphan = this.status.scanners.filter(sc => !known.has(sc.agent_id));
+      if (orphan.length) groups.push({ agent: null, scanners: orphan, free: [] });
+      return groups;
+    },
+    agentDisplay(id) { const a = this.status.agents.find(a => a.id === id); return a ? a.display : id; },
+    async renameNode(n) {
+      const label = prompt(`Bezeichnung/Standort für „${n.name}“ (leer = Name des Agents):`, n.label || '');
+      if (label === null) return;
+      await this.run(() => api(`/api/nodes/${encodeURIComponent(n.id)}`, { method: 'PATCH', body: { label } }), 'Gespeichert');
+      this.loadStatus();
+    },
+    async moveScanner(sc, agentId, device = null) {
+      const target = this.agentDisplay(agentId);
+      if (!confirm(`„${sc.name}“ inkl. Tastenbelegung an Agent „${target}“ umziehen?`)) return;
+      await this.run(() => api(`/api/scanners/${sc.id}/move`, { method: 'POST', body: { agent_id: agentId, device } }), 'Scanner umgezogen');
+      this.loadStatus();
+    },
+    setupDevice(a, d) { this.newScannerWizard(); this.pickDevice(a, d); },
     async discover(agent) { await this.run(() => api(`/api/agents/${encodeURIComponent(agent.id)}/discover`, { method: 'POST' }), 'Suche gestartet'); },
 
     // ------------------------------------------------------ Profil-Wizard
@@ -565,7 +592,7 @@ function app() {
     },
     agentCompose() {
       const url = location.origin;
-      return `services:\n  agent:\n    image: ghcr.io/andrem1987/smart-scan-agent:latest\n    restart: unless-stopped\n    privileged: true            # USB-Zugriff auf Scanner\n    volumes:\n      - /dev/bus/usb:/dev/bus/usb\n      - /run/udev:/run/udev:ro\n      - ./spool:/spool\n    environment:\n      CONTROLLER_URL: ${url}\n      NODE_TOKEN: ${this.setup ? this.setup.node_token : '…'}\n      AGENT_NAME: scanner-pi`;
+      return `services:\n  agent:\n    image: ghcr.io/andrem1987/smart-scan-agent:latest\n    restart: unless-stopped\n    privileged: true            # USB-Zugriff auf Scanner\n    volumes:\n      - /dev/bus/usb:/dev/bus/usb\n      - /run/udev:/run/udev:ro\n      - ./spool:/spool\n    environment:\n      CONTROLLER_URL: ${url}\n      NODE_TOKEN: ${this.setup ? this.setup.node_token : '…'}\n      AGENT_NAME: buero-pi        # pro Pi ein eigener Name`;
     },
     processorCompose() {
       const url = location.origin;
