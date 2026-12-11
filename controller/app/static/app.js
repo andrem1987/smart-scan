@@ -322,6 +322,8 @@ function app() {
     // Freies Ziehen im Bearbeitungsmodus (Maus und Touch über Pointer Events)
     startDrag(ev, t) {
       if (!this.editMode || (ev.button !== undefined && ev.button > 0) || ev.target.closest('.tile-tools, .tile-edit, .tile-resize')) return;
+      // Touch: nur über den Griff verschieben – sonst ließe sich im Bearbeitungsmodus nicht scrollen
+      if (ev.pointerType && ev.pointerType !== 'mouse' && !ev.target.closest('.tile-grip')) return;
       const el = ev.currentTarget, r = el.getBoundingClientRect();
       ev.preventDefault();
       const d = { t, el, grabX: ev.clientX - r.left, grabY: ev.clientY - r.top, sx: ev.clientX, sy: ev.clientY,
