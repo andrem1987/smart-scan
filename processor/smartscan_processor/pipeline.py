@@ -316,6 +316,9 @@ class Pipeline:
         img = cv2.imread(p["file"], cv2.IMREAD_UNCHANGED)
         if img.ndim == 3 and img.shape[2] == 4:
             img = cv2.cvtColor(img, cv2.COLOR_BGRA2BGR)
+        scan = self.settings.get("scan", {})
+        if scan.get("paper") in PAPER_HEIGHT_MM:
+            img = trim_bottom(img, dpi, PAPER_HEIGHT_MM[scan["paper"]])
         out_base = os.path.join(self.work, f"page_{p['index']:04d}")
         q = int(proc.get("jpeg_quality") or 80)
         is_bilevel = img.ndim == 2 and len(np.unique(img[::17, ::17])) <= 2
@@ -358,6 +361,29 @@ class Pipeline:
 
 
 EXPORT_FORMATS = ("pdf", "tiff", "jpg", "png", "txt")
+PAPER_HEIGHT_MM = {"A4": 297, "A5": 210, "A6": 148, "Letter": 279.4, "Legal": 355.6}
+
+
+def trim_bottom(img: np.ndarray, dpi: int, nominal_mm: float) -> np.ndarray:
+    """Leere Zugabe unter dem Nennformat entfernen.
+
+    Der Agent scannt feste Formate mit etwas Zugabe (damit nichts abgeschnitten wird).
+    Ist der Bereich unterhalb des Nennformats leer (Hintergrund), wird auf das Nennformat
+    gekürzt; steht dort Inhalt, bleibt er bis zur letzten beschriebenen Zeile erhalten."""
+    px_mm = dpi / 25.4
+    h = img.shape[0]
+    nominal = int(round(nominal_mm * px_mm))
+    if h <= nominal + int(1 * px_mm):
+        return img
+    g = img if img.ndim == 2 else cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    tail = g[nominal:, int(3 * px_mm): g.shape[1] - int(3 * px_mm)]   # seitliche Ränder ignorieren
+    ref = np.median(g[max(0, nominal - int(20 * px_mm)):nominal])        # Papierhelligkeit kurz vor dem Ende
+    dark = (tail.astype(np.int16) < ref - 60).mean(axis=1)               # Anteil dunkler Pixel je Zeile
+    rows = np.where(dark > 0.002)[0]
+    if rows.size == 0:
+        return img[:nominal]
+    end = min(h, nominal + int(rows.max() + 1 * px_mm))
+    return img[:end]
 
 
 def first_line(text: str, max_len: int = 60) -> str:

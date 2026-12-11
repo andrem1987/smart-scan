@@ -760,6 +760,12 @@
             <label class="field"><span>Kontrast (−127…127)</span><input class="input" type="number" inputmode="numeric" min="-127" max="127" x-model="pw.data.settings.scan.contrast"></label>
             <label class="field" x-show="pw.data.settings.scan.color === 'lineart'"><span>Schwellwert (0…255)</span><input class="input" type="number" min="0" max="255" x-model="pw.data.settings.scan.threshold" placeholder="Gerät"></label>
           </div>
+          <div x-show="pw.data.settings.scan.paper !== 'auto'">
+            <label class="switch first"><span><b>Papierende automatisch erkennen</b><small>Der Scanner stoppt am tatsächlichen Blattende (Option <code>ald</code>) – nichts wird abgeschnitten, keine Leerfläche unten.</small></span>
+              <input type="checkbox" x-model="pw.data.settings.scan.auto_length"></label>
+            <label class="field"><span>Zugabe unten (mm)</span><input class="input" type="number" min="0" max="50" step="1" x-model.number="pw.data.settings.scan.extra_length_mm">
+              <small>Scanbereich wird um diesen Wert länger als das Format, damit schräg oder spät eingezogene Blätter vollständig erfasst werden. Standard 10 mm.</small></label>
+          </div>
           <div class="grp">Geräte-Optionen</div>
           <p class="small muted">Werden nur gesetzt, wenn der jeweilige Scanner die Option kennt.</p>
           <div class="edit-rows">

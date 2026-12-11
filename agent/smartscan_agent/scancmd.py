@@ -131,17 +131,25 @@ def build(device: str, scan: dict, options: list[dict], out_pattern: str, fmt: s
                 cmd += [flag, _fmt(opts[n]["range"]["max"])]
     else:
         w, h = PAPER.get(paper, PAPER["A4"])
+        # Zugabe unten: Blätter laufen nie millimetergenau ein – exakt 297 mm schneidet unten ab.
+        extra = float(scan.get("extra_length_mm", 10) or 0)
+        auto_len = scan.get("auto_length", True) and has("ald")
+        if auto_len:
+            setopt("ald", True)   # Scanner erkennt das Papierende → keine Zugabe-Leerfläche, nichts abgeschnitten
+            info["auto_length"] = True
+        h_scan = h + extra
         if has("page-width"):
             setopt("page-width", w)
         if has("page-height"):
-            setopt("page-height", h)
+            setopt("page-height", h_scan)
         if has("tl-x"):
             setopt("tl-x", 0)
             setopt("tl-y", 0)
         if has("br-x"):
             cmd += ["-x", _fmt(_clamp(opts["br-x"], w))]
         if has("br-y"):
-            cmd += ["-y", _fmt(_clamp(opts["br-y"], h))]
+            cmd += ["-y", _fmt(_clamp(opts["br-y"], h_scan))]
+        info["scan_height_mm"] = h_scan
 
     # Helligkeit / Kontrast / Schwelle
     for name in ("brightness", "contrast"):

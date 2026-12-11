@@ -25,6 +25,8 @@ DEFAULT_SETTINGS = {
         "resolution": 300,
         "duplex": "auto",           # simplex | duplex | auto
         "paper": "A4",              # A4 | A5 | A6 | Letter | Legal | auto
+        "extra_length_mm": 10,      # Zugabe unten bei festen Formaten (Einzug ist nie millimetergenau)
+        "auto_length": True,        # Papierende vom Scanner erkennen lassen (ald), wenn verfügbar
         "brightness": 0,
         "contrast": 0,
         "threshold": None,          # nur Hardware-Lineart
@@ -84,6 +86,8 @@ def normalize(settings: dict) -> dict:
     s = merge(DEFAULT_SETTINGS, settings or {})
     sc = s["scan"]
     sc["resolution"] = int(sc.get("resolution") or 300)
+    sc["extra_length_mm"] = max(0.0, min(50.0, float(sc.get("extra_length_mm") if sc.get("extra_length_mm") not in (None, "") else 10)))
+    sc["auto_length"] = bool(sc.get("auto_length", True))
     for k in ("brightness", "contrast"):
         sc[k] = max(-127, min(127, int(sc.get(k) or 0)))
     if sc["color"] not in ("bw", "gray", "color", "lineart", "halftone"):
