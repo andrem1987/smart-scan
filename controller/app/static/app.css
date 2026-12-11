@@ -266,9 +266,9 @@ textarea.input { min-height: 96px; font-family: var(--mono); font-size: .85rem; 
 @media (max-width: 480px) { .kv-list { grid-template-columns: minmax(0, 1fr); gap: 0; } .kv-list > dd { margin-bottom: 8px; } }
 .edit-rows { display: grid; gap: 8px; }
 .edit-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 38px; gap: 8px; align-items: center; }
-.edit-row.r4 { grid-template-columns: minmax(0, 1fr) 90px minmax(0, 1.4fr) 38px; }
+.edit-row.r4 { grid-template-columns: minmax(0, 1fr) 118px minmax(0, 1.4fr) 38px; }
 @media (max-width: 520px) {
-  .edit-row.r4 { grid-template-columns: minmax(0, 1fr) 80px 38px; }
+  .edit-row.r4 { grid-template-columns: minmax(0, 1fr) 110px 38px; }
   .edit-row.r4 > :nth-child(3) { grid-column: 1 / 3; grid-row: 2; }
   .edit-row.r4 > :nth-child(4) { grid-row: 1 / 3; grid-column: 3; align-self: center; }
   .edit-row.r4 { padding-bottom: 8px; border-bottom: 1px dashed var(--line); }
@@ -429,3 +429,10 @@ table.plain th { color: var(--ink-2); font-weight: 650; font-size: .76rem; }
 .pick.check .box svg { width: 14px; height: 14px; stroke-width: 3; }
 .pick.check[aria-pressed="true"] .box { border: 0; background: var(--accent); }
 .pick small { overflow-wrap: anywhere; }
+
+.map-head { display: grid; grid-template-columns: minmax(0, 1fr) 118px minmax(0, 1.4fr) 38px; gap: 8px; padding: 0 2px 4px; font-size: .74rem; font-weight: 700; color: var(--ink-2); text-transform: uppercase; letter-spacing: .04em; }
+@media (max-width: 520px) { .map-head { display: none; } }
+.edit-row.dup .input { border-color: var(--minus); box-shadow: inset 0 0 0 1px var(--minus); }
+.edit-row.draft .input { border-style: dashed; background: transparent; }
+.draft-hint { width: 38px; height: 38px; display: grid; place-items: center; color: var(--ink-2); opacity: .6; }
+.draft-hint svg { width: 18px; height: 18px; }

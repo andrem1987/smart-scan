@@ -617,6 +617,25 @@ function app() {
     swHasFunction() { return ((this.sw.options || {}).options || []).some(o => o.name === 'function'); },
     swSensors() { return ((this.sw.options || {}).options || []).filter(o => o.sensor); },
     swSettable() { return ((this.sw.options || {}).options || []).filter(o => !o.sensor && o.type !== 'group' && o.type !== 'button'); },
+    commitDraftMapping() {
+      const m = this.sw.manual;
+      if (!m.button || !m.profile_id) return;
+      const f = m.function === '' || m.function === null || m.function === undefined ? null : +m.function;
+      const ex = this.sw.data.buttons.find(b => b.button === m.button && (b.function ?? null) === f);
+      if (ex) { ex.profile_id = +m.profile_id; this.toast(`Belegung ${m.button} / ${this.functionLabel(f)} aktualisiert`); }
+      else this.sw.data.buttons.push({ button: m.button, function: f, profile_id: +m.profile_id });
+      this.sw.manual = { button: m.button, function: '', profile_id: '' };   // neue leere Zeile
+    },
+    isDuplicateMapping(b) {
+      const f = b.function ?? null;
+      return this.sw.data.buttons.filter(x => x.button === b.button && (x.function ?? null) === f).length > 1;
+    },
+    swButtonOptions(current) { const o = this.swButtons(); return o.includes(current) ? o : [current, ...o]; },
+    functionOptions(current) {
+      const o = [...this.FUNCTION_CHOICES];
+      if (current !== null && current !== undefined && current !== '' && !o.includes(+current)) o.push(+current);
+      return o;
+    },
     addMapping(button, func, profile_id) {
       if (!profile_id) return this.toast('Bitte ein Profil wählen', 'error');
       const f = (func === '' || func === null || func === undefined) ? null : +func;
@@ -635,7 +654,11 @@ function app() {
       this.sw.overrideKey = ''; this.sw.overrideVal = '';
     },
     async saveScanner() {
+      this.commitDraftMapping();
+      if (this.sw.overrideKey && this.sw.overrideVal !== '') this.addOverride();
+      if (this.sw.data.buttons.some(b => this.isDuplicateMapping(b))) return this.toast('Doppelte Tastenbelegung – bitte korrigieren', 'error');
       const d = clone(this.sw.data);
+      d.buttons = d.buttons.map(b => ({ button: b.button, function: b.function === '' || b.function === undefined ? null : b.function, profile_id: +b.profile_id }));
       if (d.paper_trigger) d.paper_trigger.profile_id = d.paper_trigger.profile_id ? +d.paper_trigger.profile_id : null;
       d.default_profile_id = d.default_profile_id ? +d.default_profile_id : null;
       const r = await this.run(() => this.sw.edit
@@ -781,6 +804,7 @@ function app() {
       if (i >= 0) a.splice(i, 1); else a.push(id);
     },
     async saveProfile() {
+      if (this.pw.devKey && this.pw.devVal !== '') this.addDevOpt();
       const d = clone(this.pw.data);
       const s = d.settings;
       s.scan.resolution = +s.scan.resolution; s.scan.brightness = +s.scan.brightness || 0; s.scan.contrast = +s.scan.contrast || 0;
