@@ -14,6 +14,7 @@ Netzwerk-Scanlösung für Dokumentenscanner (entwickelt für den **Fujitsu fi-61
 Alle drei Dienste sind eigene Container. Sie können zusammen auf einem Gerät laufen (`docker-compose.yml`) oder beliebig verteilt werden (`deploy/*`). Agents und Processoren melden sich selbst beim Controller an – es muss nur `CONTROLLER_URL` und `NODE_TOKEN` stimmen.
 
 📖 **[Installationsanleitung](docs/anleitung.md)** – Betrieb auf einem Gerät und verteilt auf drei Geräte.
+🔄 **[Ablauf eines Scans](docs/ablauf.md)** – vom Tastendruck bis zur Ablage, Schritt für Schritt.
 🖨️ **[SANE-Backends](docs/sane-backends.md)** – welcher Treiber für welchen Scanner (Fujitsu, Canon, Epson, HP, Netzwerkgeräte …).
 
 ## Funktionen
