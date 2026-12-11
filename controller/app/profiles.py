@@ -52,7 +52,8 @@ DEFAULT_SETTINGS = {
     "processing": {
         "ocr": True,
         "languages": "deu+eng",
-        "edges": True,              # Scannerhintergrund an den Blatträndern entfernen
+        "edges": True,
+        "white_balance": True,      # Farbstich (z. B. blau) bei Farbscans automatisch entfernen              # Scannerhintergrund an den Blatträndern entfernen
         "deskew": True,
         "rotate": True,
         "clean": False,

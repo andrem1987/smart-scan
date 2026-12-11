@@ -328,6 +328,11 @@ class Pipeline:
         edge = {}
         if proc.get("edges", True):
             img = clean_edges(img, dpi, edge)   # Scannerhintergrund hinter dem Blattende / an den Seitenkanten entfernen
+        if img.ndim == 3 and color == "color" and proc.get("white_balance", True):
+            img, paper_rgb = white_balance(img)
+            if paper_rgb:
+                log.info("Seite %s: Weißabgleich, Papier war RGB %s", p["index"], paper_rgb)
+                p["white_balance"] = paper_rgb
         if proc.get("deskew", True):
             # Eigene Schräglagen-Korrektur vor OCR (vor dem Zuschnitt: die Überlänge gibt Spielraum)
             if self._deskewer is None:
@@ -460,6 +465,28 @@ def save_multipage_tiff(pages: list, path: str, dpi: int):
     # 1-Bit: CCITT G4 (sehr klein), sonst verlustfrei mit Deflate
     comp = "group4" if all(i.mode == "1" for i in conv) else "tiff_adobe_deflate"
     conv[0].save(path, "TIFF", save_all=True, append_images=conv[1:], compression=comp, dpi=(dpi, dpi))
+
+
+def white_balance(img: np.ndarray, max_cast: float = 0.25) -> tuple[np.ndarray, tuple | None]:
+    """Farbstich entfernen: Papierfarbe messen und die Kanäle so skalieren, dass das Papier neutral
+    wird (diagonale Korrektur nach von Kries – Schwarz bleibt Schwarz, Farben bleiben gesättigt).
+
+    Papier = hellste 30 % der Seite. Korrigiert wird nur, wenn das Papier hell ist und der Stich
+    höchstens max_cast beträgt – deutlich farbiges Papier (gelb, rosa …) bleibt unverändert."""
+    if img.ndim != 3:
+        return img, None
+    small = img[::4, ::4].reshape(-1, 3).astype(np.float32)
+    lum = small.mean(axis=1)
+    paper = np.median(small[lum >= np.percentile(lum, 70)], axis=0)   # BGR
+    lo, hi = float(paper.min()), float(paper.max())
+    if lo < 140 or hi / max(lo, 1) - 1 < 0.015 or hi / lo - 1 > max_cast:
+        return img, None
+    gains = hi / paper
+    lut = np.stack([np.clip(np.arange(256) * gk, 0, 255) for gk in gains], axis=1).astype(np.uint8)  # 256×3
+    out = np.empty_like(img)
+    for c in range(3):
+        out[..., c] = cv2.LUT(img[..., c], lut[:, c])
+    return out, tuple(int(v) for v in paper[::-1])   # Papierfarbe als RGB (für das Protokoll)
 
 
 def clean_edges(img: np.ndarray, dpi: int, info: dict | None = None) -> np.ndarray:
