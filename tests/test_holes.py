@@ -104,3 +104,23 @@ def test_double_hole_touching_vertical_text_column():
     assert out[int(106.5 * MM):int(110.5 * MM), int(12 * MM):int(16 * MM)].min() > 200   # Loch weg
     far = slice(int(70 * MM), int(95 * MM)), slice(x0, x0 + rot.shape[1])
     assert np.array_equal(out[far], img[far])                                          # Schrift unverändert
+
+
+def test_bold_logo_letters_at_top_are_not_holes():
+    for color in ((40, 40, 160), (60, 60, 60)):   # rot und grau
+        img = cv2.cvtColor(blank(), cv2.COLOR_GRAY2BGR)
+        for x_mm, top_mm in ((120, 6), (95, 9), (25, 7)):   # links: üblicher Heftrand
+            cv2.putText(img, "BAU KING", (int(x_mm * MM), int((top_mm + 9) * MM)), cv2.FONT_HERSHEY_DUPLEX, 4.2, color, 36)
+            cv2.putText(img, "BAU", (int(x_mm * MM), int((top_mm + 20) * MM)), cv2.FONT_HERSHEY_TRIPLEX, 3.0, color, 28)
+        assert find_holes(img, DPI) == []
+        assert find_holes(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), DPI) == []
+
+
+def test_landscape_punched_pair_at_top():
+    img = blank()
+    for x in (65, 145):          # 2-fach, 80 mm Abstand, an der oberen Kante
+        hole(img, x, 12)
+    assert len(find_holes(img, DPI)) == 2
+    img = blank()
+    hole(img, 65, 12)            # einzelner runder Fleck oben → kein Loch
+    assert find_holes(img, DPI) == []

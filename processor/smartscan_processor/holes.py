@@ -13,6 +13,10 @@ Erkennung je Fleck, dessen Mitte 6–18 mm vom nächsten Blattrand liegt:
      Kreise um alle Mittelachsen-Punkte nachzeichnen und mit dem Fleck vergleichen
      (Überdeckung ≥ 85 %). Ein Loch, zwei oder drei überlappende Löcher passen, ein
      gefülltes Quadrat, ein Balken, ein Logo oder Text nicht.
+Zusätzliche Sicherungen gegen Fehltreffer: Lochfarbe grau (nicht farbig), frei stehend (keine
+dicken Formen im Umfeld), oben/unten nur paarweise im Lochabstand. Grenze: Ein fetter, runder
+Buchstabe oder Punkt mitten in der Lochzone (Mitte 6–18 mm vom linken/rechten Rand) kann weiterhin
+als Loch gelten – dort steht bei abgehefteten Dokumenten üblicherweise nichts.
 Entfernt wird mit der umgebenden Papierfarbe – überdeckt ein Loch eine Linie, wird sie weitergeführt.
 """
 from __future__ import annotations
@@ -62,13 +66,35 @@ def find_holes(img: np.ndarray, dpi: int) -> list[dict]:
             cx, cy = x + bw // 2, y + bh // 2
             if any(0 <= cy - f["y"] < f["h"] and 0 <= cx - f["x"] < f["w"] and f["mask"][cy - f["y"], cx - f["x"]] for f in found):
                 continue   # schon im ersten Durchgang gefunden
-            hit = _check_blob(cnt, g, mm)
+            hit = _check_blob(cnt, g, mm, img)
             if hit:
                 found.append(hit)
-    return found
+    return _plausible_layout(found, w, h, mm)
 
 
-def _check_blob(cnt, g: np.ndarray, mm: float) -> dict | None:
+def _plausible_layout(found: list[dict], w: int, h: int, mm: float) -> list[dict]:
+    """Links/rechts (übliche Heftkante, Rückseiten rechts) genügt ein einzelnes Loch. Oben/unten
+    (quer gelochte Blätter) nur, wenn ein zweites Loch an derselben Kante im typischen Abstand
+    liegt (2-fach 80 mm, 4-fach 21–80 mm) – ein einzelner runder Fleck oben ist meist ein Logo."""
+    def edge(f):
+        cx, cy = f["x"] + f["w"] / 2, f["y"] + f["h"] / 2
+        d = {"left": cx, "right": w - cx, "top": cy, "bottom": h - cy}
+        return min(d, key=d.get), cx, cy
+    info = [(f, *edge(f)) for f in found]
+    keep = []
+    for f, e, cx, cy in info:
+        if e in ("left", "right"):
+            keep.append(f)
+            continue
+        partners = [cx2 for f2, e2, cx2, _ in info if f2 is not f and e2 == e and 18 * mm <= abs(cx2 - cx) <= 130 * mm]
+        if partners:
+            keep.append(f)
+        else:
+            log.debug("Einzelner Kandidat am %s Rand verworfen (vermutlich Logo/Bild)", "oberen" if e == "top" else "unteren")
+    return keep
+
+
+def _check_blob(cnt, g: np.ndarray, mm: float, img: np.ndarray) -> dict | None:
     h, w = g.shape
     rmin, rmax = R_MIN_MM * mm, R_MAX_MM * mm
     x, y, bw, bh = cv2.boundingRect(cnt)
@@ -112,6 +138,26 @@ def _check_blob(cnt, g: np.ndarray, mm: float) -> dict | None:
         if not _hole_with_text(gsub, comp, recon, inter, mm):
             return None
         removal = recon   # nur das Loch entfernen, die Schrift bleibt
+    # Ein Loch steht frei: im Ring um das Loch höchstens dünne Schrift, keine dicken Formen
+    # (Nachbarbuchstaben eines fetten Logos, Balken, Bildkanten)
+    gsub = g[y0:y1, x0:x1]
+    k_in = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (max(3, int(1.6 * mm)) | 1,) * 2)
+    k_out = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (max(5, int(6 * mm)) | 1,) * 2)
+    rec_u8 = recon.astype(np.uint8)
+    ann = (cv2.dilate(rec_u8, k_out) & ~cv2.dilate(rec_u8, k_in)).astype(bool)
+    ann &= ~removal.astype(bool) if removal is not comp else ~comp.astype(bool)
+    dark_ann = ((gsub < _paper_level(g) - 35) & ann).astype(np.uint8)
+    k_thick = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (max(3, int(1.2 * mm)) | 1,) * 2)
+    thick_ann = cv2.morphologyEx(dark_ann, cv2.MORPH_OPEN, k_thick).sum() / max(1, int(ann.sum()))
+    log.debug("  dicke Formen im Umfeld: %.2f", thick_ann)
+    if thick_ann > 0.12:
+        return None
+    if img.ndim == 3:
+        # Löcher zeigen den grauen Scannerhintergrund – farbige Flecken (Logos, Stempel) sind keine
+        sub = img[y0:y1, x0:x1].astype(np.int16)
+        sat = (sub.max(axis=2) - sub.min(axis=2))[recon.astype(bool)]
+        if sat.size and float(np.median(sat)) > 35:
+            return None
     n_circ = max(1, int(round(removal.sum() / (np.pi * r * r))))
     if n_circ > 4:
         return None
@@ -134,6 +180,13 @@ def _hole_with_text(g: np.ndarray, comp: np.ndarray, recon: np.ndarray, inter: i
     inside, outside = g[core].astype(np.float32), g[rest].astype(np.float32)
     log.debug("  Loch: Median %.0f Streuung %.1f | Rest: Median %.0f Streuung %.1f (%d px)",
               np.median(inside), inside.std(), np.median(outside), outside.std(), outside.size)
+    # Der Rest muss aus dünnen Strichen bestehen (kleine Schrift). Dicke Balken – etwa der Rest
+    # eines Logobuchstabens, in dessen Rundung ein Lochkreis passt – sprechen gegen ein Loch.
+    ko = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (max(3, int(1.2 * mm)) | 1,) * 2)
+    thick = cv2.morphologyEx((rest & (g < np.percentile(g, 98) - 35)).astype(np.uint8), cv2.MORPH_OPEN, ko).sum()
+    log.debug("  dicker Anteil im Rest: %.2f", thick / max(1, rest.sum()))
+    if thick > 0.2 * rest.sum():
+        return False
     tone_ok = inside.std() <= 28 and (abs(float(np.median(outside)) - float(np.median(inside))) > 25
                                       or outside.std() > 1.5 * inside.std() + 12)
     # Schrift hängt einseitig am Loch; bei einem Quadrat o. ä. liegen die Überstände ringsum
