@@ -279,9 +279,10 @@
   <section x-show="route === 'jobs'" @pointerdown.window="swipeOpen && !$event.target.closest('.swipe.open') && (swipeOpen = null)">
     <div class="list" x-show="jobs.length">
       <template x-for="j in jobs" :key="j.id">
-        <div class="swipe" :class="{ open: swipeOpen === j.id }">
+        <div class="swipe" :class="{ open: swipeOpen === j.id, deletable: !active(j) }">
         <button type="button" class="swipe-del" @click="swipeDelete(j)" :tabindex="swipeOpen === j.id ? 0 : -1" aria-label="Job löschen">
           <span x-html="ic('trash')" style="display:contents"></span><span>Löschen</span></button>
+        <button type="button" class="swipe-hint" x-show="!active(j) && swipeOpen !== j.id" @click.stop="swipeOpen = j.id" title="Löschen …" aria-label="Löschen anzeigen" x-html="ic('trash')"></button>
         <a class="row swipe-row" :href="'#job/' + j.id" @pointerdown="swipeStart($event, j)" @click="swipeClick($event, j)" draggable="false">
           <span class="ico tint" :style="`--tc:${STATE_TINT[j.state]}`" x-html="ic(j.state === 'done' ? 'check' : (['failed','cancelled'].includes(j.state) ? 'x' : (j.state === 'partial' ? 'cloud' : 'activity')))"></span>
           <span class="main"><strong x-text="j.profile_name"></strong>
@@ -1123,6 +1124,6 @@
 </template>
 
 <div class="lightbox" x-show="zoomSrc" x-cloak @click="zoomSrc = null"><img :src="zoomSrc || ''" alt=""></div>
-<div class="toasts"><template x-for="t in toasts" :key="t.id"><div class="toast" :class="t.kind" x-text="t.msg"></div></template></div>
+<div class="toasts" role="status" aria-live="polite"><template x-for="t in toasts" :key="t.id"><div class="toast" :class="t.kind" x-text="t.msg"></div></template></div>
 </body>
 </html>

@@ -418,8 +418,12 @@ html:has(.sheet-bg) { overflow: hidden; }
 .mark .logo svg { width: 28px; height: 28px; }
 .mark span { font-family: var(--font); font-weight: 800; font-size: 1.3rem; }
 .login h1 { font-size: 2rem; margin-bottom: 6px; }
-.toasts { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(22px + env(safe-area-inset-bottom)); z-index: 100; display: grid; gap: 8px; width: min(440px, calc(100vw - 24px)); }
-.toast { background: var(--ink); color: var(--bg); padding: 11px 16px; border-radius: 14px; box-shadow: 0 10px 30px -10px rgba(0,0,0,.45); font-size: .92rem; animation: sheet-in .2s ease-out; }
+/* Meldungen oben unter der Kopfzeile – verdecken keine Listeneinträge und blockieren keine Klicks */
+.toasts { position: fixed; left: 50%; transform: translateX(-50%); top: calc(70px + env(safe-area-inset-top)); z-index: 100; display: grid; gap: 8px;
+  width: min(440px, calc(100vw - 24px)); pointer-events: none; }
+.toast { background: var(--ink); color: var(--bg); padding: 11px 16px; border-radius: 14px; box-shadow: 0 10px 30px -10px rgba(0,0,0,.45); font-size: .92rem;
+  animation: toast-in .2s ease-out; pointer-events: none; }   /* Klicks gehen durch – verdeckt nie etwas Bedienbares */
+@keyframes toast-in { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: none; } }
 .toast.error { background: var(--minus); color: #fff; }
 .lightbox { position: fixed; inset: 0; background: rgba(0,0,0,.85); display: flex; align-items: center; justify-content: center; z-index: 90; cursor: zoom-out; padding: 10px; }
 .lightbox img { max-width: 100%; max-height: 100%; background: #fff; border-radius: 6px; }
@@ -539,6 +543,15 @@ details.adv[open] { padding-bottom: 12px; }
 .swipe-del { position: absolute; top: 0; right: 0; bottom: 0; width: 96px; border: 0; background: var(--minus); color: #fff; font: inherit; font-size: .8rem; font-weight: 700;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; cursor: pointer; }
 .swipe-del svg { width: 20px; height: 20px; }
+/* Desktop: Papierkorb beim Überfahren der Zeile */
+.swipe-hint { display: none; }
+@media (hover: hover) and (pointer: fine) {
+  .swipe-hint { display: grid; place-items: center; position: absolute; right: 10px; top: 50%; transform: translateY(-50%); z-index: 2; width: 34px; height: 34px;
+    border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--minus); cursor: pointer; opacity: 0; transition: opacity .12s; }
+  .swipe-hint svg { width: 17px; height: 17px; }
+  .swipe.deletable:hover .swipe-hint, .swipe-hint:focus-visible { opacity: 1; }
+  .swipe.deletable:not(.open):hover > .row .end { visibility: hidden; }
+}
 
 /* Scanner-Seite: Agent-Karte mit Scanner-Zeilen */
 .agent-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-l); overflow: hidden; }
