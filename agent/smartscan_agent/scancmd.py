@@ -2,7 +2,6 @@
 Optionen, die das jeweilige Gerät tatsächlich anbietet."""
 from __future__ import annotations
 
-import os
 import re
 import shlex
 
@@ -42,9 +41,6 @@ def inactive_option(stderr: str) -> str | None:
     m = INACTIVE_RE.search(stderr or "")
     return m.group(1) if m else None
 
-
-# Nachgelegte Blätter nicht an einen laufenden Scan anhängen (erzwingt buffermode=Off).
-STOP_ON_EMPTY_FEEDER = os.environ.get("STOP_ON_EMPTY_FEEDER", "1").lower() not in ("0", "false", "no")
 
 SRC_DUPLEX = ["ADF Duplex", "Duplex", "ADF Duplex/Both", "Automatic Document Feeder Duplex"]
 SRC_SIMPLEX = ["ADF Front", "ADF", "Automatic Document Feeder", "ADF Simplex", "Document Feeder"]
@@ -198,16 +194,7 @@ def build(device: str, scan: dict, options: list[dict], out_pattern: str, fmt: s
         setopt("threshold", scan["threshold"])
 
     # Geräte-spezifische Optionen (nur wenn vorhanden)
-    dev_opts = dict(scan.get("device_options") or {})
-    if STOP_ON_EMPTY_FEEDER and has("buffermode"):
-        # Mit Zwischenspeicher liest der Scanner Blätter voraus; der Pi holt sie danach noch ab.
-        # Ein in dieser Zeit neu eingelegtes Blatt würde an den laufenden Scan angehängt.
-        # Ohne Zwischenspeicher zieht der Scanner ein Blatt erst auf Anforderung ein – ist der
-        # Einzug nach dem letzten Blatt leer, endet der Scan sofort.
-        if str(dev_opts.get("buffermode", "")).lower() == "on":
-            info["notes"] = info.get("notes", []) + ["buffermode aus, damit nachgelegte Blätter nicht in diesen Scan rutschen"]
-        dev_opts["buffermode"] = "Off"
-    for name, value in dev_opts.items():
+    for name, value in (scan.get("device_options") or {}).items():
         if value in (None, ""):
             continue
         if name == "swskip":

@@ -191,8 +191,6 @@ class DeviceWorker(threading.Thread):
                 log.info("Scan %s: automatische Längenerkennung aktiv → TIFF statt PNG", job_id[:8])
             for w in warnings:
                 self._report(job_id, "scanning", f"Hinweis: {w}", level="warning")
-            for n in info.get("notes", []):
-                self._report(job_id, "scanning", f"Hinweis: {n}")
             if info.get("skipped_options"):
                 self._report(job_id, "scanning", "Vom Gerät nicht unterstützt, übersprungen: "
                              + ", ".join(info["skipped_options"]), level="warning")
