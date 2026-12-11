@@ -419,3 +419,13 @@ table.plain th { color: var(--ink-2); font-weight: 650; font-size: .76rem; }
   font-family: var(--mono); font-size: 1.5rem; font-weight: 700; box-shadow: inset 0 0 0 2px #1d3b2c; letter-spacing: .02em; flex: none; }
 .fn-display.sm { min-width: 26px; height: 28px; font-size: 1rem; border-radius: 6px; background: var(--surface-2); color: var(--ink-2); box-shadow: inset 0 0 0 1px var(--line); }
 .fn-display.sm.on { background: #10251b; color: #6dff9e; box-shadow: inset 0 0 0 1px #1d3b2c; }
+
+.target-pick { border-radius: 12px; margin-bottom: 8px; }
+.target-pick .pick { margin-bottom: 0; }
+.target-pick.on { background: color-mix(in srgb, var(--accent) 6%, var(--surface)); box-shadow: inset 0 0 0 1px var(--accent); }
+.target-pick.on .pick { background: transparent; border-color: transparent; box-shadow: none; }
+.target-pick .field.sub { padding: 0 12px 12px 42px; margin: 0; }
+.pick.check .box { border-radius: 6px; display: grid; place-items: center; color: #fff; }
+.pick.check .box svg { width: 14px; height: 14px; stroke-width: 3; }
+.pick.check[aria-pressed="true"] .box { border: 0; background: var(--accent); }
+.pick small { overflow-wrap: anywhere; }

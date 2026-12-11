@@ -751,6 +751,25 @@ function app() {
       this.pw.data.settings.scan.device_options[this.pw.devKey] = this.pw.devVal;
       this.pw.devKey = ''; this.pw.devVal = '';
     },
+    profileTarget(id) { return this.pw.data.settings.output.targets.find(x => +x.target_id === +id); },
+    toggleProfileTarget(id) {
+      const list = this.pw.data.settings.output.targets, i = list.findIndex(x => +x.target_id === +id);
+      if (i >= 0) list.splice(i, 1); else list.push({ target_id: +id, path: '{year}' });
+    },
+    subfolderPreview(path) {
+      if (!path) return 'Basisordner des Ziels';
+      const now = new Date(), pad = n => String(n).padStart(2, '0');
+      return path.replace(/\{year\}/g, now.getFullYear()).replace(/\{month\}/g, pad(now.getMonth() + 1)).replace(/\{day\}/g, pad(now.getDate()))
+        .replace(/\{profile\}/g, this.pw.data.name || 'Profil').replace(/\{scanner\}/g, 'Scanner').replace(/\{agent\}/g, 'Büro') + '/';
+    },
+    closeTargetForm() {
+      this.tf = null;
+      if (this._afterTarget && this._pwKeep) { this.pw = this._pwKeep; this._pwKeep = null; this._afterTarget = false; }
+    },
+    pwNewTarget() {
+      // Profil-Wizard bleibt offen; das neue Ziel wird nach dem Speichern automatisch ausgewählt
+      this._pwKeep = this.pw; this.pw = null; this.newTargetForm(); this._afterTarget = true;
+    },
     addProfileTarget() {
       if (!this.pw.newTarget.target_id) return;
       this.pw.data.settings.output.targets.push({ target_id: +this.pw.newTarget.target_id, path: this.pw.newTarget.path });
@@ -818,7 +837,13 @@ function app() {
       const r = await this.run(() => this.tf.edit
         ? api(`/api/targets/${this.tf.id}`, { method: 'PUT', body: this.tf.data })
         : api('/api/targets', { method: 'POST', body: this.tf.data }), 'Speicherziel gespeichert');
-      if (r) { this.tf = null; this.loadTargets(); }
+      if (r) {
+        this.tf = null; await this.loadTargets();
+        if (this._afterTarget && this._pwKeep) {
+          this.pw = this._pwKeep; this._pwKeep = null; this._afterTarget = false;
+          if (r.id && !this.profileTarget(r.id)) this.pw.data.settings.output.targets.push({ target_id: +r.id, path: '{year}' });
+        }
+      }
     },
     async deleteTarget(t) {
       if (!confirm(`Speicherziel „${t.name}“ löschen?`)) return false;

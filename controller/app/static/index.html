@@ -808,6 +808,25 @@
       </div>
 
       <div x-show="pw.step === 5">
+        <div class="grp" style="margin-top:0">Speicherziele</div>
+        <p class="small muted" style="margin:0 2px 8px" x-show="targets.length">Antippen zum Auswählen – mehrere Ziele möglich. Ohne Auswahl bleibt das Ergebnis nur im Webinterface.</p>
+        <template x-for="t in targets" :key="t.id">
+          <div class="target-pick" :class="{ on: profileTarget(t.id) }">
+            <button type="button" class="pick check" :aria-pressed="!!profileTarget(t.id)" @click="toggleProfileTarget(t.id)">
+              <span class="box" x-html="profileTarget(t.id) ? ic('check') : ''"></span>
+              <span><b x-text="t.name"></b><small x-text="targetType(t.type).label + (t.config.url || t.config.host || t.config.server || t.config.path ? ' · ' + (t.config.url || t.config.host || t.config.server || t.config.path) : '')"></small></span>
+            </button>
+            <template x-if="profileTarget(t.id)">
+              <label class="field sub"><span>Unterordner in diesem Ziel</span>
+                <input class="input sm" x-model="profileTarget(t.id).path" placeholder="leer = Basisordner, z. B. {year}/{month}" spellcheck="false" autocapitalize="off">
+                <small x-text="'Beispiel: ' + subfolderPreview(profileTarget(t.id).path)"></small></label>
+            </template>
+          </div>
+        </template>
+        <div class="notice small" x-show="!targets.length">Noch keine Speicherziele vorhanden. Ohne Ziel bleibt das Ergebnis im Webinterface abrufbar.</div>
+        <button type="button" class="btn small" style="margin-top:6px" @click="pwNewTarget()"><span x-html="ic('plus')" style="display:contents"></span>Neues Speicherziel anlegen</button>
+      
+        <div class="grp">Formate &amp; Dateiname</div>
         <div class="field"><span>Exportformate</span>
           <div class="chips">
             <template x-for="f in EXPORT_FORMATS" :key="f.id">
@@ -843,17 +862,9 @@
             <button type="button" class="chip" @click="pw.data.settings.output.filename = tpl; refreshPreview()"><code x-text="tpl"></code></button></template>
         </div>
 
-        <div class="grp">Speicherziele</div>
-        <div class="edit-rows">
-          <template x-for="(t, i) in pw.data.settings.output.targets"><div class="edit-row"><b x-text="targetName(t.target_id)" style="align-self:center"></b>
-            <input class="input sm" x-model="t.path" placeholder="Unterordner, z. B. {year}/{month}">
-            <button class="iconbtn danger" @click="pw.data.settings.output.targets.splice(i, 1)" x-html="ic('trash')"></button></div></template>
-          <div class="edit-row"><select class="input sm" x-model="pw.newTarget.target_id"><option value="">Ziel wählen …</option><template x-for="t in targets"><option :value="t.id" x-text="t.name"></option></template></select>
-            <input class="input sm" x-model="pw.newTarget.path" placeholder="Unterordner">
-            <button class="iconbtn" @click="addProfileTarget()" x-html="ic('plus')"></button></div>
-        </div>
-        <p class="small muted" style="margin-top:8px" x-show="!targets.length">Noch keine Speicherziele – unter „Speicherziele“ anlegen. Ohne Ziel bleibt das PDF im Webinterface.</p>
-      </div>
+</div>
+
+
 
       <div x-show="pw.step === 6">
         <dl class="kv-list">
@@ -885,9 +896,9 @@
 
 <!-- ==================================================== Sheet: Speicherziel -->
 <template x-if="tf">
-<div class="sheet-bg" @keydown.escape.window="tf = null">
+<div class="sheet-bg" @keydown.escape.window="closeTargetForm()">
   <div class="sheet">
-    <div class="sheet-head"><h2 x-text="tf.edit ? 'Speicherziel bearbeiten' : 'Speicherziel anlegen'"></h2><button class="iconbtn ghost" @click="tf = null" x-html="ic('x')"></button></div>
+    <div class="sheet-head"><h2 x-text="tf.edit ? 'Speicherziel bearbeiten' : 'Speicherziel anlegen'"></h2><button class="iconbtn ghost" @click="closeTargetForm()" x-html="ic('x')"></button></div>
     <div class="sheet-body">
       <label class="field"><span>Name</span><input class="input" x-model="tf.data.name" placeholder="z. B. Nextcloud Dokumente"></label>
       <label class="field"><span>Typ</span><select class="input" x-model="tf.data.type" @change="tf.data.config = {}; fillTargetDefaults(); tf.result = null">
