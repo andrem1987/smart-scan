@@ -325,6 +325,9 @@ class Pipeline:
         if img.ndim == 3 and img.shape[2] == 4:
             img = cv2.cvtColor(img, cv2.COLOR_BGRA2BGR)
         scan = self.settings.get("scan", {})
+        edge = {}
+        if proc.get("edges", True):
+            img = clean_edges(img, dpi, edge)   # Scannerhintergrund hinter dem Blattende / an den Seitenkanten entfernen
         if proc.get("deskew", True):
             # Eigene Schräglagen-Korrektur vor OCR (vor dem Zuschnitt: die Überlänge gibt Spielraum)
             if self._deskewer is None:
@@ -334,8 +337,8 @@ class Pipeline:
             log.info("Seite %s: Schräglage %+.2f° (%s, Verhältnis %.1f, %s)", p["index"], sk.angle, sk.axis, sk.ratio, sk.reason)
             if not sk.confident:
                 self._fallback_deskew = True
-        if scan.get("paper") in PAPER_HEIGHT_MM:
-            img = trim_bottom(img, dpi, PAPER_HEIGHT_MM[scan["paper"]])
+        if scan.get("paper") in PAPER_HEIGHT_MM and scan.get("fit_format", True):
+            img = trim_bottom(img, dpi, PAPER_HEIGHT_MM[scan["paper"]], max_pad_mm=8 + edge.get("bottom_mm", 0))
         out_base = os.path.join(self.work, f"page_{p['index']:04d}")
         q = int(proc.get("jpeg_quality") or 80)
         is_bilevel = img.ndim == 2 and len(np.unique(img[::17, ::17])) <= 2
@@ -381,7 +384,7 @@ EXPORT_FORMATS = ("pdf", "tiff", "jpg", "png", "txt")
 PAPER_HEIGHT_MM = {"A4": 297, "A5": 210, "A6": 148, "Letter": 279.4, "Legal": 355.6}
 
 
-def trim_bottom(img: np.ndarray, dpi: int, nominal_mm: float) -> np.ndarray:
+def trim_bottom(img: np.ndarray, dpi: int, nominal_mm: float, max_pad_mm: float = 8) -> np.ndarray:
     """Seite auf das Nennformat bringen (z. B. exakt 297 mm bei A4).
 
     Leere Zugabe unter dem Nennformat entfernen, wenige fehlende Millimeter auffüllen.
@@ -395,12 +398,14 @@ def trim_bottom(img: np.ndarray, dpi: int, nominal_mm: float) -> np.ndarray:
     if h < nominal:
         # Etwas zu kurz (Papierende-Erkennung stoppt am echten Blattrand): bis 8 mm mit
         # Papierfarbe auffüllen, damit die Seite exakt dem Format entspricht (z. B. A4).
-        if nominal - h > int(8 * px_mm):
+        if nominal - h > int(max_pad_mm * px_mm):
             return img   # deutlich kürzer = anderes Format (z. B. Beleg) → unverändert lassen
-        last = img[max(0, h - int(3 * px_mm)):]
-        fill = np.median(last.reshape(-1, last.shape[2]) if img.ndim == 3 else last, axis=0).astype(img.dtype)
-        pad_shape = (nominal - h,) + img.shape[1:]
-        return np.concatenate([img, np.broadcast_to(fill, pad_shape).copy()], axis=0)
+        # Einfarbig in Papierfarbe auffüllen – nicht die letzten Zeilen kopieren, sonst werden
+        # Streifen oder Schatten der Blattkante mit vervielfältigt.
+        from .deskew import paper_color
+        pad = np.empty((nominal - h,) + img.shape[1:], img.dtype)
+        pad[...] = paper_color(img)
+        return np.concatenate([img, pad], axis=0)
     if h <= nominal + int(1 * px_mm):
         return img[:nominal] if h > nominal else img
     g = img if img.ndim == 2 else cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
@@ -455,6 +460,85 @@ def save_multipage_tiff(pages: list, path: str, dpi: int):
     # 1-Bit: CCITT G4 (sehr klein), sonst verlustfrei mit Deflate
     comp = "group4" if all(i.mode == "1" for i in conv) else "tiff_adobe_deflate"
     conv[0].save(path, "TIFF", save_all=True, append_images=conv[1:], compression=comp, dpi=(dpi, dpi))
+
+
+def clean_edges(img: np.ndarray, dpi: int, info: dict | None = None) -> np.ndarray:
+    """Dunklen Scannerhintergrund an den Blatträndern entfernen.
+
+    Hinter dem Blattende (und bei schmalerem oder schräg eingezogenem Papier auch seitlich)
+    sieht der Scanner seinen Hintergrund. In S/W wird daraus ein schwarzer, gestreifter Balken,
+    der für die Formatanpassung wie Inhalt aussieht. Erkannt werden zusammenhängende, überwiegend
+    dunkle Zeilen/Spalten, die direkt an der Bildkante beginnen:
+      unten  (bis 30 mm): abschneiden – die Formatanpassung ergänzt danach Papierfarbe
+      oben/links/rechts (bis 8 mm): mit Papierfarbe übermalen (Seitengröße bleibt)
+    Schwarze Balken im Dokument selbst bleiben unberührt, weil sie nicht an der Kante anliegen."""
+    g = img if img.ndim == 2 else cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    h, w = g.shape
+    mm = dpi / 25.4
+    dark = g < 110
+    win = max(1, int(mm))   # über ~1 mm glätten (Streifenmuster)
+
+    def edge_run(frac, limit, thresh):
+        """Breite des dunklen Streifens an der Kante (in Pixeln ab Bildrand). Ein schmaler heller
+        Spalt direkt am Rand (bis 1,5 mm) ist erlaubt – die Kante liegt oft knapp neben dem Bildrand."""
+        sm = np.convolve(frac, np.ones(win) / win, mode="same")
+        limit = min(limit, len(sm))
+        start = next((i for i in range(min(int(1.5 * mm) + 1, limit)) if sm[i] > thresh), None)
+        if start is None:
+            return 0
+        n = start
+        while n < limit and sm[n] > thresh:
+            n += 1
+        return n
+
+    rows = dark.mean(axis=1)
+    cols = dark.mean(axis=0)
+    bottom = edge_run(rows[::-1], int(30 * mm), 0.35)
+    top = edge_run(rows, int(8 * mm), 0.5)
+    def side_runs(strip):
+        """Seitenkanten zeilenweise: Länge des dunklen Laufs ab der Kante je Zeile (keilförmiger
+        Hintergrund bei schräg eingezogenem Blatt). Kurze Treffer (< 4 mm Höhe) werden verworfen."""
+        gap = int(1.5 * mm) + 1
+        best = np.zeros(strip.shape[0], np.int32)
+        for k in range(min(gap, strip.shape[1])):
+            run = np.cumprod(strip[:, k:], axis=1).sum(axis=1)
+            best = np.maximum(best, np.where(run > 0, run + k, 0))
+        return _median1d(best, max(3, int(4 * mm)) | 1).astype(np.int32)
+
+    L = min(int(8 * mm), 250, w // 4)
+    hb = h - bottom   # Zeilen des unten abgeschnittenen Hintergrunds nicht mitzählen
+    left_runs = np.zeros(h, np.int32); right_runs = np.zeros(h, np.int32)
+    edge_dark = g < 175   # Kantenschatten ist oft nur grau
+    left_runs[:hb] = side_runs(edge_dark[:hb, :L])
+    right_runs[:hb] = side_runs(edge_dark[:hb, w - L:][:, ::-1])
+    left, right = int(left_runs[:hb].max(initial=0)), int(right_runs[:hb].max(initial=0))
+    if not (bottom or top or left or right):
+        return img
+    from .deskew import paper_color
+    fill = paper_color(img)
+    out = img.copy()
+    pad = int(round(mm))   # 1 mm Sicherheitsabstand (Übergangszone Papier/Hintergrund)
+    if top:
+        out[: top + pad] = fill
+    for r in np.nonzero(left_runs)[0]:
+        out[r, : left_runs[r] + pad] = fill
+    for r in np.nonzero(right_runs)[0]:
+        out[r, w - right_runs[r] - pad:] = fill
+    if bottom:
+        out = out[: max(1, h - bottom - pad)]
+        if info is not None:
+            info["bottom_mm"] = (bottom + pad) / mm
+    log.info("Rand bereinigt: unten %.1f mm abgeschnitten, oben %.1f / links %.1f / rechts %.1f mm übermalt",
+             bottom / mm, top / mm, left / mm, right / mm)
+    return out
+
+
+def _median1d(a: np.ndarray, k: int) -> np.ndarray:
+    """Gleitender Median (ungerade Fensterbreite k) für kurze 1-D-Reihen."""
+    r = k // 2
+    p = np.pad(a, r, mode="edge")
+    win = np.lib.stride_tricks.sliding_window_view(p, k)
+    return np.median(win, axis=1)
 
 
 def binarize(img: np.ndarray, dpi: int) -> np.ndarray:

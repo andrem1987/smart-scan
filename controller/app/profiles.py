@@ -25,7 +25,8 @@ DEFAULT_SETTINGS = {
         "resolution": 300,
         "duplex": "auto",           # simplex | duplex | auto
         "paper": "A4",              # A4 | A5 | A6 | Letter | Legal | auto
-        "extra_length_mm": 10,      # Zugabe unten bei festen Formaten (Einzug ist nie millimetergenau)
+        "extra_length_mm": 10,
+        "fit_format": True,         # Ergebnis exakt auf das Papierformat bringen (Zugabe wieder entfernen)      # Zugabe unten bei festen Formaten (Einzug ist nie millimetergenau)
         "auto_length": True,        # Papierende vom Scanner erkennen lassen (ald), wenn verfügbar
         "brightness": 0,
         "contrast": 0,
@@ -51,6 +52,7 @@ DEFAULT_SETTINGS = {
     "processing": {
         "ocr": True,
         "languages": "deu+eng",
+        "edges": True,              # Scannerhintergrund an den Blatträndern entfernen
         "deskew": True,
         "rotate": True,
         "clean": False,
@@ -88,6 +90,7 @@ def normalize(settings: dict) -> dict:
     sc["resolution"] = int(sc.get("resolution") or 300)
     sc["extra_length_mm"] = max(0.0, min(50.0, float(sc.get("extra_length_mm") if sc.get("extra_length_mm") not in (None, "") else 10)))
     sc["auto_length"] = bool(sc.get("auto_length", True))
+    sc["fit_format"] = bool(sc.get("fit_format", True))
     for k in ("brightness", "contrast"):
         sc[k] = max(-127, min(127, int(sc.get(k) or 0)))
     if sc["color"] not in ("bw", "gray", "color", "lineart", "halftone"):

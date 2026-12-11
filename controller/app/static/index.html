@@ -794,7 +794,9 @@
             <label class="switch first"><span><b>Papierende automatisch erkennen</b><small>Der Scanner stoppt am tatsächlichen Blattende (Option <code>ald</code>) – nichts wird abgeschnitten, keine Leerfläche unten.</small></span>
               <input type="checkbox" x-model="pw.data.settings.scan.auto_length"></label>
             <label class="field"><span>Zugabe unten (mm)</span><input class="input" type="number" min="0" max="50" step="1" x-model.number="pw.data.settings.scan.extra_length_mm">
-              <small>Scanbereich wird um diesen Wert länger als das Format, damit schräg oder spät eingezogene Blätter vollständig erfasst werden. Standard 10 mm.</small></label>
+              <small>Der Scanbereich ist um diesen Wert länger als das Format, damit schräg oder spät eingezogene Blätter unten vollständig erfasst werden. Standard 10 mm, 0 = exakt Formatlänge.</small></label>
+            <label class="switch"><span><b>Ergebnis exakt auf das Format bringen</b><small>Fehlende Millimeter werden in Papierfarbe ergänzt, leere Überlänge abgeschnitten – jede Seite ist danach genau <span x-text="pw.data.settings.scan.paper"></span>. Ausgeschaltet bleibt die Seite so lang, wie sie gescannt wurde (mit Zugabe bzw. tatsächlicher Blattlänge).</small></span>
+              <input type="checkbox" x-model="pw.data.settings.scan.fit_format"></label>
           </div>
           <div class="grp">Geräte-Optionen</div>
           <p class="small muted">Werden nur gesetzt, wenn der jeweilige Scanner die Option kennt.</p>
@@ -830,6 +832,7 @@
       <div x-show="pw.step === 4">
         <label class="switch first"><span><b>OCR</b><small>PDF durchsuchbar machen</small></span><input type="checkbox" x-model="pw.data.settings.processing.ocr"></label>
         <label class="field" x-show="pw.data.settings.processing.ocr"><span>Sprachen (Tesseract)</span><input class="input" x-model="pw.data.settings.processing.languages"><small>z. B. deu+eng</small></label>
+        <label class="switch"><span><b>Ränder bereinigen</b><small>Dunklen Scannerhintergrund hinter dem Blattende und an schräg eingezogenen Kanten entfernen (z. B. schwarze Streifen in S/W)</small></span><input type="checkbox" x-model="pw.data.settings.processing.edges"></label>
         <label class="switch"><span><b>Gerade ausrichten</b><small>Schief eingezogene Seiten vor der OCR korrigieren (bis ±20°, auch quer liegende Seiten)</small></span><input type="checkbox" x-model="pw.data.settings.processing.deskew"></label>
         <label class="switch"><span><b>Automatisch drehen</b><small>Auf dem Kopf / quer</small></span><input type="checkbox" x-model="pw.data.settings.processing.rotate"></label>
         <label class="switch"><span><b>Bild säubern</b><small>unpaper vor der OCR</small></span><input type="checkbox" x-model="pw.data.settings.processing.clean"></label>
