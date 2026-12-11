@@ -276,10 +276,13 @@
   </section>
 
   <!-- ============================================================= Jobs -->
-  <section x-show="route === 'jobs'">
+  <section x-show="route === 'jobs'" @pointerdown.window="swipeOpen && !$event.target.closest('.swipe.open') && (swipeOpen = null)">
     <div class="list" x-show="jobs.length">
       <template x-for="j in jobs" :key="j.id">
-        <a class="row" :href="'#job/' + j.id">
+        <div class="swipe" :class="{ open: swipeOpen === j.id }">
+        <button type="button" class="swipe-del" @click="swipeDelete(j)" :tabindex="swipeOpen === j.id ? 0 : -1" aria-label="Job löschen">
+          <span x-html="ic('trash')" style="display:contents"></span><span>Löschen</span></button>
+        <a class="row swipe-row" :href="'#job/' + j.id" @pointerdown="swipeStart($event, j)" @click="swipeClick($event, j)" draggable="false">
           <span class="ico tint" :style="`--tc:${STATE_TINT[j.state]}`" x-html="ic(j.state === 'done' ? 'check' : (['failed','cancelled'].includes(j.state) ? 'x' : (j.state === 'partial' ? 'cloud' : 'activity')))"></span>
           <span class="main"><strong x-text="j.profile_name"></strong>
             <span x-text="fmtDate(j.created_at) + ' · ' + j.scanner_name + ' · ' + (j.source === 'web' ? 'Web' : (j.trigger.button ? 'Taste ' + j.trigger.button + (j.trigger.function != null ? ' ' + j.trigger.function : '') : j.source))"></span>
@@ -288,6 +291,7 @@
             <span x-text="j.pages_kept ? `${j.pages_kept}/${j.page_count} S.` : (j.page_count ? j.page_count + ' S.' : '')"></span></span>
           <div class="bar" x-show="active(j)"><div class="progress" :class="{ indet: jobPercent(j) === null }"><div :style="`width:${jobPercent(j) ?? 35}%`"></div></div></div>
         </a>
+        </div>
       </template>
     </div>
     <div class="empty" x-show="!jobs.length"><h2>Keine Jobs</h2><p>Hier erscheinen alle Scans mit ihrem Fortschritt.</p></div>

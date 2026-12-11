@@ -529,3 +529,13 @@ details.adv[open] { padding-bottom: 12px; }
 @media (max-width: 520px) { .review-row { grid-template-columns: minmax(0, 1fr) auto; } .review-row .rl { grid-column: 1 / -1; } }
 .info-card { display: flex; gap: 12px; align-items: flex-start; border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: color-mix(in srgb, var(--surface-2) 50%, var(--surface)); }
 .info-card > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+
+/* Jobs: nach links wischen → Löschen */
+.swipe { position: relative; overflow: hidden; border-top: 1px solid var(--line); }
+.swipe:first-child { border-top: 0; }
+.swipe > .row { border-top: 0; background: var(--surface); position: relative; z-index: 1; touch-action: pan-y; transition: transform .2s ease; user-select: none; -webkit-user-drag: none; }
+.swipe > .row.dragging { transition: none; }
+.swipe.open > .row { transform: translateX(-96px); }
+.swipe-del { position: absolute; top: 0; right: 0; bottom: 0; width: 96px; border: 0; background: var(--minus); color: #fff; font: inherit; font-size: .8rem; font-weight: 700;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; cursor: pointer; }
+.swipe-del svg { width: 20px; height: 20px; }

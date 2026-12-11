@@ -112,7 +112,7 @@ function app() {
     sw: null, pw: null, tf: null,   // Wizards: Scanner, Profil, Speicherziel
     es: null,
     // Dashboard
-    presetsOpen: false, busyPreset: null, exp: null, imp: null,
+    swipeOpen: null, presetsOpen: false, busyPreset: null, exp: null, imp: null,
     tiles: [], editMode: false, resizeId: null, _pos: {}, tilesBackup: null, at: null, _drag: null, _grid: null, _scheduleLayout: null,
     TILE_TYPES: [
       { type: 'scanprofile', label: 'Scanprofil (1-Klick-Scan)', desc: 'Startet ein Profil auf einem bestimmten Scanner mit einem Klick.', w: 1 },
@@ -627,6 +627,47 @@ function app() {
     async cancelJob(j) { await this.run(() => api(`/api/jobs/${j.id}/cancel`, { method: 'POST' }), 'Abgebrochen'); },
     async redeliverJob(j) { await this.run(() => api(`/api/jobs/${j.id}/redeliver`, { method: 'POST' }), 'Ablage wird wiederholt'); this.openJob(j.id); },
     async reprocessJob(j) { await this.run(() => api(`/api/jobs/${j.id}/reprocess`, { method: 'POST' }), 'Neu eingereiht'); this.openJob(j.id); },
+    // Jobliste: Zeile nach links wischen → Löschen-Button
+    swipeStart(ev, j) {
+      if (this.active(j) || (ev.pointerType === 'mouse' && ev.button !== 0)) return;
+      const row = ev.currentTarget, x0 = ev.clientX, y0 = ev.clientY, W = 96;
+      const base = this.swipeOpen === j.id ? -W : 0;
+      let mode = null, dx = base;
+      const move = (e) => {
+        const mx = e.clientX - x0, my = e.clientY - y0;
+        if (!mode) {
+          if (Math.abs(mx) < 8 && Math.abs(my) < 8) return;
+          mode = Math.abs(mx) > Math.abs(my) * 1.2 ? 'h' : 'v';   // senkrecht = normal scrollen
+          if (mode !== 'h') return end();
+          try { row.setPointerCapture(e.pointerId); } catch (err) {}
+          row.classList.add('dragging');
+          if (this.swipeOpen && this.swipeOpen !== j.id) this.swipeOpen = null;
+        }
+        dx = Math.max(-W * 1.3, Math.min(0, base + mx));
+        row.style.transform = `translateX(${dx}px)`;
+      };
+      const end = () => {
+        row.removeEventListener('pointermove', move); row.removeEventListener('pointerup', end); row.removeEventListener('pointercancel', end);
+        if (mode === 'h') {
+          row.classList.remove('dragging'); row.style.transform = '';
+          this.swipeOpen = dx < -W * 0.4 ? j.id : null;
+          row._swiped = Date.now();   // folgenden Klick nicht als „öffnen“ werten
+        }
+      };
+      row.addEventListener('pointermove', move); row.addEventListener('pointerup', end); row.addEventListener('pointercancel', end);
+    },
+    swipeClick(ev, j) {
+      const row = ev.currentTarget;
+      if ((row._swiped && Date.now() - row._swiped < 400) || this.swipeOpen === j.id) {
+        ev.preventDefault();          // nach dem Wischen oder bei offener Zeile: nur schließen
+        if (this.swipeOpen === j.id && !(row._swiped && Date.now() - row._swiped < 400)) this.swipeOpen = null;
+      }
+    },
+    async swipeDelete(j) {
+      this.swipeOpen = null;
+      const r = await this.run(() => api(`/api/jobs/${j.id}`, { method: 'DELETE' }), `Job „${j.profile_name}“ gelöscht`);
+      if (r) this.jobs = this.jobs.filter(x => x.id !== j.id);
+    },
     async deleteJob(j) {
       if (!confirm('Job inkl. Rohdaten löschen?')) return;
       await this.run(() => api(`/api/jobs/${j.id}`, { method: 'DELETE' }), 'Gelöscht');
