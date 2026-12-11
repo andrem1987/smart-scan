@@ -115,6 +115,7 @@ class Handle:
     def _describe(self) -> list[dict]:
         with LOCK:
             raw = self.dev.get_options()
+        self._index = {r[1]: r[0] for r in raw if r[1]}
         out = []
         for (idx, name, title, desc, typ, unit, size, cap, constraint) in raw:
             if not name and typ != 5:
@@ -124,20 +125,29 @@ class Handle:
                  "active": not (cap & CAP_INACTIVE), "advanced": bool(cap & CAP_ADVANCED),
                  "sensor": bool(cap & CAP_HARD_SELECT)}
             if isinstance(constraint, tuple) and len(constraint) == 3:
-                o["range"] = {"min": constraint[0], "max": constraint[1], "quant": constraint[2]}
+                o["range"] = {"min": _plain(constraint[0]), "max": _plain(constraint[1]), "quant": _plain(constraint[2])}
             elif isinstance(constraint, list):
-                o["choices"] = constraint
+                o["choices"] = [_plain(c) for c in constraint]
             if o["active"] and typ not in (4, 5):
                 try:
-                    o["value"] = self.get(name)
+                    with LOCK:
+                        o["value"] = _plain(self.dev.dev.get_option(idx))
                 except Exception:  # noqa: BLE001
                     o["value"] = None
             out.append(o)
         return out
 
     def get(self, name: str):
+        """Optionswert über die Optionsnummer lesen.
+
+        Nicht per ``getattr(dev, name)``: python-sane liefert dann bei Optionen, die wie eine
+        Methode heißen (z. B. die Fujitsu-Taste ``scan``), die Methode statt des Werts."""
+        idx = self._index.get(name) if hasattr(self, "_index") else None
         with LOCK:
-            return getattr(self.dev, name.replace("-", "_"))
+            raw = getattr(self.dev, "dev", None)
+            if idx is not None and raw is not None:
+                return _plain(raw.get_option(idx))
+            return _plain(getattr(self.dev, name.replace("-", "_")))
 
     def read_sensors(self) -> dict:
         values = {}
@@ -147,6 +157,15 @@ class Handle:
             except AttributeError:
                 continue
         return values
+
+
+def _plain(v):
+    """Nur JSON-taugliche Werte weitergeben."""
+    if v is None or isinstance(v, (bool, int, float, str)):
+        return v
+    if isinstance(v, (list, tuple)):
+        return [_plain(x) for x in v]
+    return str(v)
 
 
 def button_names(sensors: list[dict]) -> list[str]:
