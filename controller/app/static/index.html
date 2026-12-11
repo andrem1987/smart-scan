@@ -39,13 +39,12 @@
   <!-- ======================================================== Kopfzeile -->
   <header class="nc-head">
     <button type="button" class="nc-waffle" @click="appsOpen = !appsOpen; userOpen = false" :aria-expanded="appsOpen" aria-haspopup="menu">
-      <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="3" y="3" width="4" height="4" rx="1.2"/><rect x="10" y="3" width="4" height="4" rx="1.2"/><rect x="17" y="3" width="4" height="4" rx="1.2"/><rect x="3" y="10" width="4" height="4" rx="1.2"/><rect x="10" y="10" width="4" height="4" rx="1.2"/><rect x="17" y="10" width="4" height="4" rx="1.2"/><rect x="3" y="17" width="4" height="4" rx="1.2"/><rect x="10" y="17" width="4" height="4" rx="1.2"/><rect x="17" y="17" width="4" height="4" rx="1.2"/></svg>
       <span class="nc-cur" :style="`--tc:${cur().tint}`" x-html="ic(cur().icon)"></span>
       <span x-text="cur().label"></span>
       <span style="display:contents" x-html="ic('chevronDown', 'chev')"></span>
     </button>
     <span class="nc-sp"></span>
-    <button type="button" class="head-act" x-show="route === 'dashboard' && !editMode" @click="startEdit()" title="Übersicht bearbeiten"><span x-html="ic('layout')" style="display:contents"></span><span class="ncg-l">Bearbeiten</span></button>
+    <button type="button" class="head-act icon-only" x-show="route === 'dashboard' && !editMode" @click="startEdit()" title="Übersicht bearbeiten" aria-label="Übersicht bearbeiten"><span x-html="ic('layout')" style="display:contents"></span></button>
     <a class="head-act" href="#jobs" x-show="activeJobs().length" title="Laufende Scans"><span class="spin"></span><span x-text="activeJobs().length"></span><span class="ncg-l">laufend</span></a>
     <button type="button" class="avatar-btn" @click="userOpen = !userOpen; appsOpen = false" :aria-expanded="userOpen" aria-label="Menü">
       <span class="avatar" x-text="(me.user || 'A').charAt(0).toUpperCase()"></span>

@@ -58,7 +58,6 @@ svg.i { width: 20px; height: 20px; flex: none; }
 .app-layout { padding-top: calc(56px + env(safe-area-inset-top)); min-height: 100dvh; }
 .nc-waffle { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px 0 10px; border: 0; border-radius: 999px; background: none;
   font: inherit; font-weight: 700; font-size: 1rem; color: var(--ink); cursor: pointer; min-width: 0; }
-.nc-waffle > svg:first-child { width: 20px; height: 20px; }
 .nc-waffle .chev { width: 16px; height: 16px; color: var(--ink-2); transition: transform .15s; }
 .nc-waffle[aria-expanded="true"] .chev { transform: rotate(180deg); }
 .nc-waffle:hover, .nc-waffle[aria-expanded="true"] { background: var(--surface-2); }
@@ -68,6 +67,8 @@ svg.i { width: 20px; height: 20px; flex: none; }
 .nc-sp { flex: 1; }
 .head-act { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line);
   background: color-mix(in srgb, var(--accent) 10%, var(--surface)); color: var(--accent); font-size: .85rem; font-weight: 700; cursor: pointer; text-decoration: none; }
+.head-act.icon-only { width: 38px; height: 38px; padding: 0; justify-content: center; }
+.head-act.icon-only svg { width: 18px; height: 18px; }
 .head-act .spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .avatar-btn { border: 0; background: none; padding: 2px; border-radius: 50%; cursor: pointer; line-height: 0; }

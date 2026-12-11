@@ -58,7 +58,14 @@ const NAV = [
   { id: 'targets', label: 'Speicherziele', icon: 'cloud', tint: '#3c8c9a' },
   { id: 'system', label: 'System', icon: 'gear', tint: '#5a6878' },
 ];
-const TILE_COLORS = ['#2c6db5', '#237a4b', '#8a5cc7', '#d0782a', '#c2417a', '#3c8c9a', '#45556a', '#b93a26'];
+// Automatische Farben (bleiben stabil, damit sich bestehende Kacheln nicht umfärben)
+const AUTO_COLORS = ['#2c6db5', '#237a4b', '#8a5cc7', '#d0782a', '#c2417a', '#3c8c9a', '#45556a', '#b93a26'];
+// Auswahl im Kachel-Dialog – alle kräftig genug für weiße Schrift
+const TILE_COLORS = [
+  '#1f4e8c', '#2c6db5', '#0e7490', '#3c8c9a', '#0f766e', '#237a4b', '#4d7c0f', '#a16207',
+  '#d0782a', '#c2410c', '#b93a26', '#9f1239', '#c2417a', '#a21caf', '#8a5cc7', '#5b4bb7',
+  '#6b4f3a', '#45556a', '#7c8796', '#1f2937',
+];
 const EXPORT_FORMATS = [
   { id: 'pdf', label: 'PDF', desc: 'durchsuchbares PDF (bzw. PDF/A, siehe Verarbeitung)' },
   { id: 'tiff', label: 'TIFF', desc: 'mehrseitiges TIFF – S/W mit CCITT G4, sonst verlustfrei' },
@@ -525,9 +532,9 @@ function app() {
     scannerById(id) { return this.status.scanners.find(s => s.id == id); },
     tileColor(t) {
       if (t.config.color) return t.config.color;
-      return TILE_COLORS[((t.config.profile_id || 0) + (t.config.scanner_id || 0) * 3) % TILE_COLORS.length];
+      return AUTO_COLORS[((t.config.profile_id || 0) + (t.config.scanner_id || 0) * 3) % AUTO_COLORS.length];
     },
-    profileColor(p) { return TILE_COLORS[p.id % TILE_COLORS.length]; },
+    profileColor(p) { return AUTO_COLORS[p.id % AUTO_COLORS.length]; },
     spReady(t) { const sc = this.scannerById(t.config.scanner_id); return !!(sc && this.profileById(t.config.profile_id) && sc.enabled && sc.status.power && sc.status.state !== 'busy'); },
     spLabel(t) {
       const sc = this.scannerById(t.config.scanner_id);
