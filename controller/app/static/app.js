@@ -94,6 +94,7 @@ function app() {
       { type: 'services', label: 'Dienste', desc: 'Status von Agents und Processoren.', w: 2 },
       { type: 'stats', label: 'Statistik', desc: 'Seiten und Jobs der letzten 30 Tage.', w: 1 },
       { type: 'buttons', label: 'Tastendrücke', desc: 'Zuletzt gedrückte Scanner-Tasten (live).', w: 1 },
+      { type: 'welcome', label: 'Willkommen / Erste Schritte', desc: 'Kurzanleitung zur Einrichtung mit Fortschritt.', w: 4 },
     ],
 
     async init() {
@@ -336,7 +337,7 @@ function app() {
       this.tiles = d.tiles || this.defaultTiles();
     },
     defaultTiles() {
-      const t = [{ id: this.tileId(), type: 'progress', w: 2, config: {} }];
+      const t = [{ id: this.tileId(), type: 'welcome', w: 4, x: 0, config: {} }, { id: this.tileId(), type: 'progress', w: 2, config: {} }];
       for (const sc of this.status.scanners) {
         t.push({ id: this.tileId(), type: 'scanner', w: 1, config: { scanner_id: sc.id } });
         for (const b of sc.buttons) t.push({ id: this.tileId(), type: 'scanprofile', w: 1, config: { scanner_id: sc.id, profile_id: b.profile_id } });
@@ -411,6 +412,15 @@ function app() {
       const r = await this.run(() => api('/api/scan', { method: 'POST', body: { scanner_id: sc.id, profile_id: +profileId } }),
         'Scan gestartet – bitte Papier einlegen');
       if (r) this.loadJobs();
+    },
+    setupSteps() {
+      return [
+        { done: this.status.agents.length > 0, html: 'Agent am Scanner starten – Anleitung unter <a href="#system">System</a>' },
+        { done: this.profiles.length > 0, html: '<a href="#profiles">Profile</a> anlegen, am schnellsten über „Vorlagen“' },
+        { done: this.targets.length > 0, html: '<a href="#targets">Speicherziel</a> anlegen, z. B. Nextcloud (optional)' },
+        { done: this.status.scanners.length > 0, html: '<a href="#scanners">Scanner hinzufügen</a> und die Tasten belegen' },
+        { done: this.status.workers.length > 0, html: 'Processor (OCR) verbinden – unter <a href="#system">System</a>' },
+      ];
     },
     progressJobs() {
       const recent = Date.now() - 10 * 60 * 1000;

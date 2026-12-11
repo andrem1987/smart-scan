@@ -393,3 +393,10 @@ html:has(.sheet-bg) { overflow: hidden; }
 table.plain { width: 100%; border-collapse: collapse; font-size: .85rem; }
 table.plain th, table.plain td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
 table.plain th { color: var(--ink-2); font-weight: 650; font-size: .76rem; }
+
+.setup-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: .9rem; }
+.setup-steps li { display: flex; align-items: center; gap: 10px; }
+.setup-steps .chk { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-2); color: var(--ink-2); border: 1px solid var(--line); flex: none; }
+.setup-steps .chk svg { width: 14px; height: 14px; }
+.setup-steps li.done .chk { background: var(--plus); color: #fff; border-color: transparent; }
+.setup-steps li.done > span:last-child { color: var(--ink-2); text-decoration: line-through; }

@@ -99,7 +99,7 @@ def status(s: Session = Depends(db.get_session)):
 
 
 # -------------------------------------------------------------- Dashboard
-TILE_TYPES = {"scanner", "scanprofile", "progress", "recent_jobs", "services", "stats", "buttons"}
+TILE_TYPES = {"welcome", "scanner", "scanprofile", "progress", "recent_jobs", "services", "stats", "buttons"}
 
 
 class DashboardIn(BaseModel):

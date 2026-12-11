@@ -138,17 +138,6 @@
       <span x-html="ic('layout')" style="display:contents"></span>
       <span class="sp">Kacheln frei in jede Spalte ziehen – darunterliegende Kacheln rücken lückenlos nach. <b>1/4 … 4/4</b> ändert die Breite, <b>×</b> entfernt die Kachel.</span>
     </div>
-    <template x-if="!status.scanners.length && !editMode">
-      <div class="card" style="margin-bottom:14px">
-        <h2>Willkommen bei smart-scan</h2>
-        <p class="muted small" style="margin-top:8px">So geht's los:</p>
-        <ol class="small" style="margin:0; padding-left:20px; line-height:1.8">
-          <li>Agent am Scanner starten – Anleitung unter <a href="#system">System</a>.</li>
-          <li><a href="#profiles">Profile</a> anlegen, am schnellsten über „Vorlagen“.</li>
-          <li><a href="#scanners">Scanner hinzufügen</a> und die Tasten belegen.</li>
-        </ol>
-      </div>
-    </template>
     <div class="empty" x-show="!tiles.length && !editMode"><h2>Keine Kacheln</h2><p>Über „Bearbeiten“ Kacheln hinzufügen.</p></div>
 
     <div id="tilegrid" class="tiles" :class="{ editing: editMode }">
@@ -161,6 +150,17 @@
             <div class="tile-tools">
               <button type="button" @click="resizeTile(t)" :title="'Breite ' + t.w + '/4'" x-text="t.w + '/4'"></button>
               <button type="button" class="rm" @click="removeTile(t)" title="Entfernen" x-html="ic('x')"></button>
+            </div>
+          </template>
+
+          <template x-if="t.type === 'welcome'">
+            <div>
+              <div class="tile-head"><span class="ico tint" style="--tc:#2c6db5; width:34px; height:34px" x-html="ic('bolt')"></span><h2>Willkommen bei smart-scan</h2>
+                <span class="badge" :class="setupSteps().every(x => x.done) ? 'ok' : ''" x-text="setupSteps().filter(x => x.done).length + '/' + setupSteps().length"></span></div>
+              <ol class="setup-steps">
+                <template x-for="st in setupSteps()"><li :class="{ done: st.done }"><span class="chk" x-html="ic(st.done ? 'check' : 'chevronRight')"></span><span x-html="st.html"></span></li></template>
+              </ol>
+              <p class="xs muted" style="margin:8px 0 0">Diese Kachel lässt sich über „Bearbeiten“ entfernen.</p>
             </div>
           </template>
 
