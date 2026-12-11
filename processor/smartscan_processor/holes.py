@@ -5,7 +5,7 @@ links, bei Rückseiten rechts, bei quer gelochten Blättern oben/unten. Vorkomme
 2-fach (80 mm Abstand), 4-fach (z. B. 21/80/21 mm), und „doppelt“, wenn ein zweites Mal
 knapp daneben gelocht wurde – dann verschmelzen zwei Kreise zu einem länglichen Fleck.
 
-Erkennung je Fleck, dessen Mitte 3–18 mm vom nächsten Blattrand liegt:
+Erkennung je Fleck, dessen Mitte 6–18 mm vom nächsten Blattrand liegt:
   1. Maske „dunkler als Papier“, Innenflächen gefüllt (Löcher erscheinen je nach
      Scannerhintergrund als Scheibe oder nur als Schattenring).
   2. Größter Innenkreis (Distanztransformation): Radius 2–4,5 mm.
@@ -24,7 +24,7 @@ import numpy as np
 
 log = logging.getLogger(__name__)
 
-EDGE_MIN_MM, EDGE_MAX_MM = 3.0, 18.0   # Lage der Lochmitte vom nächsten Blattrand
+EDGE_MIN_MM, EDGE_MAX_MM = 6.0, 18.0   # Lage der Lochmitte vom nächsten Blattrand
 R_MIN_MM, R_MAX_MM = 2.0, 4.6
 
 
@@ -39,72 +39,85 @@ def find_holes(img: np.ndarray, dpi: int) -> list[dict]:
     h, w = g.shape
     mm = dpi / 25.4
     paper = _paper_level(g)
-    mask = (g < paper - 35).astype(np.uint8)
-    # Ringe schließen und füllen
+    raw = (g < paper - 35).astype(np.uint8)
+    ko = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (int(2.2 * mm) | 1,) * 2)
+    # Durchgang 1: ohne Lückenschließen. Schrift und Linien bleiben dünn und verschwinden beim
+    # Öffnen vollständig – übrig bleiben nur flächige Löcher, auch wenn sie Schrift berühren.
+    m1 = cv2.morphologyEx(raw, cv2.MORPH_OPEN, ko)
+    # Durchgang 2: Lücken schließen und Innenflächen füllen, damit Löcher, die nur als
+    # Schattenring erscheinen (weißer Scannerhintergrund), zur Scheibe werden.
     k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (max(3, int(0.6 * mm)) | 1,) * 2)
-    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, k)
-    # Innenflächen füllen (Ringe → Scheiben)
-    cnts, hier = cv2.findContours(mask, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
+    m2 = cv2.morphologyEx(raw, cv2.MORPH_CLOSE, k)
+    cnts, hier = cv2.findContours(m2, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
     if hier is not None:
         for i, c in enumerate(cnts):
             if hier[0][i][3] == -1:
-                cv2.drawContours(mask, [c], -1, 1, thickness=cv2.FILLED)
-    # Dünne Strukturen (Linien, Schrift) entfernen – Lochflächen bleiben; so trennt sich ein Loch
-    # auch von einer Linie oder einem Rahmen, der durch das Loch läuft
-    ko = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (int(2.2 * mm) | 1,) * 2)
-    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, ko)
-    contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+                cv2.drawContours(m2, [c], -1, 1, thickness=cv2.FILLED)
+    m2 = cv2.morphologyEx(m2, cv2.MORPH_OPEN, ko)
     found = []
-    rmin, rmax = R_MIN_MM * mm, R_MAX_MM * mm
-    for cnt in contours:
-        x, y, bw, bh = cv2.boundingRect(cnt)
-        cx, cy = x + bw / 2, y + bh / 2
-        if not (EDGE_MIN_MM * mm <= min(cx, cy, w - cx, h - cy) <= EDGE_MAX_MM * mm):
-            continue
-        if max(bw, bh) < 2 * rmin * 0.9 or max(bw, bh) > 2 * rmax * 3.2 or min(bw, bh) > 2 * rmax * 1.35:
-            continue
-        pad = int(rmax) + 2
-        x0, y0 = max(0, x - pad), max(0, y - pad)
-        x1, y1 = min(w, x + bw + pad), min(h, y + bh + pad)
-        comp = np.zeros((y1 - y0, x1 - x0), np.uint8)
-        cv2.drawContours(comp, [cnt - [x0, y0]], -1, 1, thickness=cv2.FILLED)
-        # Am Bildrand angeschnittene Löcher: Bildrand nicht als Hintergrund werten
-        at_border = x0 == 0 or y0 == 0 or x1 == w or y1 == h
-        dt_src = cv2.copyMakeBorder(comp, pad, pad, pad, pad, cv2.BORDER_REPLICATE) if at_border else comp
-        dt = cv2.distanceTransform(dt_src, cv2.DIST_L2, 5)
-        if at_border:
-            dt = dt[pad:-pad, pad:-pad]
-        r = float(dt.max())
-        log.debug('Kandidat x=%d y=%d %dx%d r=%.2fmm', x, y, bw, bh, r / mm)
-        if not (rmin <= r <= rmax):
-            continue
-        # Fleck durch Kreise vom Radius r nachzeichnen
-        centers = (dt >= 0.82 * r).astype(np.uint8)
-        recon = np.zeros_like(comp)
-        step = max(1, int(r / 4))
-        ys, xs = np.nonzero(centers)
-        for yy, xx in zip(ys, xs):
-            if yy % step == 0 and xx % step == 0 or len(ys) < 50:
-                cv2.circle(recon, (int(xx), int(yy)), int(round(dt[yy, xx])), 1, -1)
-        inter = np.logical_and(recon, comp).sum()
-        union = np.logical_or(recon, comp).sum()
-        removal = comp
-        if union == 0 or inter / union < 0.85:
-            # Loch berührt Schrift (z. B. senkrecht gedruckte Firmenangaben am Rand): Die Kreise
-            # liegen vollständig im Fleck, der Rest ist Schrift. Unterscheidbar am Tonwert –
-            # ein Loch ist gleichmäßig (Scannerhintergrund), Schrift ist Tinte auf Papier.
-            gsub = g[y0:y1, x0:x1]
-            log.debug('  IoU %.2f, Präzision %.2f, Abdeckung %.2f', inter / max(union, 1), inter / max(1, recon.sum()), inter / max(1, comp.sum()))
-            if not _hole_with_text(gsub, comp, recon, inter, mm):
-                continue
-            removal = recon   # nur das Loch entfernen, die Schrift bleibt
-        n_circ = max(1, int(round(removal.sum() / (np.pi * r * r))))
-        if n_circ > 4:
-            continue
-        edge_mm = min(cx, cy, w - cx, h - cy) / mm
-        found.append({"x": x0, "y": y0, "w": x1 - x0, "h": y1 - y0, "mask": removal.astype(bool),
-                      "radius_mm": round(r / mm, 2), "circles": n_circ, "edge_mm": round(edge_mm, 1)})
+    for mask in (m1, m2):
+        contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+        for cnt in contours:
+            x, y, bw, bh = cv2.boundingRect(cnt)
+            cx, cy = x + bw // 2, y + bh // 2
+            if any(0 <= cy - f["y"] < f["h"] and 0 <= cx - f["x"] < f["w"] and f["mask"][cy - f["y"], cx - f["x"]] for f in found):
+                continue   # schon im ersten Durchgang gefunden
+            hit = _check_blob(cnt, g, mm)
+            if hit:
+                found.append(hit)
     return found
+
+
+def _check_blob(cnt, g: np.ndarray, mm: float) -> dict | None:
+    h, w = g.shape
+    rmin, rmax = R_MIN_MM * mm, R_MAX_MM * mm
+    x, y, bw, bh = cv2.boundingRect(cnt)
+    cx, cy = x + bw / 2, y + bh / 2
+    if not (EDGE_MIN_MM * mm <= min(cx, cy, w - cx, h - cy) <= EDGE_MAX_MM * mm):
+        return None
+    if max(bw, bh) < 2 * rmin * 0.9 or max(bw, bh) > 2 * rmax * 3.2 or min(bw, bh) > 2 * rmax * 1.35:
+        return None
+    pad = int(rmax) + 2
+    x0, y0 = max(0, x - pad), max(0, y - pad)
+    x1, y1 = min(w, x + bw + pad), min(h, y + bh + pad)
+    comp = np.zeros((y1 - y0, x1 - x0), np.uint8)
+    cv2.drawContours(comp, [cnt - [x0, y0]], -1, 1, thickness=cv2.FILLED)
+    # Am Bildrand angeschnittene Löcher: Bildrand nicht als Hintergrund werten
+    at_border = x0 == 0 or y0 == 0 or x1 == w or y1 == h
+    dt_src = cv2.copyMakeBorder(comp, pad, pad, pad, pad, cv2.BORDER_REPLICATE) if at_border else comp
+    dt = cv2.distanceTransform(dt_src, cv2.DIST_L2, 5)
+    if at_border:
+        dt = dt[pad:-pad, pad:-pad]
+    r = float(dt.max())
+    log.debug('Kandidat x=%d y=%d %dx%d r=%.2fmm', x, y, bw, bh, r / mm)
+    if not (rmin <= r <= rmax):
+        return None
+    # Fleck durch Kreise vom Radius r nachzeichnen
+    centers = (dt >= 0.82 * r).astype(np.uint8)
+    recon = np.zeros_like(comp)
+    step = max(1, int(r / 4))
+    ys, xs = np.nonzero(centers)
+    for yy, xx in zip(ys, xs):
+        if yy % step == 0 and xx % step == 0 or len(ys) < 50:
+            cv2.circle(recon, (int(xx), int(yy)), int(round(dt[yy, xx])), 1, -1)
+    inter = np.logical_and(recon, comp).sum()
+    union = np.logical_or(recon, comp).sum()
+    removal = comp
+    if union == 0 or inter / union < 0.85:
+        # Loch berührt Schrift (z. B. senkrecht gedruckte Firmenangaben am Rand): Die Kreise
+        # liegen vollständig im Fleck, der Rest ist Schrift. Unterscheidbar am Tonwert –
+        # ein Loch ist gleichmäßig (Scannerhintergrund), Schrift ist Tinte auf Papier.
+        gsub = g[y0:y1, x0:x1]
+        log.debug('  IoU %.2f, Präzision %.2f, Abdeckung %.2f', inter / max(union, 1), inter / max(1, recon.sum()), inter / max(1, comp.sum()))
+        if not _hole_with_text(gsub, comp, recon, inter, mm):
+            return None
+        removal = recon   # nur das Loch entfernen, die Schrift bleibt
+    n_circ = max(1, int(round(removal.sum() / (np.pi * r * r))))
+    if n_circ > 4:
+        return None
+    edge_mm = min(cx, cy, w - cx, h - cy) / mm
+    return {"x": x0, "y": y0, "w": x1 - x0, "h": y1 - y0, "mask": removal.astype(bool),
+            "radius_mm": round(r / mm, 2), "circles": n_circ, "edge_mm": round(edge_mm, 1)}
 
 
 def _hole_with_text(g: np.ndarray, comp: np.ndarray, recon: np.ndarray, inter: int, mm: float) -> bool:
