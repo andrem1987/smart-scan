@@ -513,15 +513,20 @@
 
   <!-- ==================================================== Speicherziele -->
   <section x-show="route === 'targets'">
-    <div class="list" x-show="targets.length">
-      <template x-for="t in targets" :key="t.id">
-        <button class="row" @click="newTargetForm(t)">
-          <span class="ico tint" style="--tc:#3c8c9a" x-html="ic('cloud')"></span>
-          <span class="main"><strong x-text="t.name"></strong><span x-text="targetType(t.type).label + ' · ' + (t.config.url || t.config.host || t.config.server || t.config.path || t.config.bucket || '')"></span></span>
-          <span class="end" x-html="ic('chevronRight')"></span>
-        </button>
-      </template>
-    </div>
+    <template x-for="g in targetGroups()" :key="g.key">
+      <div>
+        <div class="grp sys-grp"><span x-text="g.label"></span><small x-text="g.targets.length"></small></div>
+        <div class="list">
+          <template x-for="t in g.targets" :key="t.id">
+            <button class="row" @click="newTargetForm(t)">
+              <span class="ico tint" :style="`--tc:${g.color}`" x-html="ic(g.icon)"></span>
+              <span class="main"><strong x-text="t.name"></strong><span x-text="targetType(t.type).label + (targetWhere(t) ? ' · ' + targetWhere(t) : '')"></span></span>
+              <span class="end" x-html="ic('chevronRight')"></span>
+            </button>
+          </template>
+        </div>
+      </div>
+    </template>
     <div class="empty" x-show="!targets.length"><h2>Keine Speicherziele</h2><p>Ohne Ziel sind fertige PDFs nur hier im Webinterface abrufbar.</p>
       <button class="btn primary" style="margin-top:14px" @click="newTargetForm()">Speicherziel anlegen</button></div>
   </section>
@@ -1205,17 +1210,22 @@
       <!-- 7 Ablage -->
       <div x-show="pw.step === 7">
         <div class="grp with-info" style="margin-top:0" x-show="targets.length">Speicherziele<button type="button" class="info-btn" aria-label="Info" x-html="ic('info')"></button><span class="tip-body" hidden><ul><li>Antippen zum Auswählen – <b>mehrere Ziele</b> möglich.</li><li>Ohne Auswahl bleibt das Ergebnis nur im Webinterface.</li></ul></span></div>
-        <template x-for="t in targets" :key="t.id">
-          <div class="target-pick" :class="{ on: profileTarget(t.id) }">
-            <button type="button" class="pick check" :aria-pressed="!!profileTarget(t.id)" @click="toggleProfileTarget(t.id)">
-              <span class="box" x-html="profileTarget(t.id) ? ic('check') : ''"></span>
-              <span><b x-text="t.name"></b><small x-text="targetType(t.type).label + (t.config.url || t.config.host || t.config.server || t.config.path ? ' · ' + (t.config.url || t.config.host || t.config.server || t.config.path) : '')"></small></span>
-            </button>
-            <template x-if="profileTarget(t.id)">
-              <label class="field sub"><span>Unterordner in diesem Ziel</span>
-                <input class="input sm mono" x-model="profileTarget(t.id).path" placeholder="leer = Basisordner, z. B. {year}/{month}" spellcheck="false" autocapitalize="off">
-                <small x-text="'Beispiel: ' + subfolderPreview(profileTarget(t.id).path) + ' – dieselben Variablen wie beim Dateinamen'"></small></label>
-            </template>
+        <template x-for="g in targetGroups()" :key="g.key">
+          <div>
+            <div class="tp-cat" x-show="targetGroups().length > 1"><span x-html="ic(g.icon)" :style="`color:${g.color}`" style="display:contents"></span><span x-text="g.label"></span></div>
+          <template x-for="t in g.targets" :key="t.id">
+            <div class="target-pick" :class="{ on: profileTarget(t.id) }">
+              <button type="button" class="pick check" :aria-pressed="!!profileTarget(t.id)" @click="toggleProfileTarget(t.id)">
+                <span class="box" x-html="profileTarget(t.id) ? ic('check') : ''"></span>
+                <span><b x-text="t.name"></b><small x-text="targetType(t.type).label + (targetWhere(t) ? ' · ' + targetWhere(t) : '')"></small></span>
+              </button>
+              <template x-if="profileTarget(t.id)">
+                <label class="field sub"><span>Unterordner in diesem Ziel</span>
+                  <input class="input sm mono" x-model="profileTarget(t.id).path" placeholder="leer = Basisordner, z. B. {year}/{month}" spellcheck="false" autocapitalize="off">
+                  <small x-text="'Beispiel: ' + subfolderPreview(profileTarget(t.id).path) + ' – dieselben Variablen wie beim Dateinamen'"></small></label>
+              </template>
+            </div>
+          </template>
           </div>
         </template>
         <div class="notice small" x-show="!targets.length">Noch keine Speicherziele vorhanden. Ohne Ziel bleibt das Ergebnis im Webinterface abrufbar.</div>
@@ -1255,7 +1265,8 @@
     <div class="sheet-body">
       <label class="field"><span>Name</span><input class="input" x-model="tf.data.name" placeholder="z. B. Nextcloud Dokumente"></label>
       <label class="field"><span>Typ</span><select class="input" x-model="tf.data.type" @change="tf.data.config = {}; fillTargetDefaults(); tf.result = null">
-        <template x-for="t in targetTypes"><option :value="t.type" x-text="t.label" :selected="t.type === tf.data.type"></option></template></select>
+        <template x-for="c in targetCategories()" :key="c.key"><optgroup :label="c.label">
+          <template x-for="t in c.types" :key="t.type"><option :value="t.type" x-text="t.label" :selected="t.type === tf.data.type"></option></template></optgroup></template></select>
         <small x-text="targetType(tf.data.type).description"></small></label>
       <template x-for="f in targetType(tf.data.type).fields" :key="tf.data.type + f.name">
         <div>

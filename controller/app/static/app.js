@@ -39,6 +39,7 @@ const ICONS = {
   info: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 16v-5M12 8h.01',
   terminal: 'M4 5h16v14H4zM8 10l2 2-2 2M12 14h4',
   gauge: 'M12 14l4-4M3.5 18a9 9 0 1 1 17 0M12 14a.5.5 0 1 0 0 .01',
+  send: 'M4 12 20 4l-4 16-4-7zM12 13l8-9',
   gripV: 'M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01',
   cpu: 'M7 7h10v10H7zM10 10h4v4h-4zM9 3v4M15 3v4M9 17v4M15 17v4M3 9h4M3 15h4M17 9h4M17 15h4',
   grip: 'M8 9h.01M12 9h.01M16 9h.01M8 15h.01M12 15h.01M16 15h.01', play: 'M7 4v16l13-8z', pin: 'M12 17v5M5 17h14l-2-5V4H7v8z',
@@ -674,6 +675,25 @@ function app() {
     profileName(id) { const p = this.profiles.find(p => p.id == id); return p ? p.name : `#${id}`; },
     targetName(id) { const t = this.targets.find(t => t.id == id); return t ? t.name : `#${id}`; },
     targetType(type) { return this.targetTypes.find(t => t.type === type) || { fields: [] }; },
+    // Speicherziele nach Kategorie (Cloud, Netzwerk, DMS, Versand) – Reihenfolge wie vom Server vorgegeben
+    targetCategories() {
+      const cats = [];
+      for (const t of this.targetTypes) {
+        if (!cats.some(c => c.key === t.category)) {
+          cats.push({ key: t.category, label: t.category_label, icon: t.category_icon, color: t.category_color,
+                      types: this.targetTypes.filter(x => x.category === t.category) });
+        }
+      }
+      return cats;
+    },
+    targetWhere(t) {
+      const c = t.config || {};
+      return (t.type === 'email' ? c.recipients : '') || c.url || c.host || c.server || c.path || c.bucket || '';
+    },
+    targetGroups() {
+      return this.targetCategories().map(c => ({ ...c, targets: this.targets.filter(t => this.targetType(t.type).category === c.key) }))
+        .filter(g => g.targets.length);
+    },
     profilesFor(scanner) { return this.profiles.filter(p => !p.scanner_ids.length || p.scanner_ids.includes(scanner.id)); },
     statusClass(st) { return 'st-' + (st ? st.state : 'unknown'); },
     pageBadge(p) {

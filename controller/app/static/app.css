@@ -738,3 +738,5 @@ h1.with-info, h2.with-info { display: flex; }
 @media (max-width: 600px) { .bench-table > div > span { padding: 6px 5px; } .bench-table { font-size: .8rem; } }
 .tip-body[hidden] { display: none !important; }
 @media (max-width: 600px) { .bench-rec-h .btn { margin-left: auto; } .bench-rec-h .spacer { display: none; } }
+.tp-cat { display: flex; align-items: center; gap: 6px; margin: 12px 2px 6px; font-size: .74rem; font-weight: 750; letter-spacing: .05em; text-transform: uppercase; color: var(--ink-2); }
+.tp-cat svg { width: 15px; height: 15px; }

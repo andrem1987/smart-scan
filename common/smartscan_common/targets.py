@@ -36,8 +36,18 @@ def mime(filename: str) -> str:
     return mimetypes.guess_type(filename)[0] or "application/octet-stream"
 
 
+# Kategorien für die Weboberfläche (Reihenfolge = Anzeige)
+CATEGORIES = [
+    {"key": "cloud", "label": "Cloud & Online-Speicher", "icon": "cloud", "color": "#2c6db5"},
+    {"key": "netz", "label": "Netzwerk & Server", "icon": "server", "color": "#3c8c9a"},
+    {"key": "dms", "label": "Dokumentenmanagement", "icon": "doc", "color": "#7a5cc7"},
+    {"key": "versand", "label": "Versand & Integration", "icon": "send", "color": "#c27a2c"},
+]
+
+
 class Target:
     type: str = ""
+    category: str = "netz"
     label: str = ""
     description: str = ""
     fields: list[dict] = []
@@ -67,6 +77,7 @@ def _join(*parts: str) -> str:
 # --------------------------------------------------------------------- lokal
 class LocalTarget(Target):
     type = "local"
+    category = "netz"
     label = "Lokaler Ordner / Volume"
     description = "Ablage in einem in den Container gemounteten Ordner (z. B. Paperless-Consume-Ordner, NAS-Mount)."
     fields = [_f("path", "Basisordner im Container", required=True, default="/output",
@@ -103,6 +114,7 @@ def _unique_local(path: str) -> str:
 # -------------------------------------------------------------------- WebDAV
 class WebDavTarget(Target):
     type = "webdav"
+    category = "cloud"
     label = "WebDAV (Nextcloud, ownCloud, …)"
     description = "Upload per WebDAV. Nextcloud-URL: https://cloud.example.de/remote.php/dav/files/BENUTZER/"
     fields = [
@@ -160,6 +172,7 @@ class WebDavTarget(Target):
 # ----------------------------------------------------------------- FTP/FTPS
 class FtpTarget(Target):
     type = "ftp"
+    category = "netz"
     label = "FTP / FTPS"
     description = "Klassisches FTP, optional mit expliziter TLS-Verschlüsselung (FTPS)."
     fields = [
@@ -230,6 +243,7 @@ def _unique_name(filename: str, existing: set[str]) -> str:
 # ---------------------------------------------------------------- SFTP/SSH
 class SftpTarget(Target):
     type = "sftp"
+    category = "netz"
     label = "SFTP / SSH"
     description = ("Upload per SSH (SFTP). Optional wird nach dem Upload ein Befehl per SSH ausgeführt, "
                    "z. B. um ein Skript auf dem Zielsystem anzustoßen. {file} wird durch den Zielpfad ersetzt.")
@@ -312,6 +326,7 @@ class SftpTarget(Target):
 # --------------------------------------------------------------------- SMB
 class SmbTarget(Target):
     type = "smb"
+    category = "netz"
     label = "SMB / Samba / Windows-Freigabe"
     description = "Ablage auf einer SMB2/3-Freigabe (Samba, Windows, NAS)."
     fields = [
@@ -364,6 +379,7 @@ class SmbTarget(Target):
 # ------------------------------------------------------------------- E-Mail
 class EmailTarget(Target):
     type = "email"
+    category = "versand"
     label = "E-Mail (SMTP)"
     description = "Versand des PDFs als Anhang. {filename} und {pages} sind im Betreff nutzbar."
     fields = [
@@ -431,6 +447,7 @@ class EmailTarget(Target):
 # ---------------------------------------------------------------- Paperless
 class PaperlessTarget(Target):
     type = "paperless"
+    category = "dms"
     label = "Paperless-ngx (API)"
     description = "Direkter Upload in Paperless-ngx über die REST-API (post_document)."
     fields = [
@@ -487,6 +504,7 @@ class PaperlessTarget(Target):
 # ---------------------------------------------------------------------- S3
 class S3Target(Target):
     type = "s3"
+    category = "cloud"
     label = "S3 / MinIO"
     description = "Ablage in einem S3-kompatiblen Bucket (AWS, MinIO, Garage, …)."
     fields = [
@@ -516,6 +534,7 @@ class S3Target(Target):
 # ----------------------------------------------------------------- Webhook
 class WebhookTarget(Target):
     type = "webhook"
+    category = "versand"
     label = "HTTP-Webhook"
     description = "POST als multipart/form-data (Feld 'file' + 'metadata' als JSON) an eine eigene URL, z. B. n8n oder Node-RED."
     fields = [
@@ -551,8 +570,12 @@ TARGETS: dict[str, Target] = {t.type: t for t in (
 
 
 def schema() -> list[dict[str, Any]]:
-    return [{"type": t.type, "label": t.label, "description": t.description, "fields": t.fields}
-            for t in TARGETS.values()]
+    order = {c["key"]: i for i, c in enumerate(CATEGORIES)}
+    cat = {c["key"]: c for c in CATEGORIES}
+    return [{"type": t.type, "label": t.label, "category": t.category, "category_label": cat[t.category]["label"],
+             "category_icon": cat[t.category]["icon"], "category_color": cat[t.category]["color"],
+             "category_order": order[t.category], "description": t.description, "fields": t.fields}
+            for t in sorted(TARGETS.values(), key=lambda t: (order.get(t.category, 99), t.label.lower()))]
 
 
 def secret_fields(target_type: str) -> set[str]:
