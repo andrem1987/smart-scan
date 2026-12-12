@@ -29,7 +29,9 @@ async def lifespan(app: FastAPI):
     threading.Thread(target=housekeeping_loop, daemon=True, name="housekeeping").start()
     delivery.start()   # Ablage in die Speicherziele übernimmt der Controller
     with db.SessionLocal() as s:
-        benchmark.load_last(s)   # letztes Ergebnis des Performance-Tests wieder anzeigen
+        benchmark.load_last(s)
+        from .services import backfill_stats
+        backfill_stats(s)          # Statistik: vorhandene Jobs einmalig übernehmen   # letztes Ergebnis des Performance-Tests wieder anzeigen
     print(f"[smart-scan] Controller bereit. Admin-Benutzer: {config.ADMIN_USER}", flush=True)
     yield
 

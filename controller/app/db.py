@@ -123,6 +123,24 @@ class JobEvent(Base):
     job: Mapped[Job] = relationship(back_populates="events")
 
 
+class JobStat(Base):
+    """Dauerhafte Statistik je Job – bleibt erhalten, wenn der Job gelöscht wird (Statistik-Kachel).
+    Wird bei jedem Abschluss eines Jobs geschrieben bzw. aktualisiert (z. B. nach „Neu verarbeiten“)."""
+    __tablename__ = "job_stats"
+    job_id: Mapped[str] = mapped_column(String(36), primary_key=True)   # bewusst ohne Fremdschlüssel
+    created_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    state: Mapped[str] = mapped_column(String(20), default="")
+    source: Mapped[str] = mapped_column(String(30), default="")
+    scanner_name: Mapped[str] = mapped_column(String(120), default="")
+    profile_name: Mapped[str] = mapped_column(String(120), default="")
+    worker: Mapped[str] = mapped_column(String(120), default="")
+    page_count: Mapped[int] = mapped_column(Integer, default=0)
+    pages_kept: Mapped[int] = mapped_column(Integer, default=0)
+    documents: Mapped[int] = mapped_column(Integer, default=0)
+    runs: Mapped[int] = mapped_column(Integer, default=1)               # Anzahl Abschlüsse (Neu verarbeiten)
+
+
 class KV(Base):
     __tablename__ = "kv"
     key: Mapped[str] = mapped_column(String(60), primary_key=True)

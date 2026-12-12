@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 from fastapi import APIRouter, Depends, HTTPException, Response
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import func, select, true
 from sqlalchemy.orm import Session
 
 from smartscan_common import VERSION, naming
@@ -878,9 +878,19 @@ def feedback_debug_bundle(days: int = 30, images: str = "pixelated", s: Session 
 
 @router.get("/stats")
 def stats(s: Session = Depends(db.get_session)):
+    """Statistik der letzten 30 Tage – aus der dauerhaften Tabelle job_stats (gelöschte Jobs zählen weiter mit)
+    plus die gerade laufenden Jobs."""
+    from .db import JobStat
     since = utcnow() - timedelta(days=30)
-    rows = s.execute(select(Job.state, func.count(), func.sum(Job.page_count), func.sum(Job.pages_kept))
-                     .where(Job.created_at >= since).group_by(Job.state)).all()
+    rows = s.execute(select(JobStat.state, func.count(), func.sum(JobStat.page_count), func.sum(JobStat.pages_kept),
+                            func.sum(JobStat.documents))
+                     .where(JobStat.created_at >= since).group_by(JobStat.state)).all()
+    jobs = {r[0]: r[1] for r in rows}
+    finished = set(s.scalars(select(JobStat.job_id).where(JobStat.created_at >= since)))
+    for state, cnt in s.execute(select(Job.state, func.count()).where(Job.created_at >= since, Job.state.in_(ACTIVE_STATES),
+                                                                      Job.id.not_in(finished) if finished else true())
+                                .group_by(Job.state)).all():
+        jobs[state] = jobs.get(state, 0) + cnt
     fb = sum(1 for p in s.scalars(select(Page).join(Job).where(Job.created_at >= since)) if p.feedback)
-    return {"jobs": {r[0]: r[1] for r in rows}, "pages_scanned": sum(r[2] or 0 for r in rows),
-            "pages_kept": sum(r[3] or 0 for r in rows), "feedback_pages": fb or 0}
+    return {"jobs": jobs, "pages_scanned": sum(r[2] or 0 for r in rows), "pages_kept": sum(r[3] or 0 for r in rows),
+            "documents": sum(r[4] or 0 for r in rows), "feedback_pages": fb or 0}

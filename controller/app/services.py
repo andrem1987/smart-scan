@@ -121,8 +121,41 @@ def update_job(s, job: Job, *, state=None, step=None, percent=None, message=None
     if error is not None:
         job.error = error
     job.updated_at = utcnow()
+    if state in FINAL_STATES:
+        record_stat(s, job)
     s.commit()
     bus.publish("job", job_summary(job))
+
+
+def record_stat(s, job: Job):
+    """Abschluss eines Jobs dauerhaft festhalten (überlebt das Löschen des Jobs)."""
+    from .db import JobStat
+    st = s.get(JobStat, job.id)
+    if st is None:
+        st = JobStat(job_id=job.id, created_at=job.created_at, runs=0)
+        s.add(st)
+    st.finished_at = job.finished_at or utcnow()
+    st.state = job.state
+    st.source, st.scanner_name, st.profile_name = job.source or "", job.scanner_name or "", job.profile_name or ""
+    st.worker = job.worker or ""
+    st.page_count, st.pages_kept = job.page_count or 0, job.pages_kept or 0
+    st.documents = len(job.documents or [])
+    st.runs = (st.runs or 0) + 1
+
+
+def backfill_stats(s):
+    """Einmalig: bereits abgeschlossene Jobs (aus der Zeit vor der Statistik-Tabelle) übernehmen."""
+    from .db import KV, JobStat
+    if s.get(KV, "stats_backfilled"):
+        return
+    have = set(s.scalars(select(JobStat.job_id)))
+    n = 0
+    for j in s.scalars(select(Job).where(Job.state.in_(FINAL_STATES))):
+        if j.id not in have:
+            record_stat(s, j)
+            n += 1
+    s.merge(KV(key="stats_backfilled", value=str(n)))
+    s.commit()
 
 
 def scan_params(profile: Profile, scanner: Scanner) -> dict:

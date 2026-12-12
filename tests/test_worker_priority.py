@@ -111,3 +111,32 @@ def test_benchmark_flow(app_env):
     assert b["nodes"]["worker:fast"]["recommendation"]["concurrency"] == 2    # 4×1 nur 2 % besser
     assert b["nodes"]["worker:slow"]["recommendation"]["concurrency"] == 1    # 2×2 kaum besser
     assert [p["id"] for p in b["priority"]] == ["worker:fast", "worker:slow"]
+
+
+def test_stats_survive_job_delete(app_env):
+    c, db = app_env
+    s = db.SessionLocal()
+    from app.services import update_job
+    j = db.Job(state="processing", profile_name="t", settings={}, page_count=4, pages_kept=3, documents=[{"n": 1}])
+    s.add(j)
+    s.commit()
+    update_job(s, j, state="done")
+    jid = j.id
+    s.close()
+    before = c.get("/api/stats").json()
+    assert before["pages_scanned"] >= 4 and before["jobs"].get("done", 0) >= 1
+    assert c.delete(f"/api/jobs/{jid}").status_code == 200
+    after = c.get("/api/stats").json()
+    assert after["pages_scanned"] == before["pages_scanned"] and after["jobs"] == before["jobs"]
+    # Neu verarbeiten: zählt nicht doppelt
+    s = db.SessionLocal()
+    j2 = db.Job(state="processing", profile_name="t", settings={}, page_count=2, pages_kept=2)
+    s.add(j2)
+    s.commit()
+    update_job(s, j2, state="done")
+    update_job(s, j2, state="queued")
+    update_job(s, j2, state="done")
+    st = s.get(db.JobStat, j2.id)
+    assert st.runs == 2
+    s.close()
+    assert c.get("/api/stats").json()["pages_scanned"] == after["pages_scanned"] + 2
