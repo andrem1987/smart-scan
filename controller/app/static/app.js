@@ -936,6 +936,11 @@ function app() {
       const on = list.filter(n => n.online).length;
       return list.length ? `${on} von ${list.length} online` : '';
     },
+    agentDevices(n) {
+      const d = (n.devices || []).map(x => `${x.vendor} ${x.model}`.trim());
+      if (d.length) return d.join(', ');
+      return n.scanners === 1 ? '1 Scanner' : (n.scanners || 0) + ' Scanner';
+    },
     workerState(n) {
       if (!n.online) return 'offline ' + this.ago(n.last_seen);
       const slots = n.slots || 1, run = n.running || 0;
@@ -958,7 +963,7 @@ function app() {
       const move = (e) => {
         const dy = Math.max(boxes[0].top - boxes[from].top, Math.min(boxes[boxes.length - 1].bottom - boxes[from].bottom, e.clientY - y0));
         const mid = boxes[from].top + h / 2 + dy;
-        to = boxes.findIndex(b => mid < b.top + b.height / 2);
+        to = boxes.findIndex(b => mid <= b.top + b.height / 2);
         if (to < 0) to = boxes.length - 1;
         if (to > from && mid < boxes[to].top + boxes[to].height / 2) to--;
         rows.forEach((r, i) => {

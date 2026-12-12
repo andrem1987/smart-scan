@@ -535,17 +535,15 @@
     <div class="grp sys-grp"><span>Agents</span><small x-text="onlineCount(status.agents)"></small></div>
     <div class="list">
       <template x-for="n in status.agents" :key="n.id">
-        <div class="row">
-          <span class="ico tint" :style="`--tc:${n.online ? '#d0782a' : '#5a6878'}`" x-html="ic('server')"></span>
+        <div class="row no-ico node-row">
           <span class="main"><strong x-text="n.display || n.name"></strong>
             <span class="warn" x-show="n.duplicate_name">Name mehrfach vergeben – bitte Bezeichnung setzen</span>
             <span class="node-meta"><i class="dot" :class="n.online ? 'on' : 'off'"></i><span x-text="n.online ? 'online' : 'offline ' + ago(n.last_seen)"></span>
-              <span x-text="'· ' + (n.scanners === 1 ? '1 Scanner' : n.scanners + ' Scanner')"></span><span x-text="'· v' + n.version"></span></span>
-            <span class="badges" x-show="(n.devices || []).length"><template x-for="d in n.devices || []"><span class="badge" x-text="`${d.vendor} ${d.model}`"></span></template></span></span>
+              <span x-text="'· v' + n.version"></span><span x-text="'· ' + agentDevices(n)"></span></span></span>
           <span class="acts">
-            <button class="iconbtn" @click="renameNode(n)" title="Bezeichnung / Standort" x-html="ic('edit')"></button>
-            <button class="iconbtn" x-show="n.online" @click="discover(n)" title="Geräte suchen" x-html="ic('refresh')"></button>
-            <button class="iconbtn danger" x-show="!n.online" @click="deleteNode(n)" title="Entfernen" x-html="ic('trash')"></button>
+            <button class="iconbtn sm" @click="renameNode(n)" title="Bezeichnung / Standort" x-html="ic('edit')"></button>
+            <button class="iconbtn sm" x-show="n.online" @click="discover(n)" title="Geräte suchen" x-html="ic('refresh')"></button>
+            <button class="iconbtn sm danger" x-show="!n.online" @click="deleteNode(n)" title="Entfernen" x-html="ic('trash')"></button>
           </span>
         </div>
       </template>
@@ -557,14 +555,14 @@
     <p class="small muted sys-hint" x-show="status.workers.length > 1">Reihenfolge = Priorität: Ein neuer Job geht an den obersten freien Processor. Zum Ändern am Griff ziehen.</p>
     <div class="list wk-list" x-ref="wklist">
       <template x-for="(n, i) in status.workers" :key="n.id">
-        <div class="row wk" :class="{ 'wk-drag': wkDrag && wkDrag.id === n.id, 'wk-one': status.workers.length < 2 }" :data-id="n.id">
+        <div class="row wk node-row" :class="{ 'wk-drag': wkDrag && wkDrag.id === n.id, 'wk-one': status.workers.length < 2 }" :data-id="n.id">
           <span class="wk-grip" x-show="status.workers.length > 1" @pointerdown="wkStart($event, n)" title="Ziehen, um die Priorität zu ändern" x-html="ic('gripV')"></span>
-          <span class="ico tint" :style="`--tc:${n.online ? '#2c6db5' : '#5a6878'}`" x-html="ic('cpu')"></span>
-          <span class="main"><strong><span class="prio" x-show="status.workers.length > 1" x-text="i + 1"></span><span x-text="n.display || n.name"></span></strong>
+          <span class="prio" :class="{ on: n.online }" x-text="i + 1" title="Priorität"></span>
+          <span class="main"><strong x-text="n.display || n.name"></strong>
             <span class="node-meta"><i class="dot" :class="!n.online ? 'off' : (n.running >= (n.slots || 1) ? 'busy' : 'on')"></i><span x-text="workerState(n)"></span><span x-text="'· v' + n.version"></span></span></span>
           <span class="acts">
-            <button class="iconbtn" @click="renameNode(n)" title="Bezeichnung" x-html="ic('edit')"></button>
-            <button class="iconbtn danger" x-show="!n.online" @click="deleteNode(n)" title="Entfernen" x-html="ic('trash')"></button>
+            <button class="iconbtn sm" @click="renameNode(n)" title="Bezeichnung" x-html="ic('edit')"></button>
+            <button class="iconbtn sm danger" x-show="!n.online" @click="deleteNode(n)" title="Entfernen" x-html="ic('trash')"></button>
           </span>
         </div>
       </template>
