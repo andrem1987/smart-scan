@@ -1054,7 +1054,16 @@ function app() {
       if (!lv) return [];
       const rank = { debug: 0, info: 1, warning: 2, error: 3, critical: 3 };
       const min = lv.level === 'error' ? 3 : lv.level === 'warning' ? 2 : 0, q = lv.q.trim().toLowerCase();
-      return lv.lines.filter(e => (rank[e.level] ?? 1) >= min && (!q || e.msg.toLowerCase().includes(q)));
+      // Zusammengehörige Zeilen eines Jobs („Job 1a2b3c4d …“, beim Agent „Scan 1a2b3c4d …“) bekommen
+      // abwechselnd eine von zwei dezenten Hintergrundfarben – in der Reihenfolge ihres ersten Auftretens
+      const groups = {};
+      let n = 0;
+      return lv.lines.filter(e => (rank[e.level] ?? 1) >= min && (!q || e.msg.toLowerCase().includes(q))).map(e => {
+        const m = /\b(?:Job|Scan|Offline-Job) ([0-9a-f]{8})\b/.exec(e.msg);
+        if (!m) return { ...e, g: '' };
+        if (!(m[1] in groups)) groups[m[1]] = n++ % 2;
+        return { ...e, job: m[1], g: 'jg' + groups[m[1]] };
+      });
     },
     logScroll(force) {
       const box = this.$refs.logbox;

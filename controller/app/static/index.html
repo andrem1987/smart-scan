@@ -621,7 +621,7 @@
     </div>
     <div class="log-box" x-ref="logbox" @scroll="logView.stick = $el.scrollTop + $el.clientHeight >= $el.scrollHeight - 30">
       <template x-for="(e, i) in logLines()" :key="i">
-        <div class="log-line" :class="'lv-' + e.level"><span class="lt" x-text="logTime(e.t)"></span><span class="ll" x-text="e.level === 'warning' ? 'WARN' : e.level.toUpperCase()"></span><span class="lm" x-text="e.msg"></span></div>
+        <div class="log-line" :class="'lv-' + e.level + ' ' + e.g" :title="e.job ? 'Job ' + e.job : ''"><span class="lt" x-text="logTime(e.t)"></span><span class="ll" x-text="e.level === 'warning' ? 'WARN' : e.level.toUpperCase()"></span><span class="lm" x-text="e.msg"></span></div>
       </template>
       <div class="log-empty" x-show="!logLines().length" x-text="logView.loading ? 'Lädt …' : (logView.lines.length ? 'Keine passenden Einträge.' : 'Noch keine Log-Einträge. Agents und Processoren ab Version 0.2.0 melden ihr Log automatisch.')"></div>
     </div>
