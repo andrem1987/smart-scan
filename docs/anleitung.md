@@ -129,6 +129,54 @@ Der Controller legt die fertigen Dateien in den Speicherzielen ab – er braucht
 
 Für den Zugriff von außen oder mit eigenem Hostnamen den Controller hinter einen Reverse-Proxy stellen. Wichtig: Die Live-Anzeige nutzt Server-Sent Events – **Pufferung abschalten**.
 
+**Traefik** (v3, Docker-Labels)
+
+Im `compose.yml` des Controllers statt `ports:` die Labels setzen und den Container in das Netz von Traefik hängen:
+
+```yaml
+services:
+  controller:
+    image: ghcr.io/andrem1987/smart-scan-controller:latest
+    restart: unless-stopped
+    # ports: ["8080:8080"]   # nicht nötig, wenn alles über Traefik läuft
+    env_file: .env
+    volumes:
+      - ./data:/data
+    networks: [proxy]
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: proxy
+      traefik.http.routers.smartscan.rule: Host(`scan.example.de`)
+      traefik.http.routers.smartscan.entrypoints: websecure
+      traefik.http.routers.smartscan.tls.certresolver: le
+      traefik.http.services.smartscan.loadbalancer.server.port: "8080"
+
+networks:
+  proxy:
+    external: true            # Netz, in dem Traefik läuft
+```
+
+`websecure` (Entrypoint auf :443) und `le` (Zertifikats-Resolver, z. B. Let's Encrypt) heißen in deiner Traefik-Konfiguration ggf. anders. Die Live-Anzeige (Server-Sent Events) funktioniert ohne weitere Einstellung, Traefik puffert nicht.
+
+Wichtig bei Traefik v3: Der Entrypoint bricht Anfragen standardmäßig nach 60 s ab. Damit große Uploads der Agents nicht abreißen, in der statischen Konfiguration erhöhen:
+
+```yaml
+# traefik.yml
+entryPoints:
+  websecure:
+    address: ":443"
+    transport:
+      respondingTimeouts:
+        readTimeout: 300s
+```
+
+Optional nur aus dem Heimnetz erreichbar machen (Middleware `ipAllowList`):
+
+```yaml
+      traefik.http.middlewares.smartscan-lan.ipallowlist.sourcerange: 192.168.0.0/16,10.0.0.0/8
+      traefik.http.routers.smartscan.middlewares: smartscan-lan
+```
+
 **Caddy**
 ```
 scan.example.de {
