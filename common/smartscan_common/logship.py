@@ -1,10 +1,26 @@
 """Schickt die Log-Zeilen von Processor und Agent an den Controller (Anzeige unter System)."""
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import logging
 import threading
 import time
 from collections import deque
+
+# Aktueller Job (kurze ID) des laufenden Threads – damit auch Hilfsfunktionen ohne Job-Bezug
+# (Randbereinigung, Lochentfernung …) im Log dem Job zugeordnet werden
+current_job: contextvars.ContextVar[str] = contextvars.ContextVar("smartscan_job", default="")
+
+
+@contextlib.contextmanager
+def job_context(job_id: str):
+    token = current_job.set((job_id or "")[:8])
+    try:
+        yield
+    finally:
+        current_job.reset(token)
+
 
 FLUSH_SECS = 2.0
 BATCH = 500
@@ -33,9 +49,14 @@ class LogShipper(logging.Handler):
             msg = record.getMessage()
             if record.exc_info:
                 msg += "\n" + self.fmt.formatException(record.exc_info)
+            job = current_job.get()
+            if job and job not in msg:
+                msg = f"Job {job}: {msg}"
+            entry = {"t": record.created, "level": record.levelname.lower(), "logger": record.name, "msg": msg[:8000]}
+            if job:
+                entry["job"] = job
             with self._buf_lock:
-                self.buf.append({"t": record.created, "level": record.levelname.lower(),
-                                 "logger": record.name, "msg": msg[:8000]})
+                self.buf.append(entry)
         except Exception:  # noqa: BLE001
             pass
 

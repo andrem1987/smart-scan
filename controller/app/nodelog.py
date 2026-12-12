@@ -22,9 +22,11 @@ def append(node_id: str, lines: list[dict]):
     rows = []
     for e in lines[:1000]:
         try:
-            rows.append(json.dumps({"t": float(e.get("t") or 0), "level": str(e.get("level") or "info")[:10],
-                                    "logger": str(e.get("logger") or "")[:60], "msg": str(e.get("msg") or "")[:8000]},
-                                   ensure_ascii=False))
+            row = {"t": float(e.get("t") or 0), "level": str(e.get("level") or "info")[:10],
+                   "logger": str(e.get("logger") or "")[:60], "msg": str(e.get("msg") or "")[:8000]}
+            if e.get("job"):
+                row["job"] = str(e["job"])[:12]
+            rows.append(json.dumps(row, ensure_ascii=False))
         except (TypeError, ValueError):
             continue
     if not rows:

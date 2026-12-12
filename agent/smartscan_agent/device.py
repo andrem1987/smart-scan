@@ -12,6 +12,8 @@ import time
 import uuid
 from datetime import datetime, timezone
 
+from smartscan_common.logship import job_context
+
 from . import sanebackend as sb
 from . import scancmd
 
@@ -58,7 +60,8 @@ class DeviceWorker(threading.Thread):
                 kind, payload = item
                 self._close()
                 if kind == "scan":
-                    self._scan(payload)
+                    with job_context(payload.get("job_id", "")):
+                        self._scan(payload)
                 elif kind == "describe":
                     self._describe()
                 continue

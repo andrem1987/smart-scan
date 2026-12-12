@@ -17,6 +17,7 @@ from PIL import Image
 
 from smartscan_common import naming, targets
 from smartscan_common.client import ControllerClient
+from smartscan_common.logship import job_context
 
 from . import deskew
 from .holes import remove_holes
@@ -56,6 +57,10 @@ class Pipeline:
 
     # --------------------------------------------------------------- main
     def run(self):
+        with job_context(self.jid):
+            self._run_guarded()
+
+    def _run_guarded(self):
         try:
             self._run()
         except JobCancelled:

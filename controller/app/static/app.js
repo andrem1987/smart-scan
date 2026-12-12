@@ -1059,10 +1059,11 @@ function app() {
       const groups = {};
       let n = 0;
       return lv.lines.filter(e => (rank[e.level] ?? 1) >= min && (!q || e.msg.toLowerCase().includes(q))).map(e => {
-        const m = /\b(?:Job|Scan|Offline-Job) ([0-9a-f]{8})\b/.exec(e.msg);
-        if (!m) return { ...e, g: '' };
-        if (!(m[1] in groups)) groups[m[1]] = n++ % 2;
-        return { ...e, job: m[1], g: 'jg' + groups[m[1]] };
+        const m = e.job ? null : /\b(?:Job|Scan|Offline-Job) ([0-9a-f]{8})\b/.exec(e.msg);
+        const job = e.job || (m && m[1]);
+        if (!job) return { ...e, g: '' };
+        if (!(job in groups)) groups[job] = n++ % 2;
+        return { ...e, job, g: 'jg' + groups[job] };
       });
     },
     logScroll(force) {
