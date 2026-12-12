@@ -11,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from smartscan_common import VERSION
 from smartscan_common.client import ControllerClient
 
+from .logship import LogShipper
 from .pipeline import Pipeline
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),
@@ -44,6 +45,7 @@ def main():
     os.makedirs(work, exist_ok=True)
 
     client = ControllerClient(url, token, node_id=f"worker:{name}", timeout=60)
+    logging.getLogger().addHandler(LogShipper(client))
     pool = ThreadPoolExecutor(max_workers=concurrency)
     active = threading.Semaphore(concurrency)
     log.info("smart-scan Processor %s startet: %s, %d parallel, %d OCR-Threads", VERSION, name, concurrency, ocr_jobs)
@@ -68,7 +70,8 @@ def main():
             active.release()
             time.sleep(float(os.environ.get("POLL_INTERVAL", "3")))
             continue
-        log.info("Job %s übernommen (%s, %d Seiten)", job["id"], job["profile_name"], len(job["pages"]))
+        log.info("Job %s übernommen: %s, %d Seiten (Scanner %s)", job["id"][:8], job["profile_name"], len(job["pages"]),
+                 job.get("scanner_name") or "–")
 
         def run(j=job):
             try:

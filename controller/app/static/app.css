@@ -661,3 +661,24 @@ h1.with-info, h2.with-info { display: flex; }
 .agent-bar h2.with-info > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wk-grip-space { width: 22px; }
 .prio.node-ico svg { width: 15px; height: 15px; }
+
+/* Processor-Log */
+.sheet.log-sheet { width: min(980px, 100%); max-width: 980px; }
+.log-tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+.log-search { flex: 1; min-width: 120px; }
+.log-live { display: inline-flex; gap: 6px; align-items: center; font-size: .85rem; color: var(--ink-2); white-space: nowrap; }
+.log-box { height: min(62vh, 640px); overflow: auto; background: #0f1520; color: #d5dde8; font-family: var(--mono); font-size: .76rem; line-height: 1.5; padding: 8px 0; }
+.log-line { display: grid; grid-template-columns: max-content 44px minmax(0, 1fr); gap: 10px; padding: 1px 14px; }
+.log-line:hover { background: rgba(255, 255, 255, .04); }
+.log-line .lt { color: #7f8ea3; }
+.log-line .ll { font-weight: 700; color: #6fa8e6; }
+.log-line .lm { white-space: pre-wrap; overflow-wrap: anywhere; }
+.log-line.lv-warning .ll, .log-line.lv-warning .lm { color: #e9b45a; }
+.log-line.lv-error .ll, .log-line.lv-error .lm, .log-line.lv-critical .ll, .log-line.lv-critical .lm { color: #f08a74; }
+.log-empty { padding: 24px 16px; color: #7f8ea3; font-family: var(--font, inherit); }
+@media (max-width: 600px) {
+  .log-line { grid-template-columns: max-content minmax(0, 1fr); gap: 0 8px; }
+  .log-line .ll { display: none; }
+  .log-line .lt { font-size: .7rem; }
+  .log-box { height: 60vh; }
+}

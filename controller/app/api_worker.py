@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from . import db
 from .db import Job, Node, Page, Scanner, utcnow
-from . import delivery
+from . import delivery, nodelog
 from .security import require_node
 from .services import agent_label, higher_priority_free, job_dir, update_job
 
@@ -39,6 +39,16 @@ def _touch(s: Session, node_id: str, body: HeartbeatIn):
 @router.post("/heartbeat")
 def heartbeat(body: HeartbeatIn, node_id: str = Depends(require_node), s: Session = Depends(db.get_session)):
     _touch(s, node_id, body)
+    return {"ok": True}
+
+
+class LogIn(BaseModel):
+    lines: list[dict]
+
+
+@router.post("/log")
+def post_log(body: LogIn, node_id: str = Depends(require_node)):
+    nodelog.append(node_id, body.lines)
     return {"ok": True}
 
 

@@ -37,6 +37,7 @@ const ICONS = {
   gear: 'M12 9a3 3 0 1 1 0 6 3 3 0 0 1 0-6zM12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1',
   plus: 'M12 5v14M5 12h14', edit: 'M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4', check: 'M5 12l5 5L20 7', x: 'M6 6l12 12M18 6 6 18',
   info: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 16v-5M12 8h.01',
+  terminal: 'M4 5h16v14H4zM8 10l2 2-2 2M12 14h4',
   gripV: 'M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01',
   cpu: 'M7 7h10v10H7zM10 10h4v4h-4zM9 3v4M15 3v4M9 17v4M15 17v4M3 9h4M3 15h4M17 9h4M17 15h4',
   grip: 'M8 9h.01M12 9h.01M16 9h.01M8 15h.01M12 15h.01M16 15h.01', play: 'M7 4v16l13-8z', pin: 'M12 17v5M5 17h14l-2-5V4H7v8z',
@@ -157,7 +158,7 @@ function app() {
     sw: null, pw: null, tf: null,   // Wizards: Scanner, Profil, Speicherziel
     es: null,
     // Dashboard
-    swipeOpen: null, wkDrag: null, collapsed: {}, presetsOpen: false, busyPreset: null, exp: null, imp: null,
+    swipeOpen: null, wkDrag: null, logView: null, collapsed: {}, presetsOpen: false, busyPreset: null, exp: null, imp: null,
     tiles: [], editMode: false, resizeId: null, _pos: {}, tilesBackup: null, at: null, _drag: null, _grid: null, _scheduleLayout: null,
     TILE_TYPES: [
       { type: 'scanprofile', label: 'Scanprofil (1-Klick-Scan)', desc: 'Startet ein Profil auf einem bestimmten Scanner mit einem Klick.', w: 1 },
@@ -1029,6 +1030,44 @@ function app() {
         await this.run(() => api('/api/workers/order', { method: 'PUT', body: { ids: ws.map(w => w.id) } }), 'Priorität gespeichert');
       };
       grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', end); grip.addEventListener('pointercancel', end);
+    },
+    // Processor-Log im Popup (Live-Aktualisierung alle 3 s)
+    async openLog(n) {
+      this.logView = { node: n, lines: [], level: 'all', q: '', live: true, stick: true, loading: true, timer: null };
+      await this.loadLog();
+      this.logView.timer = setInterval(() => { if (this.logView && this.logView.live) this.loadLog(); }, 3000);
+    },
+    closeLog() { if (this.logView) clearInterval(this.logView.timer); this.logView = null; },
+    async loadLog() {
+      const lv = this.logView;
+      if (!lv) return;
+      try {
+        const r = await api(`/api/nodes/${encodeURIComponent(lv.node.id)}/log?limit=1500`);
+        if (this.logView !== lv) return;
+        const changed = r.lines.length !== lv.lines.length || (r.lines.length && r.lines[r.lines.length - 1].t !== lv.lines[lv.lines.length - 1].t);
+        lv.lines = r.lines; lv.loading = false;
+        if (changed) this.$nextTick(() => this.logScroll());
+      } catch (e) { lv.loading = false; }
+    },
+    logLines() {
+      const lv = this.logView;
+      if (!lv) return [];
+      const rank = { debug: 0, info: 1, warning: 2, error: 3, critical: 3 };
+      const min = lv.level === 'error' ? 3 : lv.level === 'warning' ? 2 : 0, q = lv.q.trim().toLowerCase();
+      return lv.lines.filter(e => (rank[e.level] ?? 1) >= min && (!q || e.msg.toLowerCase().includes(q)));
+    },
+    logScroll(force) {
+      const box = this.$refs.logbox;
+      if (box && (force || this.logView.stick)) box.scrollTop = box.scrollHeight;
+    },
+    logTime(t) {   // immer mit Datum → gleich breite Zeitspalte
+      const d = new Date(t * 1000);
+      return d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) + ' ' + d.toLocaleTimeString('de-DE');
+    },
+    async clearLog() {
+      if (!confirm('Log dieses Processors leeren?')) return;
+      await this.run(() => api(`/api/nodes/${encodeURIComponent(this.logView.node.id)}/log`, { method: 'DELETE' }), 'Log geleert');
+      if (this.logView) this.logView.lines = [];
     },
     async renameNode(n) {
       const label = prompt(`Bezeichnung/Standort für „${n.name}“ (leer = Name des Agents):`, n.label || '');

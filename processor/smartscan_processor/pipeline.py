@@ -42,6 +42,8 @@ class Pipeline:
 
     # ------------------------------------------------------------ helpers
     def progress(self, step: str, percent: float, message: str = "", level: str = "info"):
+        if message:
+            log.log(logging.WARNING if level in ("warning", "error") else logging.INFO, "Job %s: %s", self.jid[:8], message)
         try:
             r = self.c.request("POST", f"/api/worker/jobs/{self.jid}/progress",
                                json={"step": step, "percent": round(percent, 1), "message": message, "level": level})
@@ -57,9 +59,9 @@ class Pipeline:
         try:
             self._run()
         except JobCancelled:
-            log.info("Job %s wurde abgebrochen", self.jid)
+            log.info("Job %s wurde abgebrochen", self.jid[:8])
         except Exception as exc:  # noqa: BLE001
-            log.exception("Job %s fehlgeschlagen", self.jid)
+            log.exception("Job %s fehlgeschlagen", self.jid[:8])
             try:
                 self.c.post_json(f"/api/worker/jobs/{self.jid}/fail", {"error": f"{type(exc).__name__}: {exc}"},
                                  retries=3)
@@ -225,6 +227,8 @@ class Pipeline:
         self.c.post_json(f"/api/worker/jobs/{self.jid}/complete",
                          {"documents": len(results), "pages_kept": kept,
                           "duration_s": round(time.time() - t0, 1)}, retries=5)
+        log.info("Job %s fertig: %d Dokument(e), %d von %d Seiten, %.1f s", self.jid[:8], len(results), kept, len(pages),
+                 time.time() - t0)
 
     # ------------------------------------------------------------ Export
     def _export(self, n, base, formats, final_pdf, prepared, text, dpi, proc, out_cfg, ctx, template, ran_ocr):
@@ -312,12 +316,12 @@ class Pipeline:
             img, found = remove_holes(img, dpi)
             if found:
                 p["holes_removed"] = len(found)
-                log.info("Seite %s: %d Lochung(en) entfernt %s", p["index"], len(found),
+                log.info("Job %s, Seite %s: %d Lochung(en) entfernt %s", self.jid[:8], p["index"], len(found),
                          [(h["edge_mm"], h["circles"]) for h in found])
         if img.ndim == 3 and color == "color" and proc.get("white_balance", True):
             img, paper_rgb = white_balance(img)
             if paper_rgb:
-                log.info("Seite %s: Weißabgleich, Papier war RGB %s", p["index"], paper_rgb)
+                log.info("Job %s, Seite %s: Weißabgleich, Papier war RGB %s", self.jid[:8], p["index"], paper_rgb)
                 p["white_balance"] = paper_rgb
         if color in ("color", "gray") and proc.get("background", "normal") not in ("aus", "", None, False):
             img = lift_background(img, proc.get("background", "normal"))
@@ -327,7 +331,7 @@ class Pipeline:
                 self._deskewer = deskew.SheetDeskewer()
             img, sk = self._deskewer.process(img, dpi, p)
             p["skew"] = dict(sk.dict(), applied=sk.confident and abs(sk.angle) >= deskew.MIN_ANGLE)
-            log.info("Seite %s: Schräglage %+.2f° (%s, Verhältnis %.1f, %s)", p["index"], sk.angle, sk.axis, sk.ratio, sk.reason)
+            log.info("Job %s, Seite %s: Schräglage %+.2f° (%s, Verhältnis %.1f, %s)", self.jid[:8], p["index"], sk.angle, sk.axis, sk.ratio, sk.reason)
             if not sk.confident:
                 self._fallback_deskew = True
         if scan.get("paper") in PAPER_HEIGHT_MM and scan.get("fit_format", True):
@@ -367,7 +371,7 @@ class Pipeline:
         if sidecar:
             cmd += ["--sidecar", sidecar]
         cmd += [src, dst]
-        log.info("OCR: %s", " ".join(cmd))
+        log.info("Job %s: OCR: %s", self.jid[:8], " ".join(cmd))
         r = subprocess.run(cmd, capture_output=True, text=True)
         if r.returncode not in (0, 10):  # 10 = PDF/A-Konvertierung nur teilweise, PDF ist trotzdem ok
             raise RuntimeError(f"ocrmypdf Fehler {r.returncode}: {r.stderr[-800:]}")

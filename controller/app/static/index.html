@@ -559,6 +559,7 @@
           <span class="main"><strong x-text="n.display || n.name"></strong>
             <span class="node-meta"><i class="dot" :class="!n.online ? 'off' : (n.running >= (n.slots || 1) ? 'busy' : 'on')"></i><span x-text="workerState(n)"></span><span x-text="'· v' + n.version"></span></span></span>
           <span class="acts">
+            <button class="iconbtn sm" @click="openLog(n)" title="Log anzeigen" x-html="ic('terminal')"></button>
             <button class="iconbtn sm" @click="renameNode(n)" title="Bezeichnung" x-html="ic('edit')"></button>
             <button class="iconbtn sm danger" x-show="!n.online" @click="deleteNode(n)" title="Entfernen" x-html="ic('trash')"></button>
           </span>
@@ -602,6 +603,34 @@
     </div>
   </section>
   </main></div>
+</div>
+</template>
+
+<!-- ========================================================= Sheet: Log -->
+<template x-if="logView">
+<div class="sheet-bg" @click.self="closeLog()" @keydown.escape.window="closeLog()">
+  <div class="sheet log-sheet">
+    <div class="sheet-head"><h2 x-text="'Log · ' + (logView.node.display || logView.node.name)"></h2><button class="iconbtn ghost" @click="closeLog()" x-html="ic('x')"></button></div>
+    <div class="log-tools">
+      <div class="seg">
+        <template x-for="f in [['all', 'Alle'], ['warning', 'Warnungen'], ['error', 'Fehler']]"><button type="button" class="seg-btn" :aria-pressed="logView.level === f[0]" @click="logView.level = f[0]; $nextTick(() => logScroll(true))" x-text="f[1]"></button></template>
+      </div>
+      <input class="input sm log-search" type="search" placeholder="Suchen …" x-model="logView.q">
+      <label class="log-live"><input type="checkbox" x-model="logView.live"> Live</label>
+    </div>
+    <div class="log-box" x-ref="logbox" @scroll="logView.stick = $el.scrollTop + $el.clientHeight >= $el.scrollHeight - 30">
+      <template x-for="(e, i) in logLines()" :key="i">
+        <div class="log-line" :class="'lv-' + e.level"><span class="lt" x-text="logTime(e.t)"></span><span class="ll" x-text="e.level === 'warning' ? 'WARN' : e.level.toUpperCase()"></span><span class="lm" x-text="e.msg"></span></div>
+      </template>
+      <div class="log-empty" x-show="!logLines().length" x-text="logView.loading ? 'Lädt …' : (logView.lines.length ? 'Keine passenden Einträge.' : 'Noch keine Log-Einträge. Ein Processor ab Version 0.2.0 meldet sein Log automatisch.')"></div>
+    </div>
+    <div class="sheet-foot">
+      <button class="btn danger" @click="clearLog()" :disabled="!logView.lines.length"><span x-html="ic('trash')" style="display:contents"></span>Leeren</button>
+      <span class="spacer"></span>
+      <button class="btn" @click="copy(logLines().map(e => logTime(e.t) + ' ' + e.level.toUpperCase() + ' ' + e.msg).join('\n'))" :disabled="!logLines().length"><span x-html="ic('copy')" style="display:contents"></span><span class="ncg-l">Kopieren</span></button>
+      <a class="btn" :href="'/api/nodes/' + encodeURIComponent(logView.node.id) + '/log?limit=5000&format=text'"><span x-html="ic('download')" style="display:contents"></span><span class="ncg-l">Download</span></a>
+    </div>
+  </div>
 </div>
 </template>
 

@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from smartscan_common import VERSION, naming
 from smartscan_common import targets as tmod
 
-from . import config, db, debug_bundle
+from . import config, db, debug_bundle, nodelog
 import json
 
 from .db import KV, Job, Node, Page, Profile, Scanner, Target, utcnow
@@ -192,6 +192,25 @@ def put_worker_order(body: OrderIn, s: Session = Depends(db.get_session)):
     return {"ok": True}
 
 
+@router.get("/nodes/{node_id:path}/log")
+def node_log(node_id: str, limit: int = 500, format: str = "json"):
+    lines = nodelog.tail(node_id, max(1, min(limit, 5000)))
+    if format == "text":
+        from datetime import datetime as _dt
+        txt = "\n".join(f"{_dt.fromtimestamp(e['t']).strftime('%Y-%m-%d %H:%M:%S')} {e['level'].upper():7} {e['msg']}"
+                         for e in lines)
+        name = node_id.split(":", 1)[-1]
+        return Response(txt + "\n", media_type="text/plain; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="smart-scan-{name}.log"'})
+    return {"lines": lines}
+
+
+@router.delete("/nodes/{node_id:path}/log")
+def clear_node_log(node_id: str):
+    nodelog.clear(node_id)
+    return {"ok": True}
+
+
 @router.delete("/nodes/{node_id:path}")
 def delete_node(node_id: str, s: Session = Depends(db.get_session)):
     n = s.get(Node, node_id)
@@ -202,6 +221,7 @@ def delete_node(node_id: str, s: Session = Depends(db.get_session)):
     if n:
         s.delete(n)
         s.commit()
+    nodelog.clear(node_id)
     return {"ok": True}
 
 

@@ -1,0 +1,63 @@
+"""Schickt die Log-Zeilen des Processors an den Controller (Anzeige unter System → Processoren)."""
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from collections import deque
+
+FLUSH_SECS = 2.0
+BATCH = 500
+
+
+class LogShipper(logging.Handler):
+    """Puffert Log-Einträge und überträgt sie im Hintergrund gebündelt.
+
+    smartscan-Logger ab INFO, alle anderen (z. B. ocrmypdf) erst ab WARNING. Ist der Controller nicht
+    erreichbar, bleiben die neuesten Einträge im Puffer und werden später nachgeliefert."""
+
+    def __init__(self, client, max_buffer: int = 5000):
+        super().__init__(level=logging.INFO)
+        self.client = client
+        self.buf: deque = deque(maxlen=max_buffer)
+        self._buf_lock = threading.Lock()
+        self.fmt = logging.Formatter()
+        threading.Thread(target=self._loop, name="logship", daemon=True).start()
+
+    def emit(self, record: logging.LogRecord):
+        if record.name.startswith(("urllib3", "requests", "PIL")):
+            return
+        if record.levelno < logging.WARNING and not record.name.startswith("smartscan"):
+            return
+        try:
+            msg = record.getMessage()
+            if record.exc_info:
+                msg += "\n" + self.fmt.formatException(record.exc_info)
+            with self._buf_lock:
+                self.buf.append({"t": record.created, "level": record.levelname.lower(),
+                                 "logger": record.name, "msg": msg[:8000]})
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _loop(self):
+        while True:
+            time.sleep(FLUSH_SECS)
+            self.flush_now()
+
+    def flush_now(self):
+        while True:
+            with self._buf_lock:
+                batch = [self.buf.popleft() for _ in range(min(BATCH, len(self.buf)))]
+            if not batch:
+                return
+            try:
+                r = self.client.request("POST", "/api/worker/log", json={"lines": batch}, timeout=10)
+                ok = r.status_code < 300
+            except Exception:  # noqa: BLE001
+                ok = False
+            if not ok:
+                with self._buf_lock:   # zurück in den Puffer, Reihenfolge bleibt erhalten
+                    for e in reversed(batch):
+                        if len(self.buf) < (self.buf.maxlen or 0):
+                            self.buf.appendleft(e)
+                return
