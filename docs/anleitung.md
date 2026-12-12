@@ -165,7 +165,7 @@ nano compose.yml
 ```yaml
 CONTROLLER_URL: http://192.168.1.10:8080
 NODE_TOKEN: <derselbe Wert wie beim Controller>
-WORKER_NAME: ocr-server
+WORKER_NAME: ocr-server       # optional, Standard: Containername
 WORKER_CONCURRENCY: 2        # parallele Jobs, z. B. CPU-Kerne / 2
 ```
 
@@ -179,7 +179,8 @@ In der Weboberfläche unter **System** erscheint der Processor jetzt als „onli
 
 Hinweise:
 - Der Processor braucht nur den Controller – Speicherziele spricht ausschließlich der Controller an, Zugangsdaten bekommt der Processor nicht.
-- Es dürfen beliebig viele Processoren laufen (z. B. einer auf dem Pi als Reserve und einer auf dem Server) – sie teilen sich die Warteschlange.
+- Es dürfen beliebig viele Processoren laufen (z. B. einer auf dem Pi als Reserve und einer auf dem Server) – sie teilen sich die Warteschlange. Jeder Job geht an genau einen freien Processor; fällt einer mitten im Job aus, wird der Job nach `STALE_PROCESSING_MINUTES` (Standard 30) neu eingereiht.
+- Mehrere Processoren auf demselben Rechner: `docker compose up -d --scale processor=2`. Ohne `WORKER_NAME` heißen sie automatisch nach ihrem Container (`…-processor-1`, `…-processor-2`) und erscheinen unter **System** einzeln. Bei `--scale` daher keinen festen `WORKER_NAME` setzen.
 - Weitere OCR-Sprachen: Image selbst bauen mit `docker build -f processor/Dockerfile --build-arg EXTRA_LANGS="fra ita" -t smart-scan-processor .`
 
 ### B3. Gerät 3 – Agent am Raspberry Pi

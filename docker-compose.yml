@@ -26,7 +26,7 @@ services:
     environment:
       TZ: ${TZ:-Europe/Berlin}
       CONTROLLER_URL: http://controller:8080
-      WORKER_NAME: ${WORKER_NAME:-local-processor}
+      WORKER_NAME: ${WORKER_NAME:-}   # leer = Containername, auch bei --scale processor=N eindeutig
       WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-1}
     depends_on: [controller]
 

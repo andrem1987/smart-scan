@@ -18,10 +18,26 @@ logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),
 log = logging.getLogger("smartscan.processor")
 
 
+def default_name() -> str:
+    """Name ohne WORKER_NAME: Docker-Containername (z. B. „smart-scan-processor-2“), sonst Hostname.
+
+    Der Containername bleibt beim Neuerstellen und bei `--scale` stabil und eindeutig – anders als
+    der Hostname im Container (zufällige ID)."""
+    host = socket.gethostname()
+    try:
+        ip = socket.gethostbyname(host)
+        rev = socket.gethostbyaddr(ip)[0].split(".")[0]
+        if rev and rev != ip and not rev.startswith("localhost"):
+            return rev
+    except OSError:
+        pass
+    return host
+
+
 def main():
     url = os.environ.get("CONTROLLER_URL", "http://controller:8080")
     token = os.environ["NODE_TOKEN"]
-    name = os.environ.get("WORKER_NAME") or socket.gethostname()
+    name = os.environ.get("WORKER_NAME", "").strip() or default_name()
     concurrency = int(os.environ.get("WORKER_CONCURRENCY", "1"))
     ocr_jobs = int(os.environ.get("OCR_JOBS", str(max(1, (os.cpu_count() or 2) // concurrency))))
     work = os.environ.get("WORK_DIR", "/work")

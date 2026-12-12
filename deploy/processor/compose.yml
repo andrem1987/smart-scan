@@ -9,6 +9,6 @@ services:
       TZ: Europe/Berlin
       CONTROLLER_URL: http://scan-server:8080
       NODE_TOKEN: bitte-aendern
-      WORKER_NAME: ocr-server
+      # WORKER_NAME: ocr-server    # Anzeigename (Standard: Containername)
       WORKER_CONCURRENCY: 2        # parallele Jobs
       # OCR_JOBS: 4                # Threads pro Job (Standard: CPU-Kerne / Concurrency)
