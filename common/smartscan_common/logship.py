@@ -1,4 +1,4 @@
-"""Schickt die Log-Zeilen des Processors an den Controller (Anzeige unter System → Processoren)."""
+"""Schickt die Log-Zeilen von Processor und Agent an den Controller (Anzeige unter System)."""
 from __future__ import annotations
 
 import logging

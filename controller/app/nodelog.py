@@ -8,7 +8,6 @@ import threading
 
 from . import config
 
-MAX_BYTES = 2 * 1024 * 1024    # ab hier wird auf die neuere Hälfte gekürzt
 _lock = threading.Lock()
 
 
@@ -34,9 +33,10 @@ def append(node_id: str, lines: list[dict]):
     with _lock:
         with open(p, "a", encoding="utf-8") as fh:
             fh.write("\n".join(rows) + "\n")
-        if os.path.getsize(p) > MAX_BYTES:
+        max_bytes = config.LOG_MAX_MB * 1024 * 1024   # ab hier wird auf die neuere Hälfte gekürzt
+        if os.path.getsize(p) > max_bytes:
             with open(p, "rb") as fh:
-                fh.seek(-MAX_BYTES // 2, os.SEEK_END)
+                fh.seek(-max_bytes // 2, os.SEEK_END)
                 data = fh.read()
             data = data[data.find(b"\n") + 1:]
             with open(p, "wb") as fh:
@@ -66,3 +66,34 @@ def clear(node_id: str):
             os.remove(_path(node_id))
         except FileNotFoundError:
             pass
+
+
+def purge(days: int):
+    """Einträge älter als `days` Tage entfernen (läuft stündlich in der Hauskeeping-Schleife)."""
+    import time
+    d = os.path.join(config.DATA_DIR, "logs")
+    if not os.path.isdir(d):
+        return
+    limit = time.time() - days * 86400
+    for fn in os.listdir(d):
+        if not fn.endswith(".jsonl"):
+            continue
+        p = os.path.join(d, fn)
+        with _lock:
+            with open(p, "rb") as fh:
+                lines = fh.read().splitlines(keepends=True)
+            keep = []
+            for i, line in enumerate(lines):
+                try:
+                    if json.loads(line).get("t", 0) >= limit:
+                        keep = lines[i:]   # Datei ist zeitlich sortiert
+                        break
+                except ValueError:
+                    continue
+            if len(keep) == len(lines):
+                continue
+            if keep:
+                with open(p, "wb") as fh:
+                    fh.writelines(keep)
+            else:
+                os.remove(p)

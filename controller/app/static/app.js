@@ -1031,7 +1031,7 @@ function app() {
       };
       grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', end); grip.addEventListener('pointercancel', end);
     },
-    // Processor-Log im Popup (Live-Aktualisierung alle 3 s)
+    // Log eines Agents/Processors im Popup (Live-Aktualisierung alle 3 s)
     async openLog(n) {
       this.logView = { node: n, lines: [], level: 'all', q: '', live: true, stick: true, loading: true, timer: null };
       await this.loadLog();
@@ -1065,7 +1065,7 @@ function app() {
       return d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) + ' ' + d.toLocaleTimeString('de-DE');
     },
     async clearLog() {
-      if (!confirm('Log dieses Processors leeren?')) return;
+      if (!confirm('Log leeren?')) return;
       await this.run(() => api(`/api/nodes/${encodeURIComponent(this.logView.node.id)}/log`, { method: 'DELETE' }), 'Log geleert');
       if (this.logView) this.logView.lines = [];
     },

@@ -10,8 +10,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 from smartscan_common import VERSION
 from smartscan_common.client import ControllerClient
+from smartscan_common.logship import LogShipper
 
-from .logship import LogShipper
 from .pipeline import Pipeline
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),

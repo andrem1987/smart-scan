@@ -18,6 +18,9 @@ RETENTION_DAYS = int(_env("RETENTION_DAYS", "14"))
 NODE_OFFLINE_AFTER = int(_env("NODE_OFFLINE_AFTER", "20"))
 PENDING_SCAN_TIMEOUT = int(_env("PENDING_SCAN_TIMEOUT", "120"))
 STALE_PROCESSING_MINUTES = int(_env("STALE_PROCESSING_MINUTES", "30"))
+# Logs von Agents/Processoren: Aufbewahrung in Tagen und Höchstgröße je Gerät
+LOG_RETENTION_DAYS = max(1, int(_env("LOG_RETENTION_DAYS", "30")))
+LOG_MAX_MB = max(1, int(_env("LOG_MAX_MB", "5")))
 # Processor-Priorität: so lange (s) wartet ein Job auf einen freien, höher priorisierten Processor
 PROCESSOR_PRIORITY_WAIT = max(0, int(_env("PROCESSOR_PRIORITY_WAIT", "15")))
 DELIVERY_WORKERS = max(1, int(_env("DELIVERY_WORKERS", "2")))   # parallele Ablagen (Jobs)

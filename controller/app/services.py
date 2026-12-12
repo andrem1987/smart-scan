@@ -177,6 +177,9 @@ def housekeeping_loop():
         time.sleep(30)
 
 
+_last_log_purge = 0.0
+
+
 def _housekeeping():
     s = db.SessionLocal()
     try:
@@ -191,6 +194,12 @@ def _housekeeping():
         for j in s.scalars(select(Job).where(Job.state == "processing", Job.updated_at < limit)):
             update_job(s, j, state="queued", step="queued", percent=0,
                        message="Worker antwortet nicht mehr – Job wurde neu eingereiht", level="warning")
+        # Logs der Agents/Processoren: höchstens stündlich ausdünnen
+        global _last_log_purge
+        if time.time() - _last_log_purge > 3600:
+            _last_log_purge = time.time()
+            from . import nodelog
+            nodelog.purge(config.LOG_RETENTION_DAYS)
         # Aufbewahrung der Rohdaten
         purge_before = now - timedelta(days=config.RETENTION_DAYS)
         for j in s.scalars(select(Job).where(Job.finished_at < purge_before, Job.files_purged.is_(False))):

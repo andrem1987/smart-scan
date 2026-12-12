@@ -182,7 +182,7 @@ Hinweise:
 - Es dürfen beliebig viele Processoren laufen (z. B. einer auf dem Pi als Reserve und einer auf dem Server) – sie teilen sich die Warteschlange. Jeder Job geht an genau einen freien Processor; fällt einer mitten im Job aus, wird der Job nach `STALE_PROCESSING_MINUTES` (Standard 30) neu eingereiht.
 - Mehrere Processoren auf demselben Rechner: `docker compose up -d --scale processor=2`. Ohne `WORKER_NAME` heißen sie automatisch nach ihrem Container (`…-processor-1`, `…-processor-2`) und erscheinen unter **System** einzeln. Bei `--scale` daher keinen festen `WORKER_NAME` setzen.
 - Priorität: Unter **System → Processoren** die Reihenfolge per Griff ziehen. Ein neuer Job geht an den obersten freien Processor (z. B. Server vor dem Pi als Reserve). Ist dieser offline oder belegt, oder holt er den Job nicht innerhalb von `PROCESSOR_PRIORITY_WAIT` Sekunden (Standard 15) ab, übernimmt der nächste.
-- Log: Unter **System → Processoren** zeigt das Terminal-Symbol das Log des jeweiligen Processors (gespeichert im Controller unter `/data/logs`, max. 2 MB je Processor).
+- Log: Unter **System → Processoren** zeigt das Terminal-Symbol das Log des jeweiligen Processors (gespeichert im Controller unter `/data/logs`, standardmäßig 30 Tage bzw. max. 5 MB je Gerät – `LOG_RETENTION_DAYS`, `LOG_MAX_MB`). Dasselbe gibt es für jeden Agent..
 - Weitere OCR-Sprachen: Image selbst bauen mit `docker build -f processor/Dockerfile --build-arg EXTRA_LANGS="fra ita" -t smart-scan-processor .`
 
 ### B3. Gerät 3 – Agent am Raspberry Pi
@@ -341,7 +341,7 @@ Zugangsdaten der Speicherziele sind mit `SECRET_KEY` verschlüsselt – den Schl
 | Scanner erscheint nicht im Agent | `lsusb` prüfen; scanbd/saned abgeschaltet? `docker compose exec agent scanimage -L`; Container muss `privileged` laufen und `/dev/bus/usb` eingebunden haben. |
 | Scanner „Ausgeschaltet / nicht verbunden“ | Scanner einschalten – der Agent sucht alle 20 s neu (oder unter System „Geräte suchen“). |
 | Taste löst nichts aus | Unter **System → Letzte Tastendrücke** prüfen, ob der Druck ankommt. Kommt er an, fehlt die Belegung. Kommt er nicht an, `BUTTON_POLL_INTERVAL` z. B. auf `0.15` senken. |
-| Job bleibt „In Warteschlange“ | Kein Processor online – unter **System** prüfen. Das Log jedes Processors öffnet sich dort über das Terminal-Symbol neben dem Processor (Live, filterbar, als Datei herunterladbar). |
+| Job bleibt „In Warteschlange“ | Kein Processor online – unter **System** prüfen. Das Log jedes Agents und Processors öffnet sich dort über das Terminal-Symbol (Live, filterbar, als Datei herunterladbar). |
 | Zwei Pis erscheinen als ein Agent | Beide nutzen dasselbe `./spool`-Verzeichnis (z. B. per Image geklont) oder dieselbe `AGENT_ID`. `spool/agent-id` auf einem Pi löschen und den Agent neu starten. |
 | Agent/Processor „offline“ | `CONTROLLER_URL` und `NODE_TOKEN` prüfen; vom Gerät aus `curl <CONTROLLER_URL>/healthz`. |
 | Live-Fortschritt aktualisiert sich nicht (hinter Proxy) | Pufferung im Proxy abschalten (siehe B1). |
