@@ -113,7 +113,7 @@
       <template x-if="route === 'scanners'">
         <div class="ncg"><button class="ncg-btn primary" @click="newScannerWizard()"><span x-html="ic('plus')" style="display:contents"></span><span>Scanner</span></button></div>
       </template>
-      <template x-if="route === 'profiles'"><div class="nc-tools-left"><h1>Profile</h1></div></template>
+      <template x-if="route === 'profiles'"><div class="nc-tools-left"><h1 class="with-info">Profile<button type="button" class="info-btn" aria-label="Info" x-html="ic('info')"></button><span class="tip-body" hidden><ul><li>Profile <b>ohne Einschränkung</b> erscheinen unter jedem Scanner.</li><li><b>„+ Profil“</b> in einer Gruppe legt ein Profil nur für diesen Scanner an.</li><li>Welche Taste welches Profil startet, wird am <b>Scanner</b> festgelegt.</li></ul></span></h1></div></template>
       <template x-if="route === 'profiles'">
         <div class="ncg">
           <button class="ncg-btn" @click="presetsOpen = true" title="Vorlagen hinzufügen oder entfernen"><span x-html="ic('bolt')" style="display:contents"></span><span class="ncg-l">Vorlagen</span></button>
@@ -122,7 +122,7 @@
           <button class="ncg-btn primary" @click="newProfileWizard()"><span x-html="ic('plus')" style="display:contents"></span><span>Profil</span></button>
         </div>
       </template>
-      <template x-if="route === 'targets'"><div class="nc-tools-left"><h1>Speicherziele</h1></div></template>
+      <template x-if="route === 'targets'"><div class="nc-tools-left"><h1 class="with-info">Speicherziele<button type="button" class="info-btn" aria-label="Info" x-html="ic('info')"></button><span class="tip-body" hidden><ul><li>Ziele werden <b>einmal</b> angelegt und in beliebig vielen Profilen verwendet – jeweils mit eigenem Unterordner.</li><li>Zugangsdaten werden <b>verschlüsselt</b> gespeichert und verlassen den Controller nicht.</li></ul></span></h1></div></template>
       <template x-if="route === 'targets'">
         <div class="ncg"><button class="ncg-btn primary" @click="newTargetForm()"><span x-html="ic('plus')" style="display:contents"></span><span>Ziel</span></button></div>
       </template>
@@ -338,19 +338,18 @@
           </div>
         </template>
         <div class="row no-ico" x-show="!active(job) && job.deliveries.some(d => !d.ok)">
-          <span class="main small muted">Fehlgeschlagene Ablagen lassen sich ohne neue Verarbeitung wiederholen – z. B. nachdem Zugangsdaten korrigiert wurden.</span>
+          <span class="main small muted with-info">Ablage fehlgeschlagen<button type="button" class="info-btn" aria-label="Info" x-html="ic('info')"></button><span class="tip-body" hidden>Fehlgeschlagene Ablagen lassen sich <b>ohne neue Verarbeitung</b> wiederholen – z. B. nachdem Zugangsdaten am Speicherziel korrigiert wurden. Bereits erfolgreich abgelegte Dateien werden nicht erneut hochgeladen.</span></span>
           <button class="btn small" @click="redeliverJob(job)"><span x-html="ic('upload')" style="display:contents"></span>Erneut ablegen</button></div>
         <div class="row no-ico" x-show="!job.documents.length && !job.deliveries.length"><span class="main muted small">Noch kein PDF erzeugt.</span><span></span></div>
       </div>
 
       <div class="section-head" style="margin-top:22px">
-        <h2>Seiten</h2>
+        <h2 class="with-info">Seiten<button type="button" class="info-btn" aria-label="Info" x-html="ic('info')"></button><span class="tip-body" hidden><b>Falsch erkannt?</b>Markierte Seiten werden bei „Neu verarbeiten“ korrigiert (z. B. doch keine Leerseite) und landen als Feedback im Debug-Paket für Claude.</span></h2>
         <div class="actions-row">
           <select class="input sm" x-model="debugImages" style="width:auto"><option value="pixelated">Bilder verpixelt</option><option value="full">Bilder lesbar</option><option value="none">ohne Bilder</option></select>
           <a class="btn small" :href="debugUrl(job)"><span x-html="ic('bug')" style="display:contents"></span>Debug-ZIP</a>
         </div>
       </div>
-      <p class="small muted">„Falsch erkannt“ korrigiert die Seite für „Neu verarbeiten“ und landet als Feedback im Debug-Paket für Claude.</p>
       <div class="pages">
         <template x-for="p in job.pages" :key="p.index">
           <div class="page" :class="{ removed: p.override === 'remove' || (p.override !== 'keep' && p.analysis && p.analysis.keep === false) }">
@@ -510,12 +509,10 @@
         </div>
       </div>
     </template>
-    <p class="small muted" style="margin-top:16px">Profile ohne Einschränkung erscheinen unter jedem Scanner. „+ Profil“ in einer Gruppe legt ein Profil nur für diesen Scanner an. Welche Taste welches Profil startet, wird am Scanner festgelegt.</p>
   </section>
 
   <!-- ==================================================== Speicherziele -->
   <section x-show="route === 'targets'">
-    <p class="small muted">Ziele werden einmal angelegt und in beliebig vielen Profilen (mit eigenem Unterordner) verwendet. Zugangsdaten werden verschlüsselt gespeichert.</p>
     <div class="list" x-show="targets.length">
       <template x-for="t in targets" :key="t.id">
         <button class="row" @click="newTargetForm(t)">
@@ -532,7 +529,7 @@
   <!-- =========================================================== System -->
   <section x-show="route === 'system'">
     <!-- Agents -->
-    <div class="grp sys-grp"><span>Agents</span><small x-text="onlineCount(status.agents)"></small></div>
+    <div class="grp sys-grp"><span class="with-info">Agents<button type="button" class="info-btn" aria-label="Info" x-html="ic('info')"></button><span class="tip-body" hidden>Ein Agent läuft auf dem Gerät, an dem der Scanner per USB hängt (z. B. Raspberry Pi), und liest die Tasten aus. Neue Agents verbinden: siehe <b>Dienste verbinden</b> unten.</span></span><small x-text="onlineCount(status.agents)"></small></div>
     <div class="list">
       <template x-for="n in status.agents" :key="n.id">
         <div class="row no-ico node-row">
@@ -551,8 +548,7 @@
     </div>
 
     <!-- Processoren -->
-    <div class="grp sys-grp"><span>Processoren</span><small x-text="onlineCount(status.workers)"></small></div>
-    <p class="small muted sys-hint" x-show="status.workers.length > 1">Reihenfolge = Priorität: Ein neuer Job geht an den obersten freien Processor. Zum Ändern am Griff ziehen.</p>
+    <div class="grp sys-grp"><span class="with-info">Processoren<button type="button" class="info-btn" aria-label="Info" x-html="ic('info')"></button><span class="tip-body" hidden><b>Reihenfolge = Priorität</b><ul><li>Ein neuer Job geht an den <b>obersten freien</b> Processor.</li><li>Ist er offline oder belegt, übernimmt sofort der nächste.</li><li>Zum Ändern die Zeile am Griff <b>⋮⋮</b> ziehen.</li></ul></span></span><small x-text="onlineCount(status.workers)"></small></div>
     <div class="list wk-list" x-ref="wklist">
       <template x-for="(n, i) in status.workers" :key="n.id">
         <div class="row wk node-row" :class="{ 'wk-drag': wkDrag && wkDrag.id === n.id, 'wk-one': status.workers.length < 2 }" :data-id="n.id">
@@ -577,19 +573,17 @@
         <div class="agent-bar" @click="toggleCollapse('c', c.k, true)" role="button" tabindex="0" @keydown.enter.prevent="toggleCollapse('c', c.k, true)" :aria-expanded="!isCollapsed('c', c.k, true)">
           <span class="chev" x-html="ic('chevronDown')"></span>
           <span class="ico tint" :style="`--tc:${c.col}`" x-html="ic(c.ic)"></span>
-          <div class="t"><h2 x-text="c.t + ' verbinden'"></h2><small>compose.yml</small></div>
+          <div class="t"><h2 class="with-info"><span x-text="c.t + ' verbinden'"></span><button type="button" class="info-btn" aria-label="Info" x-html="ic('info')"></button><span class="tip-body" hidden x-text="c.d"></span></h2><small>compose.yml</small></div>
           <button class="iconbtn ghost" @click.stop="copy(c.k === 'agent' ? agentCompose() : processorCompose())" title="Kopieren" x-html="ic('copy')"></button>
         </div>
         <div class="agent-body compose-body">
-          <p class="small muted" x-text="c.d"></p>
           <pre x-text="c.k === 'agent' ? agentCompose() : processorCompose()"></pre>
         </div>
       </div>
     </template>
 
     <div class="card" style="margin-top:22px">
-      <h2>Debug-Infos für Claude</h2>
-      <p class="small">Sammelt alle als „Falsch erkannt“ markierten Seiten mit Kennzahlen, Analyse-Overlays, Profil- und Scaneinstellungen sowie einer Anleitung (README_CLAUDE.md). Das ZIP einfach im Chat an Claude schicken.</p>
+      <h2 class="with-info">Debug-Infos für Claude<button type="button" class="info-btn" aria-label="Info" x-html="ic('info')"></button><span class="tip-body" hidden>Das ZIP enthält alle als <b>„Falsch erkannt“</b> markierten Seiten mit:<ul><li>Kennzahlen und Analyse-Overlays</li><li>Profil- und Scaneinstellungen</li><li>einer Anleitung (README_CLAUDE.md)</li></ul>Einfach im Chat an Claude schicken.</span></h2>
       <div class="grid2" style="margin-top:10px">
         <label class="field"><span>Zeitraum</span><select class="input" x-model="feedbackDays"><option value="7">7 Tage</option><option value="30">30 Tage</option><option value="90">90 Tage</option><option value="365">1 Jahr</option></select></label>
         <label class="field"><span>Seitenbilder</span><select class="input" x-model="debugImages"><option value="pixelated">verpixelt (Text unlesbar)</option><option value="full">lesbar</option><option value="none">keine</option></select></label>
@@ -613,9 +607,8 @@
 <template x-if="presetsOpen">
 <div class="sheet-bg" @click.self="presetsOpen = false" @keydown.escape.window="presetsOpen = false">
   <div class="sheet">
-    <div class="sheet-head"><h2>Vorlagen</h2><button class="iconbtn ghost" @click="presetsOpen = false" x-html="ic('x')"></button></div>
+    <div class="sheet-head"><h2 class="with-info">Vorlagen<button type="button" class="info-btn" aria-label="Info" x-html="ic('info')"></button><span class="tip-body" hidden>Vorlagen einzeln als Profil hinzufügen. Hinzugefügte Vorlagen lassen sich hier wieder <b>entfernen</b> – auch wenn du das Profil inzwischen angepasst hast.</span></h2><button class="iconbtn ghost" @click="presetsOpen = false" x-html="ic('x')"></button></div>
     <div class="sheet-body">
-      <p class="small muted" style="margin-top:0">Vorlagen einzeln als Profil hinzufügen. Hinzugefügte Vorlagen lassen sich hier wieder entfernen – auch wenn du das Profil inzwischen angepasst hast.</p>
       <div class="list">
         <template x-for="pr in defaults.presets" :key="pr.key">
           <div class="row">
@@ -640,9 +633,8 @@
 <template x-if="exp">
 <div class="sheet-bg" @click.self="exp = null" @keydown.escape.window="exp = null">
   <div class="sheet">
-    <div class="sheet-head"><h2>Profile exportieren</h2><button class="iconbtn ghost" @click="exp = null" x-html="ic('x')"></button></div>
+    <div class="sheet-head"><h2 class="with-info">Profile exportieren<button type="button" class="info-btn" aria-label="Info" x-html="ic('info')"></button><span class="tip-body" hidden><ul><li>Speicherziele und Scanner werden nur mit ihrem <b>Namen</b> exportiert – ohne Zugangsdaten.</li><li>Beim Import auf einer anderen Installation werden sie über den Namen zugeordnet.</li></ul></span></h2><button class="iconbtn ghost" @click="exp = null" x-html="ic('x')"></button></div>
     <div class="sheet-body">
-      <p class="small muted" style="margin-top:0">Speicherziele und Scanner werden nur mit ihrem Namen exportiert – ohne Zugangsdaten. Beim Import auf einer anderen Installation werden sie über den Namen zugeordnet.</p>
       <label class="switch first"><span><b>Alle auswählen</b></span><input type="checkbox" :checked="exp.ids.length === profiles.length" @change="exp.ids = $event.target.checked ? profiles.map(p => p.id) : []"></label>
       <template x-for="p in profiles" :key="p.id">
         <label class="switch"><span><b x-text="p.name"></b><small x-text="profileSummary(p.settings)"></small></span>
@@ -816,7 +808,7 @@
             <button class="btn small" @click="simulateButton('scan', sw.manual.function || 1)">Scan</button>
             <button class="btn small" @click="simulateButton('email', sw.manual.function || 1)">Send to</button></div>
         </div>
-        <div class="section-head" style="margin:18px 2px 8px"><div class="grp" style="margin:0">Belegung</div>
+        <div class="section-head" style="margin:18px 2px 8px"><div class="grp with-info" style="margin:0">Belegung<button type="button" class="info-btn" aria-label="Info" x-html="ic('info')"></button><span class="tip-body" hidden><ul><li>fi-6130: <code>scan</code> = „Scan“, <code>email</code> = „Send to“.</li><li>Mit der Function-Taste (1–9, C) ergeben sich bis zu <b>20 Belegungen</b>.</li><li><b>„beliebig“</b> gilt für alle Anzeigen ohne eigene Belegung.</li><li>Am zuverlässigsten: Ziffer am Display wählen und die Taste drücken – der Wizard übernimmt dann den exakten Wert.</li></ul></span></div>
           <button class="btn small" x-show="swHasFunction() || !sw.options" @click="suggestScriptMapping()" title="Scan + Funktion 1–5 wie im bisherigen scanbd-Script"><span x-html="ic('bolt')" style="display:contents"></span>Wie bisheriges Script</button></div>
         <div class="map-head"><span>Taste</span><span>Funktion</span><span>Profil</span><span></span></div>
         <div class="edit-rows">
@@ -843,7 +835,6 @@
           </div>
         </div>
         <p class="small bad" style="margin:6px 2px 0" x-show="sw.data.buttons.some(b => isDuplicateMapping(b))">Rot markierte Zeilen belegen dieselbe Taste und Funktion doppelt – bitte eine davon ändern oder entfernen.</p>
-        <p class="small muted" style="margin-top:10px">fi-6130: <code>scan</code> = „Scan“, <code>email</code> = „Send to“. Mit der Function-Taste (1–9, C) ergeben sich bis zu 20 Belegungen. „beliebig“ gilt für alle Anzeigen ohne eigene Belegung. Am zuverlässigsten: Ziffer am Display wählen und die Taste drücken – dann übernimmt der Wizard den exakten Wert.</p>
       </div>
 
       <div x-show="sw.step === 4">
@@ -853,8 +844,7 @@
           <label class="field"><span>Profil</span><select class="input" x-model="sw.data.paper_trigger.profile_id"><option value="">Profil …</option><template x-for="p in profiles"><option :value="p.id" x-text="p.name" :selected="p.id == sw.data.paper_trigger.profile_id"></option></template></select></label>
           <label class="field"><span>Verzögerung (Sekunden)</span><input class="input" type="number" min="1" max="30" x-model.number="sw.data.paper_trigger.delay_s"></label>
         </div>
-        <div class="grp">Geräte-Optionen nur für diesen Scanner</div>
-        <p class="small muted" style="margin:0 2px 8px">Überschreiben die Werte aus dem Profil, z. B. <code>df-action</code>. Unbekannte Optionen werden beim Scannen übersprungen.</p>
+        <div class="grp with-info">Geräte-Optionen nur für diesen Scanner<button type="button" class="info-btn" aria-label="Info" x-html="ic('info')"></button><span class="tip-body" hidden>Überschreiben die Werte aus dem Profil, z. B. <code>df-action</code>. Unbekannte Optionen werden beim Scannen übersprungen.</span></div>
         <div class="edit-rows">
           <template x-for="(v, k) in sw.data.overrides.device_options"><div class="edit-row"><code x-text="k" style="align-self:center"></code>
             <input class="input sm" x-model="sw.data.overrides.device_options[k]">
@@ -963,8 +953,7 @@
             <label class="field"><span>Kontrast (−127…127)</span><input class="input" type="number" inputmode="numeric" min="-127" max="127" x-model="pw.data.settings.scan.contrast"></label>
             <label class="field" x-show="pw.data.settings.scan.color === 'lineart'"><span>Schwellwert (0…255)</span><input class="input" type="number" min="0" max="255" x-model="pw.data.settings.scan.threshold" placeholder="Gerät"></label>
           </div>
-          <div class="grp">Geräte-Optionen</div>
-          <p class="small muted" style="margin:0 2px 8px">Werden nur gesetzt, wenn der Scanner die Option kennt.</p>
+          <div class="grp with-info">Geräte-Optionen<button type="button" class="info-btn" aria-label="Info" x-html="ic('info')"></button><span class="tip-body" hidden>Zusätzliche <code>scanimage</code>-Optionen. Sie werden nur gesetzt, wenn der Scanner die Option kennt.</span></div>
           <div class="edit-rows">
             <template x-for="(v, k) in pw.data.settings.scan.device_options"><div class="edit-row"><code x-text="k" style="align-self:center"></code><input class="input sm" x-model="pw.data.settings.scan.device_options[k]">
               <button class="iconbtn danger" @click="delete pw.data.settings.scan.device_options[k]" x-html="ic('trash')"></button></div></template>
@@ -982,8 +971,7 @@
         <button type="button" class="pick" :aria-pressed="pw.data.settings.processing.split === 'none'" @click="pw.data.settings.processing.split = 'none'"><span class="box"></span><span><b>Ein Scan = ein Dokument</b></span></button>
         <button type="button" class="pick" :aria-pressed="pw.data.settings.processing.split === 'blank_sheet'" @click="pw.data.settings.processing.split = 'blank_sheet'"><span class="box"></span><span><b>Stapel aufteilen</b><small>Ein beidseitig leeres Blatt trennt die Dokumente</small></span></button>
         <template x-if="pwNeedsBlank()"><div>
-          <div class="grp">Leerseiten-Erkennung</div>
-          <p class="small muted" style="margin:0 2px 10px">Ignoriert Lochungen, Randschatten, Staub und durchscheinende Schrift. Im Zweifel bleibt eine Seite erhalten.</p>
+          <div class="grp with-info">Leerseiten-Erkennung<button type="button" class="info-btn" aria-label="Info" x-html="ic('info')"></button><span class="tip-body" hidden>Ignoriert Lochungen, Randschatten, Staub und durchscheinende Schrift. <b>Im Zweifel bleibt eine Seite erhalten.</b></span></div>
           <div class="field"><span>Empfindlichkeit</span>
             <div><div class="seg"><template x-for="k in ['niedrig', 'normal', 'hoch']"><button type="button" class="seg-btn" :aria-pressed="pw.data.settings.blank.sensitivity === k" @click="pw.data.settings.blank.sensitivity = k" x-text="k.charAt(0).toUpperCase() + k.slice(1)"></button></template></div></div>
             <small x-text="{ niedrig: 'Entfernt mehr – nur deutlich beschriebene Rückseiten bleiben.', normal: 'Empfohlen.', hoch: 'Behält schon kleine Notizen, Stempel und Seitenzahlen.' }[pw.data.settings.blank.sensitivity]"></small>
@@ -1048,7 +1036,7 @@
 
       <!-- 6 Dateiname -->
       <div x-show="pw.step === 6">
-        <label class="field"><span>Dateiname</span>
+        <label class="field"><span class="with-info">Dateiname<button type="button" class="info-btn" aria-label="Info" x-html="ic('info')"></button><span class="tip-body" hidden><ul><li>Endungen werden automatisch angehängt.</li><li><code>/</code> legt Unterordner an.</li></ul></span></span>
           <input class="input mono" x-ref="fname" x-model="pw.data.settings.output.filename" @input.debounce.300ms="refreshPreview()" @focus="refreshPreview()" spellcheck="false" autocapitalize="off"></label>
         <div class="fname-preview" :class="{ bad: pw.preview && !pw.preview.ok }">
           <template x-if="pw.preview && pw.preview.ok">
@@ -1056,7 +1044,6 @@
           </template>
           <span x-show="pw.preview && !pw.preview.ok" x-text="pw.preview && pw.preview.error"></span>
         </div>
-        <p class="small muted" style="margin:6px 2px 0">Endungen werden automatisch angehängt. <code>/</code> legt Unterordner an.</p>
 
         <div class="grp">Schnellauswahl</div>
         <div class="tpl-list">
@@ -1065,7 +1052,7 @@
               <b x-text="tpl.label"></b><code x-text="tpl.t"></code></button></template>
         </div>
 
-        <div class="grp">Variable einfügen</div>
+        <div class="grp with-info">Variable einfügen<button type="button" class="info-btn" aria-label="Info" x-html="ic('info')"></button><span class="tip-body" hidden><ul><li>Antippen fügt an der Cursorposition ein.</li><li><code>{title:.30}</code> kürzt auf 30 Zeichen.</li><li><code>{seq:05d}</code> füllt mit Nullen auf.</li></ul></span></div>
         <div class="var-box">
           <div class="var-tabs">
             <template x-for="g in variableGroups()" :key="g.name"><button type="button" class="seg-btn" :aria-pressed="pw.varGroup === g.name" @click="pw.varGroup = g.name" x-text="g.name"></button></template>
@@ -1075,13 +1062,12 @@
               <button type="button" class="var-item" @click="insertVar(v.name)" title="An der Cursorposition einfügen"><code x-text="'{' + v.name + '}'"></code><span x-text="v.desc"></span></button>
             </template>
           </div>
-          <p class="xs muted" style="margin:8px 2px 0">Antippen fügt an der Cursorposition ein. Formate: <code>{title:.30}</code> kürzt auf 30 Zeichen, <code>{seq:05d}</code> füllt mit Nullen auf.</p>
         </div>
       </div>
 
       <!-- 7 Ablage -->
       <div x-show="pw.step === 7">
-        <p class="small muted" style="margin:0 2px 10px" x-show="targets.length">Antippen zum Auswählen – mehrere Ziele möglich. Ohne Auswahl bleibt das Ergebnis nur im Webinterface.</p>
+        <div class="grp with-info" style="margin-top:0" x-show="targets.length">Speicherziele<button type="button" class="info-btn" aria-label="Info" x-html="ic('info')"></button><span class="tip-body" hidden><ul><li>Antippen zum Auswählen – <b>mehrere Ziele</b> möglich.</li><li>Ohne Auswahl bleibt das Ergebnis nur im Webinterface.</li></ul></span></div>
         <template x-for="t in targets" :key="t.id">
           <div class="target-pick" :class="{ on: profileTarget(t.id) }">
             <button type="button" class="pick check" :aria-pressed="!!profileTarget(t.id)" @click="toggleProfileTarget(t.id)">

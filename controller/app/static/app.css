@@ -637,3 +637,25 @@ details.adv[open] { padding-bottom: 12px; }
 .iconbtn.sm { width: 32px; height: 32px; }
 .iconbtn.sm svg { width: 16px; height: 16px; }
 .wk-grip { height: 30px; }
+
+/* Infotexte */
+.with-info { display: inline-flex; align-items: center; gap: 4px; }
+h1.with-info, h2.with-info { display: flex; }
+.info-btn { display: inline-grid; place-items: center; width: 22px; height: 22px; padding: 0; margin: -3px 0; border: 0; border-radius: 50%; background: none;
+  color: var(--ink-2); cursor: pointer; flex: none; vertical-align: middle; text-transform: none; }
+.info-btn svg { width: 16px; height: 16px; }
+.info-btn:hover, .info-btn[aria-expanded="true"] { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.tip-pop { position: fixed; z-index: 1000; max-width: min(340px, calc(100vw - 20px)); padding: 12px 14px; border-radius: 12px; background: var(--surface);
+  color: var(--ink); border: 1px solid var(--line); box-shadow: 0 10px 30px rgba(0, 0, 0, .18), 0 2px 6px rgba(0, 0, 0, .08);
+  font-size: .86rem; font-weight: 450; line-height: 1.5; letter-spacing: 0; text-transform: none; white-space: normal; animation: tip-in .12s ease; }
+.tip-pop::before { content: ""; position: absolute; top: -6px; left: calc(var(--ax, 20px) - 6px); width: 10px; height: 10px; background: var(--surface);
+  border-left: 1px solid var(--line); border-top: 1px solid var(--line); transform: rotate(45deg); }
+.tip-pop.above::before { top: auto; bottom: -6px; transform: rotate(225deg); }
+.tip-pop b { font-weight: 700; }
+.tip-pop > b:first-child { display: block; margin-bottom: 4px; }
+.tip-pop ul { margin: 2px 0; padding-left: 18px; }
+.tip-pop li + li { margin-top: 4px; }
+.tip-pop code { font-size: .8rem; padding: 1px 4px; border-radius: 4px; background: var(--surface-2); }
+@keyframes tip-in { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
+.agent-bar h2.with-info { min-width: 0; }
+.agent-bar h2.with-info > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

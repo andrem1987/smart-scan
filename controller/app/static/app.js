@@ -36,6 +36,7 @@ const ICONS = {
   cloud: 'M7 18a5 5 0 1 1 1-9.9A6 6 0 0 1 19.5 11 3.5 3.5 0 0 1 18 18zM12 11v5M9.5 13.5 12 11l2.5 2.5',
   gear: 'M12 9a3 3 0 1 1 0 6 3 3 0 0 1 0-6zM12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1',
   plus: 'M12 5v14M5 12h14', edit: 'M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4', check: 'M5 12l5 5L20 7', x: 'M6 6l12 12M18 6 6 18',
+  info: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 16v-5M12 8h.01',
   gripV: 'M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01',
   cpu: 'M7 7h10v10H7zM10 10h4v4h-4zM9 3v4M15 3v4M9 17v4M15 17v4M3 9h4M3 15h4M17 9h4M17 15h4',
   grip: 'M8 9h.01M12 9h.01M16 9h.01M8 15h.01M12 15h.01M16 15h.01', play: 'M7 4v16l13-8z', pin: 'M12 17v5M5 17h14l-2-5V4H7v8z',
@@ -100,6 +101,48 @@ async function api(path, opts = {}) {
 
 function clone(o) { return JSON.parse(JSON.stringify(o)); }
 
+// Infotexte: (i)-Symbol neben Überschriften, Text erscheint per Klick in einem Popup
+function setupInfoTips() {
+  if (window._tipReady) return;
+  window._tipReady = true;
+  const tip = document.createElement('div');
+  tip.className = 'tip-pop'; tip.setAttribute('role', 'tooltip'); tip.hidden = true;
+  document.body.appendChild(tip);
+  let owner = null;
+  const hide = () => { tip.hidden = true; if (owner) owner.setAttribute('aria-expanded', 'false'); owner = null; };
+  const show = (btn) => {
+    const body = btn.nextElementSibling && btn.nextElementSibling.classList.contains('tip-body') ? btn.nextElementSibling : null;
+    if (!body) return;
+    tip.innerHTML = body.innerHTML; tip.hidden = false; tip.style.left = '0px'; tip.style.top = '0px';
+    owner = btn; btn.setAttribute('aria-expanded', 'true');
+    const r = btn.getBoundingClientRect(), t = tip.getBoundingClientRect(), m = 10, vw = document.documentElement.clientWidth;
+    let left = Math.min(Math.max(m, r.left + r.width / 2 - t.width / 2), vw - t.width - m);
+    let top = r.bottom + 8, below = true;
+    if (top + t.height > window.innerHeight - m && r.top - 8 - t.height > m) { top = r.top - 8 - t.height; below = false; }
+    tip.style.left = left + 'px'; tip.style.top = top + 'px';
+    tip.style.setProperty('--ax', (r.left + r.width / 2 - left) + 'px');
+    tip.classList.toggle('above', !below);
+  };
+  // Capture-Phase: Klick auf das Symbol löst weder Label, Klappleiste noch Link aus
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest && e.target.closest('.info-btn');
+    if (btn) { e.preventDefault(); e.stopPropagation(); owner === btn ? hide() : show(btn); return; }
+    if (!tip.hidden && !tip.contains(e.target)) hide();
+  }, true);
+  document.addEventListener('pointerdown', (e) => { if (e.target.closest && e.target.closest('.info-btn')) e.stopPropagation(); }, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hide(); });
+  // Beim Scrollen mitwandern, verschwindet das Symbol aus dem Bild → schließen
+  const follow = () => {
+    if (!owner) return;
+    const r = owner.getBoundingClientRect();
+    if (!owner.isConnected || r.bottom < 0 || r.top > window.innerHeight || !r.width) return hide();
+    show(owner);
+  };
+  window.addEventListener('resize', follow);
+  window.addEventListener('scroll', follow, true);
+  window.addEventListener('hashchange', hide);
+}
+
 function app() {
   return {
     // ------------------------------------------------------------- Zustand
@@ -133,6 +176,7 @@ function app() {
       try { this.collapsed = JSON.parse(localStorage.getItem('ss_collapsed') || '{}') || {}; } catch (e) { this.collapsed = {}; }
       window.addEventListener('unauthorized', () => { this.loggedIn = false; });
       window.addEventListener('hashchange', () => this.applyHash());
+      setupInfoTips();
       try { this.me = await api('/api/me'); this.loggedIn = true; await this.afterLogin(); }
       catch (e) { this.loggedIn = false; }
       this.ready = true;
