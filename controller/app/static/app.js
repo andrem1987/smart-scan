@@ -1079,6 +1079,7 @@ function app() {
       const sec = Math.max(0, Math.round(Date.now() / 1000 - t));
       return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0') + ' min';
     },
+    benchSec(v) { return v == null ? '–' : (v >= 10 ? Math.round(v) : v.toLocaleString('de-DE', { maximumFractionDigits: 1 })) + ' s'; },
     benchMax(n) { return Math.max(...n.result.scenarios.map(r => r.jobs_per_min), 0.0001); },
     benchIsCurrent(id, r) {
       const w = this.status.workers.find(x => x.id === id);

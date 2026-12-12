@@ -660,34 +660,39 @@
             <template x-if="n.state !== 'done'"><div class="notice small" :class="n.state === 'failed' ? 'err' : ''" x-text="(BENCH_STATE[n.state] || n.state) + (n.error ? ': ' + n.error : '')"></div></template>
             <template x-if="n.state === 'done' && n.result"><div>
               <div class="bench-table">
-                <div class="bt-h"><span>Parallel × OCR</span><span>Dok./min</span><span>je Dok.</span></div>
+                <div class="bt-h"><span>Parallel × OCR</span><span>Dok./min</span>
+                  <span class="with-info">1 Dok.<button type="button" class="info-btn" aria-label="Info" x-html="ic('info')"></button><span class="tip-body" hidden><b>Zwei verschiedene Zeiten</b><ul><li><b>1 Dok.</b> – so lange dauert ein einzelnes Dokument, wenn sonst nichts läuft (der Normalfall: ein Scan, dann Pause).</li><li><b>Volllast</b> – so lange dauert jedes Dokument, wenn alle parallelen Plätze belegt sind. Dafür werden mehrere gleichzeitig fertig.</li></ul><b>Dok./min</b> = Durchsatz bei voller Auslastung – zählt, wenn viele Scans kurz hintereinander kommen.</span></span>
+                  <span>Volllast</span></div>
                 <template x-for="r in n.result.scenarios" :key="r.concurrency + 'x' + r.ocr_jobs">
                   <div class="bt-r" :class="{ best: n.recommendation && r.concurrency === n.recommendation.concurrency && r.ocr_jobs === n.recommendation.ocr_jobs }">
                     <span><code x-text="r.concurrency + ' × ' + r.ocr_jobs"></code><i class="bt-cur" x-show="benchIsCurrent(id, r)">aktuell</i></span>
                     <span class="bt-bar"><i :style="`width:${100 * r.jobs_per_min / benchMax(n)}%`"></i><b x-text="r.jobs_per_min.toLocaleString('de-DE')"></b></span>
-                    <span x-text="Math.round(r.per_job_s) + ' s'"></span>
+                    <span x-text="benchSec(r.alone_s || (r.concurrency === 1 ? r.per_job_s : null))"></span>
+                    <span class="muted" x-text="benchSec(r.per_job_s)"></span>
                   </div>
                 </template>
               </div>
-              <template x-if="n.recommendation && n.recommendation.concurrency">
-                <div class="bench-rec">
-                  <div class="bench-rec-h"><span x-html="ic('bolt')" style="display:contents"></span><b>Empfehlung</b>
-                    <span class="badge ok" x-show="benchIsCurrent(id, n.recommendation)">bereits eingestellt</span>
-                    <span class="spacer"></span><button class="btn small" @click="copy(benchEnv(n.recommendation))"><span x-html="ic('copy')" style="display:contents"></span>Kopieren</button></div>
-                  <pre x-text="benchEnv(n.recommendation)"></pre>
-                  <ul><template x-for="t in n.recommendation.reasons"><li x-text="t"></li></template></ul>
-                  <p class="xs muted" style="margin:0">In der compose.yml des Processors eintragen und den Container neu starten.</p>
+              <template x-for="o in (n.recommendation && n.recommendation.options) || []" :key="o.key">
+                <div class="bench-rec" :class="{ rec: o.key === n.recommendation.recommended }">
+                  <div class="bench-rec-h"><span x-html="ic(o.key === n.recommendation.recommended ? 'bolt' : 'sliders')" style="display:contents"></span><b x-text="o.title"></b>
+                    <span class="badge ok" x-show="o.key === n.recommendation.recommended">Empfohlen</span>
+                    <span class="badge" x-show="benchIsCurrent(id, o)">bereits eingestellt</span>
+                    <span class="spacer"></span><button class="btn small" @click="copy(benchEnv(o))"><span x-html="ic('copy')" style="display:contents"></span>Kopieren</button></div>
+                  <div class="bench-rec-k"><code x-text="'WORKER_CONCURRENCY: ' + o.concurrency"></code><code x-text="'OCR_JOBS: ' + o.ocr_jobs"></code>
+                    <span class="muted" x-text="benchSec(o.alone_s) + ' je Dokument · ' + o.jobs_per_min.toLocaleString('de-DE') + ' Dok./min'"></span></div>
+                  <ul><template x-for="t in o.reasons"><li x-text="t"></li></template></ul>
                 </div>
               </template>
+              <p class="xs muted" style="margin:8px 2px 0" x-show="n.recommendation && n.recommendation.options">Gewählte Werte in der compose.yml des Processors eintragen und den Container neu starten. „Ausgewogen“ = höchster Durchsatz, bei dem ein einzelnes Dokument höchstens 30 % länger dauert als mit der schnellsten Einstellung.</p>
             </div></template>
           </div>
         </template>
         <template x-if="(bench.data.priority || []).length > 1">
           <div class="bench-card">
-            <div class="bench-card-h"><b>Empfohlene Priorität</b><small class="muted">schnellster Processor zuerst</small></div>
+            <div class="bench-card-h"><b>Empfohlene Priorität</b><small class="muted">wer ein Dokument am schnellsten fertig hat, zuerst</small></div>
             <ol class="bench-prio">
               <template x-for="(p, i) in bench.data.priority" :key="p.id">
-                <li><span class="prio on" x-text="i + 1"></span><b x-text="nodeName(p.id)"></b><small class="muted" x-text="p.jobs_per_min.toLocaleString('de-DE') + ' Dok./min · ' + Math.round(p.per_job_s) + ' s je Dokument' + (benchCurPrio(p.id) ? ' · aktuell Platz ' + benchCurPrio(p.id) : '')"></small></li>
+                <li><span class="prio on" x-text="i + 1"></span><b x-text="nodeName(p.id)"></b><small class="muted" x-text="benchSec(p.alone_s) + ' je Dokument · ' + p.jobs_per_min.toLocaleString('de-DE') + ' Dok./min' + (benchCurPrio(p.id) ? ' · aktuell Platz ' + benchCurPrio(p.id) : '')"></small></li>
               </template>
             </ol>
             <div class="actions-row"><span class="badge ok" x-show="benchPrioApplied()">entspricht der aktuellen Reihenfolge</span><span class="spacer"></span>

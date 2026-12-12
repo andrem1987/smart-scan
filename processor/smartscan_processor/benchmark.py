@@ -188,7 +188,9 @@ def run(task: dict, work_root: str, report) -> dict:
     # Testdokument: 2 Blatt beidseitig gescannt, Rückseite 2 leer (wird erkannt und entfernt)
     pages = [_text_page(1), _text_page(2), _text_page(3), _blank_page(4)]
     cancel = threading.Event()
-    total_jobs = sum(c * rounds for c, _ in scen) + 1
+    # je Thread-Zahl zusätzlich ein Job allein: so lange wartet man auf ein einzelnes Dokument
+    alone_js = sorted({j for c, j in scen if c > 1} - {j for c, j in scen if c == 1})
+    total_jobs = sum(c * rounds for c, _ in scen) + 1 + len(alone_js)
     done = [0]
     lock = threading.Lock()
 
@@ -234,10 +236,25 @@ def run(task: dict, work_root: str, report) -> dict:
             if client.failed:
                 raise RuntimeError("Test-Job fehlgeschlagen: " + next(iter(client.failed.values())))
             results.append({"concurrency": c, "ocr_jobs": j, "jobs": n, "seconds": round(wall, 1),
+                            "alone_s": round(sum(durations) / len(durations), 1) if c == 1 else None,
                             "per_job_s": round(sum(durations) / len(durations), 1),
                             "jobs_per_min": round(60 * n / wall, 2), "pages_per_min": round(60 * n * 3 / wall, 1)})
             log.info("Performance-Test %d×%d: %.2f Jobs/min, %.1f s je Job", c, j, results[-1]["jobs_per_min"],
                      results[-1]["per_job_s"])
+        # Ein Dokument allein mit j OCR-Threads (bei parallelen Kombinationen der Normalfall im Alltag)
+        alone = {r["ocr_jobs"]: r["alone_s"] for r in results if r["concurrency"] == 1}
+        for j in alone_js:
+            if cancel.is_set():
+                raise Cancelled()
+            report(100 * done[0] / total_jobs, f"Einzelnes Dokument mit {j} OCR-Thread(s) …")
+            client = MemoryClient(pages, cancel)
+            t = time.perf_counter()
+            Pipeline(client, _job(settings, len(pages)), work_root, j).run()
+            alone[j] = round(time.perf_counter() - t, 1)
+            tick(f"Einzelnes Dokument mit {j} OCR-Thread(s): {alone[j]} s")
+        for r in results:
+            if r["alone_s"] is None:
+                r["alone_s"] = alone.get(r["ocr_jobs"])
     finally:
         plog.setLevel(old_level)
     return {"system": info, "mode": mode, "pages_per_job": 3, "scenarios": results}
