@@ -32,7 +32,7 @@ class Agent:
         self.node_id = f"agent:{self.agent_id}"
         self.client = ControllerClient(os.environ.get("CONTROLLER_URL", "http://controller:8080"),
                                        os.environ["NODE_TOKEN"], self.node_id, timeout=20)
-        logging.getLogger().addHandler(LogShipper(self.client))   # Log unter System → Agents
+        logging.getLogger().addHandler(LogShipper(self.client, "/api/agent/log"))   # Log unter System → Agents
         self.spool = Spool(spool_dir, self.client)
         self.button_interval = float(os.environ.get("BUTTON_POLL_INTERVAL", "0.25"))
         # png: kleiner Upload, braucht CPU zum Komprimieren; tiff: unkomprimiert, ideal für schwache Pis (Pi 2/Zero 2)

@@ -1,0 +1,59 @@
+# smart-scan Controller hinter Traefik (v3) – Beispiel
+#
+#   scan.example.de          Weboberfläche + Agents   → nur aus dem LAN/VPN
+#   scan-worker.example.de   Processor-Schnittstelle  → nur /api/worker/*, nur feste IP(s),
+#                                                       Client-Zertifikat (mTLS), Rate-Limit
+#
+# Ausführliche Erklärung: docs/traefik.md
+#
+# Voraussetzungen in Traefik:
+#   - Entrypoint "websecure" (:443) mit Zertifikats-Resolver "le" (Let's Encrypt)
+#   - File-Provider, der ./dynamic/smart-scan.yml einliest (TLS-Option + Middlewares)
+#   - externes Docker-Netz "proxy", in dem Traefik hängt
+services:
+  controller:
+    image: ghcr.io/andrem1987/smart-scan-controller:latest
+    restart: unless-stopped
+    # kein "ports:" – erreichbar nur noch über Traefik
+    environment:
+      TZ: Europe/Berlin
+      SECRET_KEY: bitte-aendern
+      ADMIN_USER: admin
+      ADMIN_PASSWORD: bitte-aendern
+      # Getrennte Tokens: der Processor im Internet kennt nur WORKER_TOKEN
+      AGENT_TOKEN: bitte-aendern-agent      # auf den Pis als NODE_TOKEN eintragen
+      WORKER_TOKEN: bitte-aendern-worker    # auf dem Processor als NODE_TOKEN eintragen
+    volumes:
+      - ./data:/data
+    networks: [proxy]
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: proxy
+      traefik.http.services.smartscan.loadbalancer.server.port: "8080"
+
+      # 1) Weboberfläche (inkl. Live-Fortschritt per SSE) – nur LAN/VPN
+      traefik.http.routers.smartscan-ui.rule: Host(`scan.example.de`)
+      traefik.http.routers.smartscan-ui.entrypoints: websecure
+      traefik.http.routers.smartscan-ui.tls.certresolver: le
+      traefik.http.routers.smartscan-ui.middlewares: smartscan-lan@file,smartscan-headers@file
+      traefik.http.routers.smartscan-ui.service: smartscan
+
+      # 2) Agents (Raspberry Pis) – eigener Router, damit die Regel unabhängig von der UI bleibt
+      traefik.http.routers.smartscan-agent.rule: Host(`scan.example.de`) && PathPrefix(`/api/agent/`)
+      traefik.http.routers.smartscan-agent.entrypoints: websecure
+      traefik.http.routers.smartscan-agent.tls.certresolver: le
+      traefik.http.routers.smartscan-agent.middlewares: smartscan-lan@file
+      traefik.http.routers.smartscan-agent.service: smartscan
+
+      # 3) Processoren im Internet – eigener Hostname, sonst nichts erreichbar
+      #    Alles außer /api/worker/* und /healthz beantwortet Traefik mit 404.
+      traefik.http.routers.smartscan-worker.rule: Host(`scan-worker.example.de`) && (PathPrefix(`/api/worker/`) || Path(`/healthz`))
+      traefik.http.routers.smartscan-worker.entrypoints: websecure
+      traefik.http.routers.smartscan-worker.tls.certresolver: le
+      traefik.http.routers.smartscan-worker.tls.options: smartscan-mtls@file
+      traefik.http.routers.smartscan-worker.middlewares: smartscan-worker-ip@file,smartscan-worker-ratelimit@file,smartscan-headers@file
+      traefik.http.routers.smartscan-worker.service: smartscan
+
+networks:
+  proxy:
+    external: true

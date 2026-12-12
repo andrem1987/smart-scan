@@ -129,6 +129,8 @@ Der Controller legt die fertigen Dateien in den Speicherzielen ab – er braucht
 
 Für den Zugriff von außen oder mit eigenem Hostnamen den Controller hinter einen Reverse-Proxy stellen. Wichtig: Die Live-Anzeige nutzt Server-Sent Events – **Pufferung abschalten**.
 
+**Traefik** – mit abgesicherter Processor-Schnittstelle für einen Processor im Internet (eigener Hostname, nur `/api/worker/*`, IP-Freigabe, Client-Zertifikat): siehe [Traefik-Anleitung](traefik.md).
+
 **Caddy**
 ```
 scan.example.de {
@@ -153,7 +155,7 @@ location / {
 
 Agents und Processoren können dann statt `http://192.168.1.10:8080` auch `https://scan.example.de` verwenden.
 
-Mit `AUTH_DISABLED: "true"` lässt sich die eingebaute Anmeldung abschalten, wenn der Proxy selbst authentifiziert (z. B. oauth2-proxy vor Keycloak). Die Schnittstellen für Agent und Processor bleiben über `NODE_TOKEN` geschützt.
+Mit `AUTH_DISABLED: "true"` lässt sich die eingebaute Anmeldung abschalten, wenn der Proxy selbst authentifiziert (z. B. oauth2-proxy vor Keycloak). Die Schnittstellen für Agent und Processor bleiben über `NODE_TOKEN` geschützt (optional getrennt: `AGENT_TOKEN`/`WORKER_TOKEN`).
 
 ### B2. Gerät 2 – Processor
 

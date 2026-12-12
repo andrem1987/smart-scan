@@ -1367,11 +1367,11 @@ function app() {
     },
     agentCompose() {
       const url = location.origin;
-      return `services:\n  agent:\n    image: ghcr.io/andrem1987/smart-scan-agent:latest\n    restart: unless-stopped\n    privileged: true            # USB-Zugriff auf Scanner\n    volumes:\n      - /dev/bus/usb:/dev/bus/usb\n      - /run/udev:/run/udev:ro\n      - ./spool:/spool\n    environment:\n      CONTROLLER_URL: ${url}\n      NODE_TOKEN: ${this.setup ? this.setup.node_token : '…'}\n      AGENT_NAME: buero-pi        # pro Pi ein eigener Name`;
+      return `services:\n  agent:\n    image: ghcr.io/andrem1987/smart-scan-agent:latest\n    restart: unless-stopped\n    privileged: true            # USB-Zugriff auf Scanner\n    volumes:\n      - /dev/bus/usb:/dev/bus/usb\n      - /run/udev:/run/udev:ro\n      - ./spool:/spool\n    environment:\n      CONTROLLER_URL: ${url}\n      NODE_TOKEN: ${this.setup ? (this.setup.agent_token || this.setup.node_token) : '…'}\n      AGENT_NAME: buero-pi        # pro Pi ein eigener Name`;
     },
     processorCompose() {
       const url = location.origin;
-      return `services:\n  processor:\n    image: ghcr.io/andrem1987/smart-scan-processor:latest\n    restart: unless-stopped\n    environment:\n      CONTROLLER_URL: ${url}\n      NODE_TOKEN: ${this.setup ? this.setup.node_token : '…'}\n      WORKER_NAME: ocr-server     # optional, Standard: Containername\n      WORKER_CONCURRENCY: 1       # parallele Jobs`;
+      return `services:\n  processor:\n    image: ghcr.io/andrem1987/smart-scan-processor:latest\n    restart: unless-stopped\n    environment:\n      CONTROLLER_URL: ${url}\n      NODE_TOKEN: ${this.setup ? (this.setup.worker_token || this.setup.node_token) : '…'}\n      WORKER_NAME: ocr-server     # optional, Standard: Containername\n      WORKER_CONCURRENCY: 1       # parallele Jobs`;
     },
     copy(text) { navigator.clipboard.writeText(text).then(() => this.toast('In die Zwischenablage kopiert')); },
   };

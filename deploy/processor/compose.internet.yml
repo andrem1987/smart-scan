@@ -1,0 +1,18 @@
+# Processor auf einem Server im Internet, Controller hinter Traefik mit mTLS (siehe docs/traefik.md)
+services:
+  processor:
+    image: ghcr.io/andrem1987/smart-scan-processor:latest
+    restart: unless-stopped
+    environment:
+      TZ: Europe/Berlin
+      CONTROLLER_URL: https://scan-worker.example.de
+      NODE_TOKEN: bitte-aendern-worker          # = WORKER_TOKEN des Controllers
+      WORKER_NAME: ocr-cloud
+      WORKER_CONCURRENCY: 2
+      # Client-Zertifikat für mTLS
+      CONTROLLER_CLIENT_CERT: /certs/processor.crt
+      CONTROLLER_CLIENT_KEY: /certs/processor.key
+      # nur bei eigener CA für das Server-Zertifikat nötig (Let's Encrypt: weglassen)
+      # CONTROLLER_CA_BUNDLE: /certs/server-ca.crt
+    volumes:
+      - ./certs:/certs:ro

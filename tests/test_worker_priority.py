@@ -81,3 +81,19 @@ def test_offline_higher_priority_ignored(app_env):
     _queue(db)
     assert _claim(c, "pi").status_code == 200
     _reset(db)
+
+
+def test_token_separation(app_env, monkeypatch):
+    c, db = app_env
+    from app import config
+    monkeypatch.setattr(config, "AGENT_TOKEN", "agenttok")
+    monkeypatch.setattr(config, "WORKER_TOKEN", "workertok")
+    h = lambda tok, nid: {"Authorization": f"Bearer {tok}", "X-Node-Id": nid}
+    body = {"name": "x", "slots": 1}
+    assert c.post("/api/worker/claim", json=body, headers=h("workertok", "worker:x")).status_code == 204
+    assert c.post("/api/worker/claim", json=body, headers=h("agenttok", "worker:x")).status_code == 401
+    assert c.post("/api/worker/claim", json=body, headers=h("workertok", "agent:x")).status_code == 403
+    assert c.post("/api/agent/poll", json={"name": "a"}, headers=h("workertok", "agent:a")).status_code == 401
+    assert c.post("/api/agent/log", json={"lines": []}, headers=h("agenttok", "agent:a")).status_code == 200
+    # ältere Agents schicken ihr Log noch an /api/worker/log
+    assert c.post("/api/worker/log", json={"lines": []}, headers=h("agenttok", "agent:a")).status_code == 200

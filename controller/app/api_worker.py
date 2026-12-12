@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from . import db
 from .db import Job, Node, Page, Scanner, utcnow
 from . import delivery, nodelog
-from .security import require_node
+from .security import require_any_node, require_worker
 from .services import agent_label, higher_priority_free, job_dir, update_job
 
 router = APIRouter(prefix="/api/worker", tags=["worker"])
@@ -37,7 +37,7 @@ def _touch(s: Session, node_id: str, body: HeartbeatIn):
 
 
 @router.post("/heartbeat")
-def heartbeat(body: HeartbeatIn, node_id: str = Depends(require_node), s: Session = Depends(db.get_session)):
+def heartbeat(body: HeartbeatIn, node_id: str = Depends(require_worker), s: Session = Depends(db.get_session)):
     _touch(s, node_id, body)
     return {"ok": True}
 
@@ -47,13 +47,13 @@ class LogIn(BaseModel):
 
 
 @router.post("/log")
-def post_log(body: LogIn, node_id: str = Depends(require_node)):
+def post_log(body: LogIn, node_id: str = Depends(require_any_node)):
     nodelog.append(node_id, body.lines)
     return {"ok": True}
 
 
 @router.post("/claim")
-def claim(body: HeartbeatIn, node_id: str = Depends(require_node), s: Session = Depends(db.get_session)):
+def claim(body: HeartbeatIn, node_id: str = Depends(require_worker), s: Session = Depends(db.get_session)):
     _touch(s, node_id, body)
     with _claim_lock:
         job = s.scalars(select(Job).where(Job.state == "queued").order_by(Job.created_at)).first()
@@ -89,7 +89,7 @@ def _job(s: Session, job_id: str) -> Job:
 
 
 @router.get("/jobs/{job_id}/pages/{index}")
-def page_file(job_id: str, index: int, node_id: str = Depends(require_node), s: Session = Depends(db.get_session)):
+def page_file(job_id: str, index: int, node_id: str = Depends(require_worker), s: Session = Depends(db.get_session)):
     p = s.scalars(select(Page).where(Page.job_id == job_id, Page.index == index)).first()
     if not p:
         raise HTTPException(404)
@@ -107,7 +107,7 @@ class ProgressIn(BaseModel):
 
 
 @router.post("/jobs/{job_id}/progress")
-def progress(job_id: str, body: ProgressIn, node_id: str = Depends(require_node),
+def progress(job_id: str, body: ProgressIn, node_id: str = Depends(require_worker),
              s: Session = Depends(db.get_session)):
     job = _job(s, job_id)
     if job.state == "cancelled":
@@ -118,7 +118,7 @@ def progress(job_id: str, body: ProgressIn, node_id: str = Depends(require_node)
 
 
 @router.post("/jobs/{job_id}/analysis")
-async def analysis(job_id: str, request: Request, node_id: str = Depends(require_node)):
+async def analysis(job_id: str, request: Request, node_id: str = Depends(require_worker)):
     form = await request.form()
     meta = json.loads(form["analysis"])
     d = os.path.join(job_dir(job_id), "preview")
@@ -145,7 +145,7 @@ async def analysis(job_id: str, request: Request, node_id: str = Depends(require
 
 
 @router.post("/jobs/{job_id}/documents")
-async def documents(job_id: str, request: Request, node_id: str = Depends(require_node)):
+async def documents(job_id: str, request: Request, node_id: str = Depends(require_worker)):
     """Alle erzeugten Dateien (PDF, TIFF, Einzelseiten, TXT, ZIP) für Download/Archiv speichern."""
     form = await request.form()
     docs = json.loads(form["documents"])
@@ -191,7 +191,7 @@ class CompleteIn(BaseModel):
 
 
 @router.post("/jobs/{job_id}/complete")
-def complete(job_id: str, body: CompleteIn, node_id: str = Depends(require_node),
+def complete(job_id: str, body: CompleteIn, node_id: str = Depends(require_worker),
              s: Session = Depends(db.get_session)):
     """Processor ist fertig: Dateien liegen auf dem Controller – jetzt legt der Controller ab."""
     job = _job(s, job_id)
@@ -215,7 +215,7 @@ class FailIn(BaseModel):
 
 
 @router.post("/jobs/{job_id}/fail")
-def fail(job_id: str, body: FailIn, node_id: str = Depends(require_node), s: Session = Depends(db.get_session)):
+def fail(job_id: str, body: FailIn, node_id: str = Depends(require_worker), s: Session = Depends(db.get_session)):
     job = _job(s, job_id)
     update_job(s, job, state="failed", error=body.error, message=f"Fehler: {body.error}", level="error")
     return {"ok": True}

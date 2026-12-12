@@ -1,0 +1,49 @@
+# Traefik File-Provider: Middlewares und TLS-Option für smart-scan
+# (Datei in das von Traefik überwachte Verzeichnis legen, z. B. /etc/traefik/dynamic/)
+http:
+  middlewares:
+    # Weboberfläche und Agents nur aus dem Heimnetz bzw. VPN
+    smartscan-lan:
+      ipAllowList:
+        sourceRange:
+          - 192.168.0.0/16
+          - 10.0.0.0/8
+          - 172.16.0.0/12
+          - fd00::/8
+        # Läuft vor Traefik noch ein Proxy/Router mit X-Forwarded-For, hier die Tiefe setzen:
+        # ipStrategy:
+        #   depth: 1
+
+    # Processor-Schnittstelle nur von der festen IP des OCR-Servers
+    smartscan-worker-ip:
+      ipAllowList:
+        sourceRange:
+          - 203.0.113.10/32        # öffentliche IP des Processor-Servers (anpassen)
+          # - 2001:db8::10/128
+
+    # Bremst Missbrauch, reicht für normalen Betrieb (Abfrage alle 3 s, Seiten-Downloads, Uploads)
+    smartscan-worker-ratelimit:
+      rateLimit:
+        average: 20
+        period: 1s
+        burst: 60
+
+    smartscan-headers:
+      headers:
+        stsSeconds: 31536000
+        stsIncludeSubdomains: true
+        contentTypeNosniff: true
+        frameDeny: true
+        referrerPolicy: same-origin
+
+tls:
+  options:
+    # mTLS: Nur Clients mit einem von der eigenen CA signierten Zertifikat kommen durch –
+    # schon beim TLS-Handshake, bevor überhaupt eine HTTP-Anfrage den Controller erreicht.
+    smartscan-mtls:
+      minVersion: VersionTLS12
+      sniStrict: true
+      clientAuth:
+        caFiles:
+          - /etc/traefik/certs/smartscan-ca.crt
+        clientAuthType: RequireAndVerifyClientCert

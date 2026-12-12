@@ -11,6 +11,10 @@ DATA_DIR = _env("DATA_DIR", "/data")
 DB_URL = _env("DATABASE_URL", f"sqlite:///{DATA_DIR}/smartscan.db")
 SECRET_KEY = _env("SECRET_KEY") or ""
 NODE_TOKEN = _env("NODE_TOKEN") or ""
+# Optional getrennte Tokens: Ein Processor im Internet kennt dann nur WORKER_TOKEN und kann sich
+# nicht als Agent ausgeben (und umgekehrt). Ohne Angabe gilt für beide NODE_TOKEN.
+AGENT_TOKEN = _env("AGENT_TOKEN") or ""
+WORKER_TOKEN = _env("WORKER_TOKEN") or ""
 ADMIN_USER = _env("ADMIN_USER", "admin")
 ADMIN_PASSWORD = _env("ADMIN_PASSWORD", "")
 AUTH_DISABLED = _env("AUTH_DISABLED", "false").lower() in ("1", "true", "yes")
@@ -52,3 +56,6 @@ def ensure_secrets():
                 fh.write(f"{k}={v}\n")
         os.chmod(path, 0o600)
         print(f"[smart-scan] Fehlende Secrets wurden erzeugt und in {path} gespeichert.", flush=True)
+    global AGENT_TOKEN, WORKER_TOKEN
+    AGENT_TOKEN = AGENT_TOKEN or NODE_TOKEN
+    WORKER_TOKEN = WORKER_TOKEN or NODE_TOKEN

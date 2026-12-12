@@ -46,7 +46,17 @@ def describe(url: str, exc: Exception | None = None, response=None) -> tuple[str
     text = str(exc or "")
     low = text.lower()
     if isinstance(exc, requests.exceptions.SSLError):
-        return "tls", f"TLS-Fehler bei {url} – Zertifikat prüfen ({text[:160]})"
+        reason = text
+        for marker in ("certificate verify failed", "certificate required", "unknown ca", "bad certificate",
+                       "handshake failure", "wrong version number", "hostname mismatch", "doesn't match"):
+            if marker in low:
+                reason = marker
+                break
+        hint = ("Server verlangt ein Client-Zertifikat – CONTROLLER_CLIENT_CERT/-KEY prüfen"
+                if any(m in low for m in ("certificate required", "unknown ca", "bad certificate", "handshake failure"))
+                else "Server-Zertifikat prüfen (ggf. CONTROLLER_CA_BUNDLE setzen)"
+                if "verify failed" in low else "Zertifikate prüfen")
+        return "tls", f"TLS-Fehler bei {url}: {reason[:160]} – {hint}"
     if isinstance(exc, requests.exceptions.ConnectTimeout):
         return "timeout", f"Zeitüberschreitung beim Verbinden zu {url} – Host nicht erreichbar oder Firewall?"
     if isinstance(exc, requests.exceptions.ReadTimeout):
@@ -56,6 +66,9 @@ def describe(url: str, exc: Exception | None = None, response=None) -> tuple[str
         return "dns", f"Hostname aus CONTROLLER_URL ({url}) lässt sich nicht auflösen – Schreibweise prüfen"
     if "refused" in low:
         return "refused", f"Verbindung zu {url} abgelehnt – Controller läuft nicht oder falscher Port in CONTROLLER_URL"
+    if ("reset by peer" in low or "connection aborted" in low) and url.startswith("https"):
+        return "reset", (f"{url} hat die Verbindung getrennt – verlangt der Server ein Client-Zertifikat (mTLS)? "
+                         "Dann CONTROLLER_CLIENT_CERT/-KEY setzen")
     if "no route to host" in low or "network is unreachable" in low:
         return "noroute", f"{url} ist im Netzwerk nicht erreichbar (keine Route) – IP-Adresse in CONTROLLER_URL prüfen"
     return "conn", f"Controller {url} nicht erreichbar: {text[:200]}"

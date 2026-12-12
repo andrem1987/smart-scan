@@ -142,7 +142,8 @@ def put_dashboard(body: DashboardIn, s: Session = Depends(db.get_session)):
 
 @router.get("/setup-info")
 def setup_info():
-    return {"node_token": config.NODE_TOKEN, "version": VERSION}
+    return {"node_token": config.NODE_TOKEN, "agent_token": config.AGENT_TOKEN, "worker_token": config.WORKER_TOKEN,
+            "version": VERSION}
 
 
 # ----------------------------------------------------------------- Agents

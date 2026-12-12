@@ -86,10 +86,28 @@ def require_user(request: Request) -> str:
     raise HTTPException(401, "Nicht angemeldet")
 
 
-def require_node(authorization: str = Header(""), x_node_id: str = Header("")) -> str:
+def _node(authorization: str, x_node_id: str, token_ok: str, kind: str) -> str:
     token = authorization.removeprefix("Bearer ").strip()
-    if not token or not hmac.compare_digest(token, config.NODE_TOKEN):
+    if not token or not token_ok or not hmac.compare_digest(token, token_ok):
         raise HTTPException(401, "Ungültiges Node-Token")
     if not x_node_id:
         raise HTTPException(400, "X-Node-Id fehlt")
+    if not x_node_id.startswith(kind + ":"):
+        raise HTTPException(403, f"Diese Schnittstelle ist nur für {'Agents' if kind == 'agent' else 'Processoren'}")
     return x_node_id
+
+
+def require_agent(authorization: str = Header(""), x_node_id: str = Header("")) -> str:
+    """Schnittstelle /api/agent – nur mit AGENT_TOKEN (Standard: NODE_TOKEN)."""
+    return _node(authorization, x_node_id, config.AGENT_TOKEN, "agent")
+
+
+def require_worker(authorization: str = Header(""), x_node_id: str = Header("")) -> str:
+    """Schnittstelle /api/worker – nur mit WORKER_TOKEN (Standard: NODE_TOKEN)."""
+    return _node(authorization, x_node_id, config.WORKER_TOKEN, "worker")
+
+
+def require_any_node(authorization: str = Header(""), x_node_id: str = Header("")) -> str:
+    """Nur für das Log: ältere Agents (vor /api/agent/log) schicken ihr Log noch an /api/worker/log."""
+    kind = "agent" if x_node_id.startswith("agent:") else "worker"
+    return _node(authorization, x_node_id, config.AGENT_TOKEN if kind == "agent" else config.WORKER_TOKEN, kind)

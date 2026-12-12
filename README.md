@@ -17,6 +17,7 @@ Alle drei Dienste sind eigene Container. Sie können zusammen auf einem Gerät l
 
 📖 **[Installationsanleitung](docs/anleitung.md)** – Betrieb auf einem Gerät und verteilt auf drei Geräte.
 🔄 **[Ablauf eines Scans](docs/ablauf.md)** – vom Tastendruck bis zur Ablage, Schritt für Schritt.
+🔒 **[Traefik-Beispiel](docs/traefik.md)** – Controller hinter Traefik, Processor im Internet nur mit Client-Zertifikat auf `/api/worker/*`.
 🖨️ **[SANE-Backends](docs/sane-backends.md)** – welcher Treiber für welchen Scanner (Fujitsu, Canon, Epson, HP, Netzwerkgeräte …).
 
 ## Funktionen
@@ -146,6 +147,9 @@ API-Dokumentation: `http://<host>:8080/api/docs`.
 | `DISCOVERY_TIMEOUT` | Agent | 60 | Abbruch der Gerätesuche in Sekunden |
 | `SCAN_FORMAT` | Agent | png | `tiff` spart CPU auf schwachen Pis (z. B. Pi 2), größerer Upload |
 | `IGNORE_DEVICES` | Agent | – | Gerätepräfixe ignorieren, z. B. `v4l:,net:` |
+| `AGENT_TOKEN` / `WORKER_TOKEN` | Controller | `NODE_TOKEN` | Getrennte Tokens für Agents bzw. Processoren (dort jeweils als `NODE_TOKEN` eintragen) – siehe [Traefik-Anleitung](docs/traefik.md) |
+| `CONTROLLER_CLIENT_CERT` / `CONTROLLER_CLIENT_KEY` | Agent, Processor | – | Client-Zertifikat für mTLS zum Controller |
+| `CONTROLLER_CA_BUNDLE` | Agent, Processor | – | Eigene CA für das Server-Zertifikat des Controllers |
 | `CONTROLLER_ERROR_LOG_INTERVAL` | Agent, Processor | `300` | Ist der Controller nicht erreichbar, wird das einmal mit Ursache gemeldet und danach nur alle so viele Sekunden erinnert |
 | `LOG_RETENTION_DAYS` | Controller | `30` | So viele Tage bleiben die Logs der Agents/Processoren erhalten (System → Log-Symbol) |
 | `LOG_MAX_MB` | Controller | `5` | Höchstgröße des Logs je Agent/Processor; darüber fällt die ältere Hälfte weg |

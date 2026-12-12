@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import time
 
 import requests
@@ -27,6 +28,11 @@ class ControllerClient:
         self.base = base_url.rstrip("/")
         self.s = requests.Session()
         self.s.headers.update({"Authorization": f"Bearer {token}", "X-Node-Id": node_id})
+        # Optional: Client-Zertifikat (mTLS, z. B. Traefik mit clientAuth) und eigene CA
+        cert, key = os.environ.get("CONTROLLER_CLIENT_CERT"), os.environ.get("CONTROLLER_CLIENT_KEY")
+        if cert:
+            self.s.cert = (cert, key) if key else cert
+        self.verify = os.environ.get("CONTROLLER_CA_BUNDLE") or None
         self.timeout = timeout
         self.watch = ConnectionWatch(self.base)
 
@@ -34,6 +40,8 @@ class ControllerClient:
         return f"{self.base}{path}"
 
     def request(self, method: str, path: str, retries: int = 0, **kw) -> requests.Response:
+        if self.verify:   # je Anfrage: REQUESTS_CA_BUNDLE aus der Umgebung hätte sonst Vorrang
+            kw.setdefault("verify", self.verify)
         t = kw.get("timeout", self.timeout)
         if isinstance(t, (int, float)):
             kw["timeout"] = (min(CONNECT_TIMEOUT, t), t)

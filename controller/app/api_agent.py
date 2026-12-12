@@ -12,11 +12,22 @@ from sqlalchemy.orm import Session
 from . import db
 from .db import Job, Node, Page, Profile, Scanner, utcnow
 from .events import bus
-from .security import require_node
+from .security import require_agent
 from .services import (FINAL_STATES, add_event, agent_job_payload, create_job, job_dir, pop_commands, scan_params,
                        update_job)
 
 router = APIRouter(prefix="/api/agent", tags=["agent"])
+
+
+class AgentLogIn(BaseModel):
+    lines: list[dict]
+
+
+@router.post("/log")
+def post_log(body: AgentLogIn, node_id: str = Depends(require_agent)):
+    from . import nodelog
+    nodelog.append(node_id, body.lines)
+    return {"ok": True}
 
 
 class PollIn(BaseModel):
@@ -35,7 +46,7 @@ def _agent(s: Session, node_id: str) -> Node:
 
 
 @router.post("/poll")
-def poll(body: PollIn, node_id: str = Depends(require_node), s: Session = Depends(db.get_session)):
+def poll(body: PollIn, node_id: str = Depends(require_agent), s: Session = Depends(db.get_session)):
     n = s.get(Node, node_id)
     first = n is None
     if first:
@@ -86,7 +97,7 @@ def _rebind_port_named(s: Session, node_id: str, devices: list[dict]) -> bool:
 
 
 @router.get("/config")
-def agent_config(node_id: str = Depends(require_node), s: Session = Depends(db.get_session)):
+def agent_config(node_id: str = Depends(require_agent), s: Session = Depends(db.get_session)):
     """Konfiguration für den Offline-Betrieb: Tastenbelegung + Scan-Parameter."""
     scanners = s.scalars(select(Scanner).where(Scanner.agent_id == node_id, Scanner.enabled.is_(True))).all()
     profiles = {p.id: p for p in s.scalars(select(Profile))}
@@ -111,7 +122,7 @@ class OptionsIn(BaseModel):
 
 
 @router.post("/options")
-def device_options(body: OptionsIn, node_id: str = Depends(require_node), s: Session = Depends(db.get_session)):
+def device_options(body: OptionsIn, node_id: str = Depends(require_agent), s: Session = Depends(db.get_session)):
     n = _agent(s, node_id)
     info = dict(n.info or {})
     opts = dict(info.get("options", {}))
@@ -140,7 +151,7 @@ def _mapping(sc: Scanner, button: str, function: int | None):
 
 
 @router.post("/button")
-def button(body: ButtonIn, node_id: str = Depends(require_node), s: Session = Depends(db.get_session)):
+def button(body: ButtonIn, node_id: str = Depends(require_agent), s: Session = Depends(db.get_session)):
     sc = s.scalars(select(Scanner).where(Scanner.agent_id == node_id, Scanner.device == body.device)).first()
     event = {"agent": node_id, "device": body.device, "button": body.button, "function": body.function,
              "scanner_id": sc.id if sc else None, "at": utcnow().isoformat()}
@@ -170,7 +181,7 @@ class OfflineJobIn(BaseModel):
 
 
 @router.post("/jobs")
-def create_offline_job(body: OfflineJobIn, node_id: str = Depends(require_node), s: Session = Depends(db.get_session)):
+def create_offline_job(body: OfflineJobIn, node_id: str = Depends(require_agent), s: Session = Depends(db.get_session)):
     """Idempotent: Agent meldet einen Scan, der ohne Controller-Verbindung entstanden ist."""
     job = s.get(Job, body.job_id)
     if job:
@@ -193,7 +204,7 @@ class StateIn(BaseModel):
 
 
 @router.post("/jobs/{job_id}/state")
-def job_state(job_id: str, body: StateIn, node_id: str = Depends(require_node), s: Session = Depends(db.get_session)):
+def job_state(job_id: str, body: StateIn, node_id: str = Depends(require_agent), s: Session = Depends(db.get_session)):
     job = s.get(Job, job_id)
     if not job:
         raise HTTPException(404)
@@ -216,7 +227,7 @@ def job_state(job_id: str, body: StateIn, node_id: str = Depends(require_node), 
 
 @router.post("/jobs/{job_id}/pages")
 def upload_page(job_id: str, index: int = Form(...), side: str = Form("front"), sheet: int = Form(0),
-                file: UploadFile = File(...), node_id: str = Depends(require_node),
+                file: UploadFile = File(...), node_id: str = Depends(require_agent),
                 s: Session = Depends(db.get_session)):
     job = s.get(Job, job_id)
     if not job:
@@ -246,7 +257,7 @@ class ScannedIn(BaseModel):
 
 
 @router.post("/jobs/{job_id}/scanned")
-def scanned(job_id: str, body: ScannedIn, node_id: str = Depends(require_node), s: Session = Depends(db.get_session)):
+def scanned(job_id: str, body: ScannedIn, node_id: str = Depends(require_agent), s: Session = Depends(db.get_session)):
     job = s.get(Job, job_id)
     if not job:
         raise HTTPException(404)

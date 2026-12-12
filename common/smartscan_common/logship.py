@@ -32,9 +32,10 @@ class LogShipper(logging.Handler):
     smartscan-Logger ab INFO, alle anderen (z. B. ocrmypdf) erst ab WARNING. Ist der Controller nicht
     erreichbar, bleiben die neuesten Einträge im Puffer und werden später nachgeliefert."""
 
-    def __init__(self, client, max_buffer: int = 5000):
+    def __init__(self, client, path: str = "/api/worker/log", max_buffer: int = 5000):
         super().__init__(level=logging.INFO)
         self.client = client
+        self.path = path   # Agents: /api/agent/log, Processoren: /api/worker/log
         self.buf: deque = deque(maxlen=max_buffer)
         self._buf_lock = threading.Lock()
         self.fmt = logging.Formatter()
@@ -72,7 +73,7 @@ class LogShipper(logging.Handler):
             if not batch:
                 return
             try:
-                r = self.client.request("POST", "/api/worker/log", json={"lines": batch}, timeout=10)
+                r = self.client.request("POST", self.path, json={"lines": batch}, timeout=10)
                 ok = r.status_code < 300
             except Exception:  # noqa: BLE001
                 ok = False
