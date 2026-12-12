@@ -136,19 +136,14 @@ PAGE = """<!DOCTYPE html>
 body{background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,Inter,sans-serif;display:grid;place-items:center;padding:24px;
   background-image:radial-gradient(60rem 40rem at 50% -10%,color-mix(in srgb,var(--acc) 14%,transparent),transparent 70%)}
 .box{width:min(380px,100%);text-align:center;animation:in .5s ease both}
-.logo{position:relative;width:96px;height:96px;margin:0 auto 26px}
-.logo img{position:absolute;inset:14px;width:68px;height:68px;border-radius:18px;box-shadow:0 14px 34px -12px color-mix(in srgb,var(--acc) 70%,transparent)}
-.logo svg{position:absolute;inset:0;width:96px;height:96px;animation:spin 1.4s linear infinite}
-.logo circle{fill:none;stroke:var(--acc);stroke-width:3.5;stroke-linecap:round;stroke-dasharray:70 230}
+.logo{position:relative;width:72px;height:72px;margin:0 auto 24px}
+.logo svg{position:absolute;inset:0;width:72px;height:72px;animation:spin 1.2s linear infinite}
+.logo circle{fill:none;stroke:var(--acc);stroke-width:5;stroke-linecap:round;stroke-dasharray:70 230}
 .logo .track{stroke:var(--line);stroke-dasharray:none}
 .err .logo svg{animation:none}.err .logo circle:not(.track){stroke:var(--err);stroke-dasharray:none}
 .done .logo svg{animation:none}.done .logo circle:not(.track){stroke:var(--ok);stroke-dasharray:none;transition:stroke .3s}
 h1{font-size:1.5rem;font-weight:800;margin:0 0 4px;letter-spacing:-.01em}
-.sub{color:var(--ink2);margin:0 0 22px;min-height:1.5em}
-.bar{height:6px;border-radius:99px;background:var(--line);overflow:hidden;margin:0 auto 18px;width:220px}
-.bar i{display:block;height:100%;width:40%;border-radius:99px;background:var(--acc);animation:slide 1.2s ease-in-out infinite}
-.done .bar i{width:100%;animation:none;background:var(--ok);transition:width .3s}
-.err .bar i{width:100%;animation:none;background:var(--err)}
+.sub{color:var(--ink2);margin:0 0 20px;min-height:1.5em}
 ul{list-style:none;margin:0 auto;padding:0;text-align:left;width:fit-content;max-width:100%;font-size:.86rem;color:var(--ink2)}
 li{display:flex;gap:9px;align-items:center;padding:3px 0;animation:in .3s ease both}
 li b{font-weight:500;color:var(--ink)}li span{margin-left:auto;padding-left:16px;font-variant-numeric:tabular-nums}
@@ -158,16 +153,13 @@ li.ok .d::after{content:"";width:6px;height:3px;border:2px solid #fff;border-top
 pre{white-space:pre-wrap;text-align:left;font-size:.8rem;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;color:var(--err);margin-top:16px}
 .foot{margin-top:22px;font-size:.78rem;color:var(--ink2)}
 @keyframes spin{to{transform:rotate(360deg)}}
-@keyframes slide{0%{transform:translateX(-110%)}100%{transform:translateX(260%)}}
 @keyframes in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){*{animation-duration:0s!important}}
 </style></head>
 <body><div class="box" id="box">
-  <div class="logo"><svg viewBox="0 0 96 96"><circle class="track" cx="48" cy="48" r="45"/><circle cx="48" cy="48" r="45"/></svg>
-    <img src="/static/icon.svg" alt=""></div>
+  <div class="logo"><svg viewBox="0 0 96 96"><circle class="track" cx="48" cy="48" r="45"/><circle cx="48" cy="48" r="45"/></svg></div>
   <h1>smart-scan</h1>
   <p class="sub" id="sub">Controller startet …</p>
-  <div class="bar"><i></i></div>
   <ul id="steps"></ul>
   <pre id="err" hidden></pre>
   <div class="foot" id="foot">Die Seite lädt automatisch, sobald alles bereit ist.</div>
