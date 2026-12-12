@@ -532,7 +532,9 @@
     <div class="grp sys-grp"><span class="with-info">Agents<button type="button" class="info-btn" aria-label="Info" x-html="ic('info')"></button><span class="tip-body" hidden>Ein Agent läuft auf dem Gerät, an dem der Scanner per USB hängt (z. B. Raspberry Pi), und liest die Tasten aus. Neue Agents verbinden: siehe <b>Dienste verbinden</b> unten.</span></span><small x-text="onlineCount(status.agents)"></small></div>
     <div class="list">
       <template x-for="n in status.agents" :key="n.id">
-        <div class="row no-ico node-row">
+        <div class="row wk ag node-row" :class="{ 'wk-one': status.workers.length < 2 }">
+          <span class="wk-grip-space" x-show="status.workers.length > 1"></span>
+          <span class="prio node-ico" :class="{ on: n.online }" title="Agent" x-html="ic('server')"></span>
           <span class="main"><strong x-text="n.display || n.name"></strong>
             <span class="warn" x-show="n.duplicate_name">Name mehrfach vergeben – bitte Bezeichnung setzen</span>
             <span class="node-meta"><i class="dot" :class="n.online ? 'on' : 'off'"></i><span x-text="n.online ? 'online' : 'offline ' + ago(n.last_seen)"></span>

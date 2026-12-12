@@ -659,3 +659,5 @@ h1.with-info, h2.with-info { display: flex; }
 @keyframes tip-in { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
 .agent-bar h2.with-info { min-width: 0; }
 .agent-bar h2.with-info > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wk-grip-space { width: 22px; }
+.prio.node-ico svg { width: 15px; height: 15px; }
