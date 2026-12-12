@@ -117,7 +117,8 @@ class Agent:
                 log.info("Taste %s/%s an %s ist nicht belegt", button, function, worker.name_)
             return
         except Exception as exc:  # noqa: BLE001
-            log.warning("Controller nicht erreichbar (%s) – nutze Offline-Konfiguration", exc)
+            log.warning("Taste %s/%s: Controller nicht erreichbar – Scan mit gespeicherter Offline-Konfiguration "
+                        "(%s)", button, function, type(exc).__name__)
         cfg = self.scanner_config(worker.name_)
         if not cfg:
             return
@@ -156,8 +157,9 @@ class Agent:
                 for cmd in r.get("commands", []):
                     self.handle(cmd)
             except Exception as exc:  # noqa: BLE001
-                log.debug("Poll fehlgeschlagen: %s", exc)
-            time.sleep(self.poll_interval)
+                # Verbindungsprobleme meldet client.watch (einmal, dann nur alle 5 min) – sonst Warnung
+                (log.debug if self.client.offline else log.warning)("Abfrage beim Controller fehlgeschlagen: %s", exc)
+            time.sleep(max(self.poll_interval, 5) if self.client.offline else self.poll_interval)
 
     def handle(self, cmd: dict):
         t = cmd.get("type")
@@ -189,8 +191,8 @@ class Agent:
         if self.backend.name == "sane":
             from . import sanebackend
             sanebackend.restrict_backends()
-        log.info("smart-scan Agent %s startet: Name „%s“, Kennung %s (Backend: %s)", self.version, self.name,
-                 self.node_id, self.backend.name)
+        log.info("smart-scan Agent %s startet: Name „%s“, Kennung %s (Backend: %s), Controller %s", self.version,
+                 self.name, self.node_id, self.backend.name, self.client.base)
         threading.Thread(target=self.discovery_loop, daemon=True, name="discovery").start()
         threading.Thread(target=self.spool.loop, daemon=True, name="uploader").start()
         self.spool.wake.set()

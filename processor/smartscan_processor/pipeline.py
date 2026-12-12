@@ -53,7 +53,7 @@ class Pipeline:
         except JobCancelled:
             raise
         except Exception as exc:  # noqa: BLE001
-            log.warning("Fortschritt konnte nicht gemeldet werden: %s", exc)
+            (log.debug if self.c.offline else log.warning)("Fortschritt konnte nicht gemeldet werden: %s", exc)
 
     # --------------------------------------------------------------- main
     def run(self):

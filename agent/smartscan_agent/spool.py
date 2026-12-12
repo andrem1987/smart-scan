@@ -70,6 +70,9 @@ class Spool:
                 try:
                     self._upload(job_id, meta)
                 except Exception as exc:  # noqa: BLE001
+                    if self.c.offline:   # Controller weg: meldet client.watch; Scans bleiben im Spool
+                        log.debug("Upload von Job %s wartet auf den Controller: %s", job_id[:8], exc)
+                        break
                     log.warning("Upload von Job %s fehlgeschlagen (wird wiederholt): %s", job_id[:8], exc)
                     time.sleep(5)
 

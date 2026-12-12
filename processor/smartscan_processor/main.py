@@ -48,7 +48,9 @@ def main():
     logging.getLogger().addHandler(LogShipper(client))
     pool = ThreadPoolExecutor(max_workers=concurrency)
     active = threading.Semaphore(concurrency)
-    log.info("smart-scan Processor %s startet: %s, %d parallel, %d OCR-Threads", VERSION, name, concurrency, ocr_jobs)
+    log.info("smart-scan Processor %s startet: %s, %d parallel, %d OCR-Threads, Controller %s", VERSION, name,
+             concurrency, ocr_jobs, url)
+    poll = float(os.environ.get("POLL_INTERVAL", "3"))
 
     while True:
         if not active.acquire(timeout=5):
@@ -61,14 +63,15 @@ def main():
                 job = r.json().get("job")
             else:
                 job = None
-                if r.status_code not in (200, 204):
-                    log.warning("Claim: HTTP %s %s", r.status_code, r.text[:200])
+                # Verbindungs-/Token-/Proxy-Fehler meldet client.watch (einmal, dann nur alle 5 min)
+                if r.status_code not in (200, 204) and not client.offline:
+                    log.warning("Job-Abfrage: Controller antwortet mit HTTP %s %s", r.status_code, r.text[:200])
         except Exception as exc:  # noqa: BLE001
-            log.warning("Controller nicht erreichbar: %s", exc)
+            log.debug("Job-Abfrage fehlgeschlagen: %s", exc)
             job = None
         if not job:
             active.release()
-            time.sleep(float(os.environ.get("POLL_INTERVAL", "3")))
+            time.sleep(max(poll, 10) if client.offline else poll)   # offline: seltener versuchen
             continue
         log.info("Job %s übernommen: %s, %d Seiten (Scanner %s)", job["id"][:8], job["profile_name"], len(job["pages"]),
                  job.get("scanner_name") or "–")

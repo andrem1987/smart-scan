@@ -146,6 +146,7 @@ API-Dokumentation: `http://<host>:8080/api/docs`.
 | `DISCOVERY_TIMEOUT` | Agent | 60 | Abbruch der Gerätesuche in Sekunden |
 | `SCAN_FORMAT` | Agent | png | `tiff` spart CPU auf schwachen Pis (z. B. Pi 2), größerer Upload |
 | `IGNORE_DEVICES` | Agent | – | Gerätepräfixe ignorieren, z. B. `v4l:,net:` |
+| `CONTROLLER_ERROR_LOG_INTERVAL` | Agent, Processor | `300` | Ist der Controller nicht erreichbar, wird das einmal mit Ursache gemeldet und danach nur alle so viele Sekunden erinnert |
 | `LOG_RETENTION_DAYS` | Controller | `30` | So viele Tage bleiben die Logs der Agents/Processoren erhalten (System → Log-Symbol) |
 | `LOG_MAX_MB` | Controller | `5` | Höchstgröße des Logs je Agent/Processor; darüber fällt die ältere Hälfte weg |
 | `PROCESSOR_PRIORITY_WAIT` | Controller | `15` | Sekunden, die ein Job auf einen freien, höher priorisierten Processor wartet (Reihenfolge unter **System** per Ziehen); danach nimmt ihn jeder |

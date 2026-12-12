@@ -6,7 +6,20 @@ import time
 
 import requests
 
+from .connwatch import ConnectionWatch
+
 log = logging.getLogger("smartscan.client")
+CONNECT_TIMEOUT = 6   # Sekunden bis „nicht erreichbar“ – unabhängig vom (längeren) Lese-Timeout
+
+
+def _not_controller(r: requests.Response) -> bool:
+    """Antwort kommt nicht vom Controller (falsche URL, Reverse-Proxy) oder meldet ein Token-Problem.
+
+    Fehlerantworten des Controllers selbst sind JSON ({"detail": …}); alles andere ab HTTP 400 stammt
+    von einem anderen Server oder Proxy."""
+    if r.status_code in (401, 403, 502, 503, 504):
+        return True
+    return r.status_code >= 400 and "json" not in (r.headers.get("content-type") or "")
 
 
 class ControllerClient:
@@ -15,24 +28,37 @@ class ControllerClient:
         self.s = requests.Session()
         self.s.headers.update({"Authorization": f"Bearer {token}", "X-Node-Id": node_id})
         self.timeout = timeout
+        self.watch = ConnectionWatch(self.base)
 
     def url(self, path: str) -> str:
         return f"{self.base}{path}"
 
     def request(self, method: str, path: str, retries: int = 0, **kw) -> requests.Response:
-        kw.setdefault("timeout", self.timeout)
+        t = kw.get("timeout", self.timeout)
+        if isinstance(t, (int, float)):
+            kw["timeout"] = (min(CONNECT_TIMEOUT, t), t)
         attempt = 0
         while True:
             try:
                 r = self.s.request(method, self.url(path), **kw)
-                if r.status_code >= 500 and attempt < retries:
-                    raise requests.ConnectionError(f"HTTP {r.status_code}")
-                return r
-            except requests.RequestException:
+            except requests.RequestException as exc:
+                self.watch.fail(exc=exc)
                 if attempt >= retries:
                     raise
-                attempt += 1
-                time.sleep(min(30, 2 ** attempt))
+            else:
+                if _not_controller(r):
+                    self.watch.fail(response=r)
+                else:
+                    self.watch.ok()
+                if r.status_code < 500 or attempt >= retries:
+                    return r
+            attempt += 1
+            time.sleep(min(30, 2 ** attempt))
+
+    @property
+    def offline(self) -> bool:
+        """True, solange der Controller nicht erreichbar ist."""
+        return self.watch.failing
 
     def get_json(self, path: str, **kw):
         r = self.request("GET", path, **kw)

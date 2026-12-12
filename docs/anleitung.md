@@ -343,7 +343,7 @@ Zugangsdaten der Speicherziele sind mit `SECRET_KEY` verschlüsselt – den Schl
 | Taste löst nichts aus | Unter **System → Letzte Tastendrücke** prüfen, ob der Druck ankommt. Kommt er an, fehlt die Belegung. Kommt er nicht an, `BUTTON_POLL_INTERVAL` z. B. auf `0.15` senken. |
 | Job bleibt „In Warteschlange“ | Kein Processor online – unter **System** prüfen. Das Log jedes Agents und Processors öffnet sich dort über das Terminal-Symbol (Live, filterbar, als Datei herunterladbar). |
 | Zwei Pis erscheinen als ein Agent | Beide nutzen dasselbe `./spool`-Verzeichnis (z. B. per Image geklont) oder dieselbe `AGENT_ID`. `spool/agent-id` auf einem Pi löschen und den Agent neu starten. |
-| Agent/Processor „offline“ | `CONTROLLER_URL` und `NODE_TOKEN` prüfen; vom Gerät aus `curl <CONTROLLER_URL>/healthz`. |
+| Agent/Processor „offline“ | `docker compose logs` des Agents/Processors ansehen: Die erste Zeile mit `smartscan.connection` nennt die Ursache (Verbindung abgelehnt, Hostname unbekannt, HTTP 404 = keine smart-scan-Antwort unter der URL, HTTP 401 = falsches `NODE_TOKEN`, HTTP 502/503 = Reverse-Proxy erreicht den Controller nicht). Danach wird nur alle 5 min erinnert. Vom Gerät aus testen: `curl <CONTROLLER_URL>/healthz`. |
 | Live-Fortschritt aktualisiert sich nicht (hinter Proxy) | Pufferung im Proxy abschalten (siehe B1). |
 | Rückseite falsch erkannt | Im Job „Falsch erkannt“ markieren, unter **System → Debug-Paket** herunterladen und an Claude schicken. Kurzfristig: Empfindlichkeit im Profil anpassen und „Neu verarbeiten“. |
 | Doppeleinzug stoppt den Scan | Gewollt (`df-action=Stop`). Bei Dokumenten mit aufgeklebten Belegen im Profil unter Geräte-Optionen `df-action` auf `Continue` setzen. |
