@@ -1,6 +1,7 @@
 """Gemeinsame Logik für die API-Router."""
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import threading
@@ -200,3 +201,49 @@ def _housekeeping():
         s.commit()
     finally:
         s.close()
+
+
+# ------------------------------------------------------- Processor-Priorität
+WORKER_FRESH_SECS = 10   # Processor gilt als „fragt gerade nach Arbeit“, wenn so kürzlich gesehen
+
+
+def worker_order(s) -> list[str]:
+    """Node-IDs der Processoren in Prioritätsreihenfolge (vom Benutzer festgelegt)."""
+    from .db import KV
+    kv = s.get(KV, "worker_order")
+    try:
+        return [str(x) for x in json.loads(kv.value)] if kv and kv.value else []
+    except ValueError:
+        return []
+
+
+def sorted_workers(s, workers: list) -> list:
+    """Festgelegte Reihenfolge zuerst, neue Processoren danach (nach Name)."""
+    order = {nid: i for i, nid in enumerate(worker_order(s))}
+    return sorted(workers, key=lambda n: (order.get(n.id, len(order)), (n.name or "").lower()))
+
+
+def running_per_worker(s) -> dict[str, int]:
+    from sqlalchemy import func
+    rows = s.execute(select(Job.worker, func.count()).where(Job.state == "processing").group_by(Job.worker)).all()
+    return {w or "": c for w, c in rows}
+
+
+def higher_priority_free(s, node_id: str, job: Job) -> Node | None:
+    """Freier, höher priorisierter Processor, der den Job gleich selbst abholen wird – oder None.
+
+    Nur solange der Job weniger als PROCESSOR_PRIORITY_WAIT Sekunden wartet; danach nimmt ihn jeder."""
+    waited = (utcnow() - (job.updated_at or job.created_at)).total_seconds()
+    if waited >= config.PROCESSOR_PRIORITY_WAIT:
+        return None
+    workers = sorted_workers(s, list(s.scalars(select(Node).where(Node.kind == "worker"))))
+    running = running_per_worker(s)
+    now = utcnow()
+    for n in workers:
+        if n.id == node_id:
+            return None   # alle davor sind belegt oder offline
+        info = n.info or {}
+        fresh = (now - n.last_seen).total_seconds() <= WORKER_FRESH_SECS
+        if fresh and not info.get("busy") and running.get(n.name, 0) < int(info.get("slots") or 1):
+            return n
+    return None

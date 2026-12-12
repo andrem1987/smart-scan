@@ -23,7 +23,8 @@ from .profiles import DEFAULT_SETTINGS, PAPER_SIZES, normalize, presets
 from .security import (COOKIE, check_login, make_session_cookie, mask_target_config, require_user,
                        reveal_target_config, store_target_config)
 from .services import (ACTIVE_STATES, FINAL_STATES, add_event, agent_job_payload, agent_label, create_job, job_dir,
-                       job_summary, node_online, push_command, scanner_status, update_job)
+                       job_summary, node_online, push_command, running_per_worker, scanner_status, sorted_workers,
+                       update_job)
 
 public = APIRouter(prefix="/api", tags=["auth"])
 router = APIRouter(prefix="/api", tags=["ui"], dependencies=[Depends(require_user)])
@@ -90,10 +91,16 @@ def status(s: Session = Depends(db.get_session)):
     names = [a["display"] for a in agent_dicts]
     for a in agent_dicts:
         a["duplicate_name"] = names.count(a["display"]) > 1
+    running = running_per_worker(s)
+    workers = []
+    for i, n in enumerate(sorted_workers(s, [n for n in nodes if n.kind == "worker"])):
+        workers.append({**_node_dict(n), "prio": i + 1, "running": running.get(n.name, 0)})
+    for a in agent_dicts:
+        a["scanners"] = sum(1 for sc in s.scalars(select(Scanner).where(Scanner.agent_id == a["id"])))
     return {
         "version": VERSION,
         "agents": agent_dicts,
-        "workers": [_node_dict(n) for n in nodes if n.kind == "worker"],
+        "workers": workers,
         "scanners": [_scanner_dict(sc, agents) for sc in s.scalars(select(Scanner).order_by(Scanner.name))],
         "queue": counts,
     }
@@ -167,6 +174,20 @@ def move_scanner(sid: int, body: MoveIn, s: Session = Depends(db.get_session)):
         raise HTTPException(400, "An diesem Agent ist das Gerät bereits als anderer Scanner eingerichtet")
     sc.agent_id, sc.device = body.agent_id, device
     db.bump_config_version(s)
+    s.commit()
+    return {"ok": True}
+
+
+class OrderIn(BaseModel):
+    ids: list[str]
+
+
+@router.put("/workers/order")
+def put_worker_order(body: OrderIn, s: Session = Depends(db.get_session)):
+    """Priorität der Processoren: oben in der Liste = bekommt Jobs zuerst."""
+    known = {n.id for n in s.scalars(select(Node).where(Node.kind == "worker"))}
+    ids = [i for i in dict.fromkeys(body.ids) if i in known]
+    s.merge(KV(key="worker_order", value=json.dumps(ids)))
     s.commit()
     return {"ok": True}
 

@@ -531,32 +531,64 @@
 
   <!-- =========================================================== System -->
   <section x-show="route === 'system'">
-    <div class="grid2 even">
-      <div class="card"><h2>Agent am Scanner verbinden</h2>
-        <p class="small muted">Auf dem Raspberry Pi (oder einem anderen Rechner mit Scanner) starten:</p>
-        <pre x-text="agentCompose()"></pre><button class="btn small" @click="copy(agentCompose())"><span x-html="ic('copy')" style="display:contents"></span>Kopieren</button></div>
-      <div class="card"><h2>Processor (OCR) verbinden</h2>
-        <p class="small muted">Auf einem leistungsstärkeren Server – oder auf demselben Gerät:</p>
-        <pre x-text="processorCompose()"></pre><button class="btn small" @click="copy(processorCompose())"><span x-html="ic('copy')" style="display:contents"></span>Kopieren</button></div>
-    </div>
-    <div class="grp">Verbundene Dienste</div>
+    <!-- Agents -->
+    <div class="grp sys-grp"><span>Agents</span><small x-text="onlineCount(status.agents)"></small></div>
     <div class="list">
-      <template x-for="n in [...status.agents, ...status.workers]" :key="n.id">
+      <template x-for="n in status.agents" :key="n.id">
         <div class="row">
-          <span class="ico tint" :style="`--tc:${n.online ? '#237a4b' : '#5a6878'}`" x-html="ic(n.kind === 'agent' ? 'scanner' : 'server')"></span>
-          <span class="main"><strong x-text="(n.display || n.name) + (n.kind === 'agent' ? ' · Agent' : ' · Processor')"></strong>
+          <span class="ico tint" :style="`--tc:${n.online ? '#d0782a' : '#5a6878'}`" x-html="ic('server')"></span>
+          <span class="main"><strong x-text="n.display || n.name"></strong>
             <span class="warn" x-show="n.duplicate_name">Name mehrfach vergeben – bitte Bezeichnung setzen</span>
-            <span x-text="(n.online ? 'online' : 'offline ' + ago(n.last_seen)) + ' · v' + n.version"></span>
-            <template x-for="d in n.devices || []"><span x-text="`${d.vendor} ${d.model}`"></span></template></span>
+            <span class="node-meta"><i class="dot" :class="n.online ? 'on' : 'off'"></i><span x-text="n.online ? 'online' : 'offline ' + ago(n.last_seen)"></span>
+              <span x-text="'· ' + (n.scanners === 1 ? '1 Scanner' : n.scanners + ' Scanner')"></span><span x-text="'· v' + n.version"></span></span>
+            <span class="badges" x-show="(n.devices || []).length"><template x-for="d in n.devices || []"><span class="badge" x-text="`${d.vendor} ${d.model}`"></span></template></span></span>
           <span class="acts">
             <button class="iconbtn" @click="renameNode(n)" title="Bezeichnung / Standort" x-html="ic('edit')"></button>
-            <button class="iconbtn" x-show="n.kind === 'agent' && n.online" @click="discover(n)" title="Geräte suchen" x-html="ic('refresh')"></button>
+            <button class="iconbtn" x-show="n.online" @click="discover(n)" title="Geräte suchen" x-html="ic('refresh')"></button>
             <button class="iconbtn danger" x-show="!n.online" @click="deleteNode(n)" title="Entfernen" x-html="ic('trash')"></button>
           </span>
         </div>
       </template>
-      <div class="row no-ico" x-show="!status.agents.length && !status.workers.length"><span class="main muted small">Noch keine Dienste verbunden.</span><span></span></div>
+      <div class="row no-ico" x-show="!status.agents.length"><span class="main muted small">Noch kein Agent verbunden – siehe „Dienste verbinden“ unten.</span><span></span></div>
     </div>
+
+    <!-- Processoren -->
+    <div class="grp sys-grp"><span>Processoren</span><small x-text="onlineCount(status.workers)"></small></div>
+    <p class="small muted sys-hint" x-show="status.workers.length > 1">Reihenfolge = Priorität: Ein neuer Job geht an den obersten freien Processor. Zum Ändern am Griff ziehen.</p>
+    <div class="list wk-list" x-ref="wklist">
+      <template x-for="(n, i) in status.workers" :key="n.id">
+        <div class="row wk" :class="{ 'wk-drag': wkDrag && wkDrag.id === n.id, 'wk-one': status.workers.length < 2 }" :data-id="n.id">
+          <span class="wk-grip" x-show="status.workers.length > 1" @pointerdown="wkStart($event, n)" title="Ziehen, um die Priorität zu ändern" x-html="ic('gripV')"></span>
+          <span class="ico tint" :style="`--tc:${n.online ? '#2c6db5' : '#5a6878'}`" x-html="ic('cpu')"></span>
+          <span class="main"><strong><span class="prio" x-show="status.workers.length > 1" x-text="i + 1"></span><span x-text="n.display || n.name"></span></strong>
+            <span class="node-meta"><i class="dot" :class="!n.online ? 'off' : (n.running >= (n.slots || 1) ? 'busy' : 'on')"></i><span x-text="workerState(n)"></span><span x-text="'· v' + n.version"></span></span></span>
+          <span class="acts">
+            <button class="iconbtn" @click="renameNode(n)" title="Bezeichnung" x-html="ic('edit')"></button>
+            <button class="iconbtn danger" x-show="!n.online" @click="deleteNode(n)" title="Entfernen" x-html="ic('trash')"></button>
+          </span>
+        </div>
+      </template>
+      <div class="row no-ico" x-show="!status.workers.length"><span class="main muted small">Noch kein Processor verbunden – siehe „Dienste verbinden“ unten.</span><span></span></div>
+    </div>
+
+    <!-- Verbinden (einklappbar) -->
+    <div class="grp sys-grp"><span>Dienste verbinden</span></div>
+    <template x-for="c in [{ k: 'agent', t: 'Agent am Scanner', d: 'Auf dem Raspberry Pi (oder einem anderen Rechner mit Scanner) als compose.yml speichern und starten.', ic: 'server', col: '#d0782a' },
+                           { k: 'processor', t: 'Processor (OCR)', d: 'Auf einem leistungsstärkeren Server – oder auf demselben Gerät. Beliebig viele möglich.', ic: 'cpu', col: '#2c6db5' }]" :key="c.k">
+      <div class="agent-card" :class="{ closed: isCollapsed('c', c.k, true) }">
+        <div class="agent-bar" @click="toggleCollapse('c', c.k, true)" role="button" tabindex="0" @keydown.enter.prevent="toggleCollapse('c', c.k, true)" :aria-expanded="!isCollapsed('c', c.k, true)">
+          <span class="chev" x-html="ic('chevronDown')"></span>
+          <span class="ico tint" :style="`--tc:${c.col}`" x-html="ic(c.ic)"></span>
+          <div class="t"><h2 x-text="c.t + ' verbinden'"></h2><small>compose.yml</small></div>
+          <button class="iconbtn ghost" @click.stop="copy(c.k === 'agent' ? agentCompose() : processorCompose())" title="Kopieren" x-html="ic('copy')"></button>
+        </div>
+        <div class="agent-body compose-body">
+          <p class="small muted" x-text="c.d"></p>
+          <pre x-text="c.k === 'agent' ? agentCompose() : processorCompose()"></pre>
+        </div>
+      </div>
+    </template>
+
     <div class="card" style="margin-top:22px">
       <h2>Debug-Infos für Claude</h2>
       <p class="small">Sammelt alle als „Falsch erkannt“ markierten Seiten mit Kennzahlen, Analyse-Overlays, Profil- und Scaneinstellungen sowie einer Anleitung (README_CLAUDE.md). Das ZIP einfach im Chat an Claude schicken.</p>

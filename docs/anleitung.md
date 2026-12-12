@@ -181,6 +181,7 @@ Hinweise:
 - Der Processor braucht nur den Controller – Speicherziele spricht ausschließlich der Controller an, Zugangsdaten bekommt der Processor nicht.
 - Es dürfen beliebig viele Processoren laufen (z. B. einer auf dem Pi als Reserve und einer auf dem Server) – sie teilen sich die Warteschlange. Jeder Job geht an genau einen freien Processor; fällt einer mitten im Job aus, wird der Job nach `STALE_PROCESSING_MINUTES` (Standard 30) neu eingereiht.
 - Mehrere Processoren auf demselben Rechner: `docker compose up -d --scale processor=2`. Ohne `WORKER_NAME` heißen sie automatisch nach ihrem Container (`…-processor-1`, `…-processor-2`) und erscheinen unter **System** einzeln. Bei `--scale` daher keinen festen `WORKER_NAME` setzen.
+- Priorität: Unter **System → Processoren** die Reihenfolge per Griff ziehen. Ein neuer Job geht an den obersten freien Processor (z. B. Server vor dem Pi als Reserve). Ist dieser offline oder belegt, oder holt er den Job nicht innerhalb von `PROCESSOR_PRIORITY_WAIT` Sekunden (Standard 15) ab, übernimmt der nächste.
 - Weitere OCR-Sprachen: Image selbst bauen mit `docker build -f processor/Dockerfile --build-arg EXTRA_LANGS="fra ita" -t smart-scan-processor .`
 
 ### B3. Gerät 3 – Agent am Raspberry Pi

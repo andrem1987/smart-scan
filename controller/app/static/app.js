@@ -36,6 +36,8 @@ const ICONS = {
   cloud: 'M7 18a5 5 0 1 1 1-9.9A6 6 0 0 1 19.5 11 3.5 3.5 0 0 1 18 18zM12 11v5M9.5 13.5 12 11l2.5 2.5',
   gear: 'M12 9a3 3 0 1 1 0 6 3 3 0 0 1 0-6zM12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1',
   plus: 'M12 5v14M5 12h14', edit: 'M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4', check: 'M5 12l5 5L20 7', x: 'M6 6l12 12M18 6 6 18',
+  gripV: 'M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01',
+  cpu: 'M7 7h10v10H7zM10 10h4v4h-4zM9 3v4M15 3v4M9 17v4M15 17v4M3 9h4M3 15h4M17 9h4M17 15h4',
   grip: 'M8 9h.01M12 9h.01M16 9h.01M8 15h.01M12 15h.01M16 15h.01', play: 'M7 4v16l13-8z', pin: 'M12 17v5M5 17h14l-2-5V4H7v8z',
   trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3', copy: 'M9 9h11v11H9zM5 15V4h11', chevronDown: 'M6 9l6 6 6-6',
   chevronLeft: 'M15 6l-6 6 6 6', chevronRight: 'M9 6l6 6-6 6', logout: 'M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10',
@@ -112,7 +114,7 @@ function app() {
     sw: null, pw: null, tf: null,   // Wizards: Scanner, Profil, Speicherziel
     es: null,
     // Dashboard
-    swipeOpen: null, collapsed: {}, presetsOpen: false, busyPreset: null, exp: null, imp: null,
+    swipeOpen: null, wkDrag: null, collapsed: {}, presetsOpen: false, busyPreset: null, exp: null, imp: null,
     tiles: [], editMode: false, resizeId: null, _pos: {}, tilesBackup: null, at: null, _drag: null, _grid: null, _scheduleLayout: null,
     TILE_TYPES: [
       { type: 'scanprofile', label: 'Scanprofil (1-Klick-Scan)', desc: 'Startet ein Profil auf einem bestimmten Scanner mit einem Klick.', w: 1 },
@@ -930,6 +932,55 @@ function app() {
       return m;
     },
     agentDisplay(id) { const a = this.status.agents.find(a => a.id === id); return a ? a.display : id; },
+    onlineCount(list) {
+      const on = list.filter(n => n.online).length;
+      return list.length ? `${on} von ${list.length} online` : '';
+    },
+    workerState(n) {
+      if (!n.online) return 'offline ' + this.ago(n.last_seen);
+      const slots = n.slots || 1, run = n.running || 0;
+      if (!run) return slots > 1 ? `frei · ${slots} parallel` : 'frei';
+      return slots > 1 ? `${run} von ${slots} belegt` : 'arbeitet';
+    },
+    // Processor-Priorität: Zeile am Griff ziehen (Maus und Touch). Die Zeilen werden während
+    // des Ziehens nur verschoben (transform) und erst beim Loslassen neu sortiert.
+    wkStart(ev, n) {
+      if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+      ev.preventDefault();
+      const list = this.$refs.wklist, rows = [...list.querySelectorAll('.row.wk')];
+      const from = rows.findIndex(r => r.dataset.id === n.id);
+      if (from < 0) return;
+      const boxes = rows.map(r => r.getBoundingClientRect()), h = boxes[from].height, y0 = ev.clientY;
+      let to = from;
+      this.wkDrag = { id: n.id };
+      const grip = ev.currentTarget;
+      try { grip.setPointerCapture(ev.pointerId); } catch (e) {}
+      const move = (e) => {
+        const dy = Math.max(boxes[0].top - boxes[from].top, Math.min(boxes[boxes.length - 1].bottom - boxes[from].bottom, e.clientY - y0));
+        const mid = boxes[from].top + h / 2 + dy;
+        to = boxes.findIndex(b => mid < b.top + b.height / 2);
+        if (to < 0) to = boxes.length - 1;
+        if (to > from && mid < boxes[to].top + boxes[to].height / 2) to--;
+        rows.forEach((r, i) => {
+          if (i === from) r.style.transform = `translateY(${dy}px)`;
+          else if (from < to && i > from && i <= to) r.style.transform = `translateY(${-h}px)`;
+          else if (to < from && i >= to && i < from) r.style.transform = `translateY(${h}px)`;
+          else r.style.transform = '';
+        });
+      };
+      const end = async () => {
+        grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', end); grip.removeEventListener('pointercancel', end);
+        rows.forEach(r => { r.style.transition = 'none'; r.style.transform = ''; });
+        requestAnimationFrame(() => rows.forEach(r => { r.style.transition = ''; }));
+        this.wkDrag = null;
+        if (to === from) return;
+        const ws = [...this.status.workers];
+        ws.splice(to, 0, ws.splice(from, 1)[0]);
+        this.status.workers = ws.map((w, i) => ({ ...w, prio: i + 1 }));
+        await this.run(() => api('/api/workers/order', { method: 'PUT', body: { ids: ws.map(w => w.id) } }), 'Priorität gespeichert');
+      };
+      grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', end); grip.addEventListener('pointercancel', end);
+    },
     async renameNode(n) {
       const label = prompt(`Bezeichnung/Standort für „${n.name}“ (leer = Name des Agents):`, n.label || '');
       if (label === null) return;
@@ -1215,7 +1266,7 @@ function app() {
     },
     processorCompose() {
       const url = location.origin;
-      return `services:\n  processor:\n    image: ghcr.io/andrem1987/smart-scan-processor:latest\n    restart: unless-stopped\n    environment:\n      CONTROLLER_URL: ${url}\n      NODE_TOKEN: ${this.setup ? this.setup.node_token : '…'}\n      WORKER_NAME: ocr-server\n      WORKER_CONCURRENCY: 1`;
+      return `services:\n  processor:\n    image: ghcr.io/andrem1987/smart-scan-processor:latest\n    restart: unless-stopped\n    environment:\n      CONTROLLER_URL: ${url}\n      NODE_TOKEN: ${this.setup ? this.setup.node_token : '…'}\n      WORKER_NAME: ocr-server     # optional, Standard: Containername\n      WORKER_CONCURRENCY: 1       # parallele Jobs`;
     },
     copy(text) { navigator.clipboard.writeText(text).then(() => this.toast('In die Zwischenablage kopiert')); },
   };

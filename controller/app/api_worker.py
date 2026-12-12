@@ -15,7 +15,7 @@ from . import db
 from .db import Job, Node, Page, Scanner, utcnow
 from . import delivery
 from .security import require_node
-from .services import agent_label, job_dir, update_job
+from .services import agent_label, higher_priority_free, job_dir, update_job
 
 router = APIRouter(prefix="/api/worker", tags=["worker"])
 _claim_lock = threading.Lock()
@@ -49,6 +49,8 @@ def claim(body: HeartbeatIn, node_id: str = Depends(require_node), s: Session = 
         job = s.scalars(select(Job).where(Job.state == "queued").order_by(Job.created_at)).first()
         if not job:
             return Response(status_code=204)
+        if higher_priority_free(s, node_id, job):
+            return Response(status_code=204)   # ein höher priorisierter Processor ist frei und holt ihn gleich
         job.worker = body.name
         update_job(s, job, state="processing", step="download", percent=0,
                    message=f"Verarbeitung durch Worker „{body.name}“ gestartet")

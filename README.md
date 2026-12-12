@@ -146,6 +146,7 @@ API-Dokumentation: `http://<host>:8080/api/docs`.
 | `DISCOVERY_TIMEOUT` | Agent | 60 | Abbruch der Gerätesuche in Sekunden |
 | `SCAN_FORMAT` | Agent | png | `tiff` spart CPU auf schwachen Pis (z. B. Pi 2), größerer Upload |
 | `IGNORE_DEVICES` | Agent | – | Gerätepräfixe ignorieren, z. B. `v4l:,net:` |
+| `PROCESSOR_PRIORITY_WAIT` | Controller | `15` | Sekunden, die ein Job auf einen freien, höher priorisierten Processor wartet (Reihenfolge unter **System** per Ziehen); danach nimmt ihn jeder |
 | `WORKER_NAME` | Processor | Containername | Anzeigename; ohne Angabe bekommt jeder Processor (auch bei `--scale processor=N`) automatisch einen eindeutigen Namen |
 | `WORKER_CONCURRENCY` | Processor | 1 | parallele Jobs |
 | `OCR_JOBS` | Processor | CPU / Concurrency | Threads pro OCR-Job |
