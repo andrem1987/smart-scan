@@ -158,6 +158,8 @@ networks:
 
 `websecure` (Entrypoint auf :443) und `le` (Zertifikats-Resolver, z. B. Let's Encrypt) heißen in deiner Traefik-Konfiguration ggf. anders. Die Live-Anzeige (Server-Sent Events) funktioniert ohne weitere Einstellung, Traefik puffert nicht.
 
+Traefik leitet erst an den Controller weiter, wenn sein Docker-Healthcheck „healthy“ meldet. Das Image prüft dafür in der ersten Minute alle 2 s (`--start-interval`, ab Docker Engine 25). Bei älteren Docker-Versionen dauert es bis zur ersten Prüfung bis zu 30 s – dann im `compose.yml` z. B. `healthcheck: { interval: 5s }` setzen.
+
 Wichtig bei Traefik v3: Der Entrypoint bricht Anfragen standardmäßig nach 60 s ab. Damit große Uploads der Agents nicht abreißen, in der statischen Konfiguration erhöhen:
 
 ```yaml
