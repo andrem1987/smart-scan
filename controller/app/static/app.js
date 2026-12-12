@@ -647,7 +647,7 @@ function app() {
           mode = Math.abs(mx) > Math.abs(my) * 1.2 ? 'h' : 'v';   // senkrecht = normal scrollen
           if (mode !== 'h') return end();
           try { row.setPointerCapture(e.pointerId); } catch (err) {}
-          row.classList.add('dragging');
+          row.classList.add('dragging'); row.parentElement.classList.add('swiping');
           if (this.swipeOpen && this.swipeOpen !== j.id) this.swipeOpen = null;
         }
         dx = Math.max(-W * 1.3, Math.min(0, base + mx));
@@ -657,6 +657,8 @@ function app() {
         row.removeEventListener('pointermove', move); row.removeEventListener('pointerup', end); row.removeEventListener('pointercancel', end);
         if (mode === 'h') {
           row.classList.remove('dragging'); row.style.transform = '';
+          const box = row.parentElement; clearTimeout(box._swT);
+          box._swT = setTimeout(() => box.classList.remove('swiping'), 250);   // erst nach dem Zurückgleiten ausblenden
           this.swipeOpen = dx < -W * 0.4 ? j.id : null;
           row._swiped = Date.now();   // folgenden Klick nicht als „öffnen“ werten
         }

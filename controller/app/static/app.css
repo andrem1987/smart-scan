@@ -551,7 +551,10 @@ details.adv[open] { padding-bottom: 12px; }
 .swipe > .row.dragging { transition: none; }
 .swipe.open > .row { transform: translateX(-96px); }
 .swipe-del { position: absolute; top: 0; right: 0; bottom: 0; width: 96px; border: 0; background: var(--minus); color: #fff; font: inherit; font-size: .8rem; font-weight: 700;
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; cursor: pointer; }
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; cursor: pointer;
+  visibility: hidden; transition: visibility 0s .22s; }
+/* Nur sichtbar, solange die Zeile offen ist oder gewischt wird – sonst blitzt Rot an Kanten und runden Ecken durch */
+.swipe.open > .swipe-del, .swipe.swiping > .swipe-del { visibility: visible; transition: none; }
 .swipe-del svg { width: 20px; height: 20px; }
 /* Desktop: Papierkorb beim Überfahren der Zeile */
 .swipe-hint { display: none; }
