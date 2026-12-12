@@ -648,10 +648,15 @@ function app() {
     },
 
     // ------------------------------------------------------------- Helfer
+    // Immer nur eine Meldung: eine neue ersetzt die vorige (Fehler werden nicht von einer
+    // gleichzeitig kommenden Erfolgsmeldung verdrängt)
     toast(msg, kind = 'info') {
-      const t = { id: Math.random(), msg, kind };
-      this.toasts.push(t);
-      setTimeout(() => { this.toasts = this.toasts.filter(x => x.id !== t.id); }, kind === 'error' ? 8000 : 4000);
+      const cur = this.toasts[0];
+      if (cur && cur.kind === 'error' && kind !== 'error' && Date.now() - cur.at < 2500) return;
+      const t = { id: Math.random(), msg, kind, at: Date.now() };
+      this.toasts = [t];
+      clearTimeout(this._toastTimer);
+      this._toastTimer = setTimeout(() => { this.toasts = this.toasts.filter(x => x.id !== t.id); }, kind === 'error' ? 8000 : 4000);
     },
     async run(fn, okMsg) {
       try { const r = await fn(); if (okMsg) this.toast(okMsg); return r; }

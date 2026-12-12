@@ -429,12 +429,12 @@ html:has(.sheet-bg) { overflow: hidden; }
 .mark .logo svg { width: 28px; height: 28px; }
 .mark span { font-family: var(--font); font-weight: 800; font-size: 1.3rem; }
 .login h1 { font-size: 2rem; margin-bottom: 6px; }
-/* Meldungen oben unter der Kopfzeile – verdecken keine Listeneinträge und blockieren keine Klicks */
-.toasts { position: fixed; left: 50%; transform: translateX(-50%); top: calc(70px + env(safe-area-inset-top)); z-index: 100; display: grid; gap: 8px;
+/* Meldungen unten, immer nur eine; Klicks gehen durch – blockieren nichts Bedienbares */
+.toasts { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(18px + env(safe-area-inset-bottom)); z-index: 100; display: grid; gap: 8px;
   width: min(440px, calc(100vw - 24px)); pointer-events: none; }
 .toast { background: var(--ink); color: var(--bg); padding: 11px 16px; border-radius: 14px; box-shadow: 0 10px 30px -10px rgba(0,0,0,.45); font-size: .92rem;
   animation: toast-in .2s ease-out; pointer-events: none; }   /* Klicks gehen durch – verdeckt nie etwas Bedienbares */
-@keyframes toast-in { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: none; } }
+@keyframes toast-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 .toast.error { background: var(--minus); color: #fff; }
 .lightbox { position: fixed; inset: 0; background: rgba(0,0,0,.85); display: flex; align-items: center; justify-content: center; z-index: 90; cursor: zoom-out; padding: 10px; }
 .lightbox img { max-width: 100%; max-height: 100%; background: #fff; border-radius: 6px; }
