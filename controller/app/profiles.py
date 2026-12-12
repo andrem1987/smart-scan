@@ -119,8 +119,8 @@ def preset_key(name: str) -> str:
 
 
 def presets() -> list[dict]:
-    def p(name, desc, **scan_proc):
-        key = preset_key(name)
+    def p(name, desc, key=None, **scan_proc):
+        key = key or preset_key(name)
         s = merge(DEFAULT_SETTINGS, scan_proc)
         s["preset"] = key   # Herkunft merken: Vorlage lässt sich später wieder entfernen
         return {"key": key, "name": name, "description": desc, "settings": s}
@@ -148,14 +148,12 @@ def presets() -> list[dict]:
               **DEFAULT_SETTINGS["scan"]["device_options"],
               "ht-type": "Diffusion",
           }}),
-        p("Kreuzschraffur (Dither)",
-          "Schwarz/Weiß mit Rasterung durch den Scanner, geordnetes Dither-Muster (regelmäßiges, schraffurartiges Raster). "
-          "Das Muster lässt sich über die Geräte-Option ht-pattern wählen.",
-          scan={"color": "halftone", "device_options": {
-              **DEFAULT_SETTINGS["scan"]["device_options"],
-              "ht-type": "Dither",
-              "ht-pattern": 0,         # eingebaute Rastermuster 0 … n (Wertebereich zeigt der Scanner-Wizard)
-          }}),
+        # Schlüssel bleibt „kreuzschraffur-dither“, damit bereits hinzugefügte Profile weiter als Vorlage erkannt werden
+        p("Kreuzschraffur",
+          "Schwarz/Weiß direkt vom Scanner (Lineart, harte Schwelle) – kleine Dateien, schnell. Kann der Scanner "
+          "kein Lineart, wird in Graustufen gescannt und der Processor macht daraus S/W.",
+          key="kreuzschraffur-dither",
+          scan={"color": "lineart"}),
         p("S/W Stapel mit Trennblatt", "Mehrere Dokumente auf einmal; ein komplett leeres Blatt trennt die Dokumente.",
           scan={"color": "bw"}, processing={"split": "blank_sheet"}),
         p("Belege / Auto-Länge", "Kassenbons und Formate ungleich A4 – Papierlänge wird automatisch erkannt (bisher Funktion 5).",

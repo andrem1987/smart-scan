@@ -344,7 +344,9 @@ class Pipeline:
         out_base = os.path.join(self.work, f"page_{p['index']:04d}")
         q = int(proc.get("jpeg_quality") or 80)
         is_bilevel = img.ndim == 2 and len(np.unique(img[::17, ::17])) <= 2
-        if color == "bw" and not is_bilevel:
+        # lineart/halftone liefert der Scanner schon als S/W; konnte er das nicht (Ersatzmodus Graustufen/Farbe),
+        # wird hier binarisiert – das Ergebnis bleibt S/W wie im Profil gewünscht
+        if color in ("bw", "lineart", "halftone") and not is_bilevel:
             bw = binarize(img, dpi)
             path = out_base + ".png"
             Image.fromarray(bw).convert("1").save(path, dpi=(dpi, dpi))

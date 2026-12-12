@@ -299,6 +299,7 @@ Mit `tiff` muss der Pi die Seiten nicht komprimieren und hält mit dem Einzug de
 ## Ersteinrichtung in der Weboberfläche
 
 1. **Profile** → *Vorlagen*: legt die empfohlenen Profile an (S/W, Farbe, Graustufen, Trennblatt-Stapel, Belege, nur Vorderseite).
+   Die Vorlagen funktionieren mit jedem Scanner: Optionen, die ein Gerät nicht kennt (z. B. die Fujitsu-Optionen `prepick`, `buffermode`, `df-action`), werden beim Scan übersprungen und im Job als Hinweis angezeigt. Fehlt ein Farbmodus (z. B. Lineart), scannt der Agent ersatzweise in Graustufen bzw. Farbe, und der Processor macht daraus das gewünschte Ergebnis. Auflösung, Duplex und Papierlänge werden auf das begrenzt, was das Gerät kann.
 2. **Speicherziele** → *+ Ziel*, z. B. Nextcloud:
    - Typ *WebDAV*, URL `https://cloud.example.de/remote.php/dav/files/BENUTZER/`
    - Benutzer + **App-Passwort** (Nextcloud → Einstellungen → Sicherheit)

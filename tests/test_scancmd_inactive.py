@@ -23,3 +23,21 @@ def test_strip_and_parse():
     cmd = ["scanimage", "--mode", "Halftone", "--ht-type", "Dither", "--ald=yes", "--ht-pattern=0"]
     assert scancmd.strip_option(cmd, "ht-type") == ["scanimage", "--mode", "Halftone", "--ald=yes", "--ht-pattern=0"]
     assert scancmd.strip_option(cmd, "ht-pattern")[-1] == "--ald=yes"
+
+
+def test_mode_fallback_other_scanner():
+    # z. B. ein Scanner ohne Lineart/Halbton, ohne Fujitsu-Optionen
+    opts = [{"name": "mode", "type": "string", "choices": ["Color", "Gray"]},
+            {"name": "threshold", "type": "int", "min": 0, "max": 255},
+            {"name": "resolution", "type": "int", "min": 75, "max": 600}]
+    scan = {"color": "lineart", "threshold": 128,
+            "device_options": {"prepick": "On", "buffermode": "On", "df-action": "Stop"}}
+    cmd, warn, info = scancmd.build("canon:x", scan, opts, "/tmp/p_%04d.png")
+    assert cmd[cmd.index("--mode") + 1] == "Gray"
+    assert info["mode_fallback"] == {"wanted": "lineart", "used": "bw"}
+    assert "--threshold" not in cmd                       # gehört nur zu echtem Lineart
+    assert set(info["skipped_options"]) == {"prepick", "buffermode", "df-action"}
+    assert any("Lineart" in w for w in warn)
+    cmd, _, _ = scancmd.build("canon:x", {"color": "gray"}, [{"name": "mode", "type": "string", "choices": ["Color"]}],
+                              "/tmp/p_%04d.png")
+    assert cmd[cmd.index("--mode") + 1] == "Color"

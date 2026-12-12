@@ -14,6 +14,12 @@ MODE_ALIASES = {
     "lineart": ["Lineart", "Binary", "Black & White", "Lineart[1]"],
     "halftone": ["Halftone", "Dithered"],
 }
+# Kann ein Scanner einen Farbmodus nicht, wird ersatzweise so gescannt – der Processor macht daraus
+# das gewünschte Ergebnis (Graustufen → S/W per Binarisierung, Farbe → Graustufen).
+MODE_FALLBACK = {"lineart": ["bw", "color"], "halftone": ["bw", "color"], "bw": ["color"],
+                 "gray": ["color"], "color": ["gray"]}
+MODE_LABEL = {"bw": "Graustufen (S/W macht der Processor)", "gray": "Graustufen", "color": "Farbe",
+              "lineart": "Lineart", "halftone": "Halbton"}
 # Optionen, die der Treiber nur in einem bestimmten Farbmodus freischaltet. In anderen Modi
 # meldet SANE sie als inaktiv, und scanimage bricht beim Setzen ab („attempted to set inactive option“).
 MODE_ONLY = {"ht-type": {"halftone"}, "ht-pattern": {"halftone"}, "threshold": {"lineart"},
@@ -109,10 +115,21 @@ def build(device: str, scan: dict, options: list[dict], out_pattern: str, fmt: s
     # Farbmodus
     color = scan.get("color", "bw")
     if has("mode"):
-        m = _pick(opts["mode"].get("choices") or [], MODE_ALIASES.get(color, ["Gray"]))
+        choices = opts["mode"].get("choices") or []
+        m = _pick(choices, MODE_ALIASES.get(color, ["Gray"]))
         if m is None:
-            warn.append(f"Farbmodus {color} wird vom Gerät nicht unterstützt")
-        else:
+            for fb in MODE_FALLBACK.get(color, []):
+                m = _pick(choices, MODE_ALIASES[fb])
+                if m is not None:
+                    warn.append(f"Farbmodus {MODE_LABEL.get(color, color)} kennt das Gerät nicht – "
+                                f"es wird in {MODE_LABEL[fb]} gescannt")
+                    info["mode_fallback"] = {"wanted": color, "used": fb}
+                    color = fb   # gerätespezifische Optionen (ht-type, threshold …) passen dann nicht mehr
+                    break
+            else:
+                warn.append(f"Farbmodus {MODE_LABEL.get(color, color)} wird vom Gerät nicht unterstützt "
+                            f"(verfügbar: {', '.join(map(str, choices))})")
+        if m is not None:
             cmd += ["--mode", str(m)]
             info["mode"] = m
 
