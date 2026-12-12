@@ -440,7 +440,9 @@
                     <template x-if="sc.buttons.length">
                       <div class="key-list">
                         <template x-for="b in sortedButtons(sc.buttons)"><span class="key" :class="{ on: sc.fn_display !== null && sc.fn_display !== undefined && (b.function === null || b.function === undefined || +b.function === +sc.fn_display) }">
-                          <b x-text="(b.button === 'scan' ? '' : (b.button === 'email' ? 'Send to' : b.button) + (functionLabel(b.function) === 'beliebig' ? '' : ' ')) + (functionLabel(b.function) === 'beliebig' ? (b.button === 'scan' ? '*' : '') : functionLabel(b.function))"></b><span class="arr">→</span><span class="p" x-text="profileName(b.profile_id)"></span></span></template>
+                          <span class="kchip btn-name" x-text="buttonLabel(b.button)"></span><span class="plus">+</span>
+                          <span class="kchip fn" x-text="functionLabel(b.function) === 'beliebig' ? 'alle' : functionLabel(b.function)" :title="functionLabel(b.function) === 'beliebig' ? 'bei jeder Funktionsnummer' : 'Funktion ' + functionLabel(b.function) + ' am Display'"></span>
+                          <span class="arr">→</span><span class="p" x-text="profileName(b.profile_id)"></span></span></template>
                       </div>
                     </template>
                     <span class="muted" x-show="!sc.buttons.length">keine belegt</span>

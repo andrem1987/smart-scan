@@ -914,6 +914,7 @@ function app() {
       }
       return parts.join(' · ');
     },
+    buttonLabel(b) { return { scan: 'Scan', email: 'Send to', copy: 'Copy', file: 'File', ocr: 'OCR' }[b] || b; },
     sortedButtons(btns) {
       // Scan-Taste zuerst, dann nach Funktionsnummer (1–9, C …), „beliebig“ ans Ende
       const rank = (b) => (b.button === 'scan' ? 0 : 1) * 1000 + (b.function === null || b.function === undefined ? 999 : +b.function);
