@@ -327,9 +327,10 @@ textarea.input { min-height: 96px; font-family: var(--mono); font-size: .85rem; 
 .sp-btn { display: flex; flex-direction: column; justify-content: space-between; gap: 14px; width: 100%; min-height: 128px; padding: 14px 15px; border-radius: var(--r-l);
   border: 1px solid transparent; background: var(--tc, var(--accent)); color: #fff; font: inherit; text-align: left; cursor: pointer;
   box-shadow: 0 10px 26px -14px color-mix(in srgb, var(--tc, var(--accent)) 80%, #000); transition: transform .08s, filter .15s; }
-.sp-btn:active { transform: scale(.98); }
-.sp-btn:hover { filter: brightness(1.06); }
-.sp-btn[disabled] { filter: grayscale(.85) opacity(.55); cursor: not-allowed; box-shadow: none; }
+.sp-btn:not([disabled]):active { transform: scale(.98); }
+.sp-btn:not([disabled]):hover { filter: brightness(1.06); }
+.sp-btn[disabled] { filter: grayscale(.85) opacity(.55); cursor: not-allowed; box-shadow: none; pointer-events: auto; }
+.sp-btn[disabled] .play { opacity: .4; }
 .sp-top { display: flex; align-items: flex-start; gap: 10px; }
 .sp-top .play { width: 40px; height: 40px; border-radius: 50%; background: rgba(255,255,255,.22); display: grid; place-items: center; flex: none; }
 .sp-top .play svg { width: 18px; height: 18px; margin-left: 2px; }

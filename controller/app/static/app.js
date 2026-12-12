@@ -590,7 +590,17 @@ function app() {
     // Profil-Buttons einheitlich in der Akzentfarbe; eine im Kachel-Dialog gewählte Farbe hat Vorrang
     tileColor(t) { return (t.config && t.config.color) || PROFILE_COLOR; },
     profileColor(p) { return PROFILE_COLOR; },
-    spReady(t) { const sc = this.scannerById(t.config.scanner_id); return !!(sc && this.profileById(t.config.profile_id) && sc.enabled && sc.status.power && sc.status.state !== 'busy'); },
+    // Scannen nur, wenn der Scanner wirklich bereit ist (Standby weckt der Scan auf) – nicht bei Fehler,
+    // „wird geprüft“, ausgeschaltet, Agent offline, belegt oder umgezogen
+    scannerReady(sc) { return !!(sc && sc.enabled && ['ready', 'standby'].includes(sc.status.state)); },
+    spReady(t) { return this.scannerReady(this.scannerById(t.config.scanner_id)) && !!this.profileById(t.config.profile_id); },
+    spBlocked(t) {
+      const sc = this.scannerById(t.config.scanner_id);
+      if (!sc) return 'Scanner wurde entfernt';
+      if (!this.profileById(t.config.profile_id)) return 'Profil wurde gelöscht';
+      if (!sc.enabled) return 'Scanner ist deaktiviert';
+      return this.scannerReady(sc) ? '' : 'Scanner nicht bereit: ' + sc.status.label;
+    },
     spLabel(t) {
       const sc = this.scannerById(t.config.scanner_id);
       if (!sc) return 'Scanner fehlt';

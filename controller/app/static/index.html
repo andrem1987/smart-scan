@@ -175,7 +175,7 @@
           </template>
 
           <template x-if="t.type === 'scanprofile'">
-            <button type="button" class="sp-btn" :style="`--tc:${tileColor(t)}`" :disabled="!editMode && !spReady(t)" @click="runProfile(t.config.scanner_id, t.config.profile_id)">
+            <button type="button" class="sp-btn" :style="`--tc:${tileColor(t)}`" :disabled="!editMode && !spReady(t)" :aria-disabled="!spReady(t)" :title="spBlocked(t)" @click="!editMode && spReady(t) && runProfile(t.config.scanner_id, t.config.profile_id)">
               <div class="sp-top">
                 <span class="sp-name" style="flex:1" x-text="t.config.label || (profileById(t.config.profile_id) || {}).name || 'Profil gelöscht'"></span>
                 <span class="play" x-html="ic('play')"></span>
@@ -199,7 +199,7 @@
                     <select class="input sm" x-model="quick[sc.id]" style="flex:1">
                       <template x-for="p in profilesFor(sc)" :key="p.id"><option :value="p.id" x-text="p.name" :selected="p.id === sc.default_profile_id"></option></template>
                     </select>
-                    <button class="iconbtn" style="background:var(--accent); color:var(--accent-ink); border:0" @click="quickScan(sc)" :disabled="!sc.status.power || sc.status.state === 'busy'" title="Scannen" x-html="ic('play')"></button>
+                    <button class="iconbtn" style="background:var(--accent); color:var(--accent-ink); border:0" @click="quickScan(sc)" :disabled="!scannerReady(sc)" :title="scannerReady(sc) ? 'Scannen' : 'Scanner nicht bereit: ' + sc.status.label" x-html="ic('play')"></button>
                   </div>
                 </div>
               </template>
