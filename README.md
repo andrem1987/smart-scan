@@ -116,7 +116,7 @@ Der Simulator meldet einen „fi-6130 (Simulator)“ mit Scan- und Send-to-Taste
 
 ```bash
 # Controller
-cd controller && pip install -r requirements.txt && DATA_DIR=/tmp/ss ADMIN_PASSWORD=test NODE_TOKEN=dev PYTHONPATH=../common uvicorn app.boot:app --port 8080
+cd controller && pip install -r requirements.txt && DATA_DIR=/tmp/ss ADMIN_PASSWORD=test NODE_TOKEN=dev PYTHONPATH=../common uvicorn app.main:app --reload --port 8080
 # Processor
 cd processor && pip install -r requirements.txt && CONTROLLER_URL=http://localhost:8080 NODE_TOKEN=dev WORK_DIR=/tmp/work PYTHONPATH=../common:. python -m smartscan_processor.main
 # Agent (Simulator)

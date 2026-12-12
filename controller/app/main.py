@@ -23,18 +23,15 @@ STATIC = os.path.join(os.path.dirname(__file__), "static")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    from .boot import step   # Fortschritt für den Ladebildschirm
-    step("Datenbank vorbereiten")
     config.ensure_secrets()
     db.init()
     bus.attach(asyncio.get_running_loop())
-    step("Dienste starten")
     threading.Thread(target=housekeeping_loop, daemon=True, name="housekeeping").start()
     delivery.start()   # Ablage in die Speicherziele übernimmt der Controller
     with db.SessionLocal() as s:
-        benchmark.load_last(s)     # letztes Ergebnis des Performance-Tests wieder anzeigen
+        benchmark.load_last(s)
         from .services import backfill_stats
-        backfill_stats(s)          # Statistik: vorhandene Jobs einmalig übernehmen
+        backfill_stats(s)          # Statistik: vorhandene Jobs einmalig übernehmen   # letztes Ergebnis des Performance-Tests wieder anzeigen
     print(f"[smart-scan] Controller bereit. Admin-Benutzer: {config.ADMIN_USER}", flush=True)
     yield
 

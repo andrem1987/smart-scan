@@ -37,8 +37,6 @@ def describe(url: str, exc: Exception | None = None, response=None) -> tuple[str
         if code == 404:
             return "404", (f"Unter {url} antwortet kein smart-scan-Controller (HTTP 404) – CONTROLLER_URL prüfen; "
                            "hinter einem Reverse-Proxy: läuft der Controller-Container?")
-        if code == 503 and (response.headers.get("x-smartscan") or "") == "starting":
-            return "starting", f"Controller {url} startet noch"
         if code in (502, 503, 504):
             return f"proxy{code}", (f"{url} antwortet mit HTTP {code} – der Reverse-Proxy erreicht den Controller nicht "
                                     "(Controller gestoppt oder startet gerade?)")
@@ -96,11 +94,8 @@ class ConnectionWatch:
                 if not self.failing:
                     self.since = now
                 self.failing, self.kind, self.last_log = True, kind, now
-                if kind == "starting":   # kein Fehler – der Controller ist gleich da
-                    log.info("%s – warte …", msg)
-                else:
-                    log.error("%s. Neuer Versuch läuft automatisch; weitere Meldungen höchstens alle %s.", msg,
-                              _dur(self.remind))
+                log.error("%s. Neuer Versuch läuft automatisch; weitere Meldungen höchstens alle %s.", msg,
+                          _dur(self.remind))
             elif now - self.last_log >= self.remind:
                 self.last_log = now
                 log.warning("Controller weiterhin nicht erreichbar seit %s (%d Versuche): %s",
