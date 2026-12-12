@@ -1056,14 +1056,21 @@ function app() {
       const min = lv.level === 'error' ? 3 : lv.level === 'warning' ? 2 : 0, q = lv.q.trim().toLowerCase();
       // Zusammengehörige Zeilen eines Jobs („Job 1a2b3c4d …“, beim Agent „Scan 1a2b3c4d …“) bekommen
       // abwechselnd eine von zwei dezenten Hintergrundfarben – in der Reihenfolge ihres ersten Auftretens
-      const groups = {};
+      // Derselbe Job kann mehrfach laufen („Neu verarbeiten“): jeder Durchlauf ist eine eigene Gruppe.
+      // Neuer Durchlauf bei „übernommen“ oder nach einer Abschlusszeile (fertig/fehlgeschlagen/…)
+      const groups = {}, closed = {}, run = {};
       let n = 0;
       return lv.lines.filter(e => (rank[e.level] ?? 1) >= min && (!q || e.msg.toLowerCase().includes(q))).map(e => {
         const m = e.job ? null : /\b(?:Job|Scan|Offline-Job) ([0-9a-f]{8})\b/.exec(e.msg);
         const job = e.job || (m && m[1]);
         if (!job) return { ...e, g: '' };
-        if (!(job in groups)) groups[job] = n++ % 2;
-        return { ...e, job, g: 'jg' + groups[job] };
+        if (!(job in run) || closed[job] || /\bübernommen\b/.test(e.msg)) {
+          if (!(job in run) || closed[job] || run[job].lines) { run[job] = { id: job + ':' + n, lines: 0 }; groups[run[job].id] = n++ % 2; }
+          closed[job] = false;
+        }
+        run[job].lines++;
+        if (/\b(fertig|fehlgeschlagen|abgebrochen|übertragen|verworfen)\b/.test(e.msg)) closed[job] = true;
+        return { ...e, job, g: 'jg' + groups[run[job].id] };
       });
     },
     logScroll(force) {
