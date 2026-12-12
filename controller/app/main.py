@@ -9,7 +9,7 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import config, db
+from . import benchmark, config, db
 from .api_agent import router as agent_router
 from .api_ui import public as public_router
 from .api_ui import router as ui_router
@@ -28,6 +28,8 @@ async def lifespan(app: FastAPI):
     bus.attach(asyncio.get_running_loop())
     threading.Thread(target=housekeeping_loop, daemon=True, name="housekeeping").start()
     delivery.start()   # Ablage in die Speicherziele übernimmt der Controller
+    with db.SessionLocal() as s:
+        benchmark.load_last(s)   # letztes Ergebnis des Performance-Tests wieder anzeigen
     print(f"[smart-scan] Controller bereit. Admin-Benutzer: {config.ADMIN_USER}", flush=True)
     yield
 

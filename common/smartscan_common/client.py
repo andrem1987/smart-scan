@@ -22,6 +22,20 @@ def _not_controller(r: requests.Response) -> bool:
     return r.status_code >= 400 and "json" not in (r.headers.get("content-type") or "")
 
 
+def _rewind(kw: dict):
+    """Hochzuladende Dateien vor einem neuen Versuch an den Anfang zurücksetzen (sonst leerer Upload)."""
+    files = kw.get("files") or []
+    for item in (files.values() if isinstance(files, dict) else files):
+        fh = item[1] if isinstance(item, tuple) else item
+        if isinstance(fh, tuple):
+            fh = fh[1]
+        if hasattr(fh, "seek"):
+            try:
+                fh.seek(0)
+            except (OSError, ValueError):
+                pass
+
+
 class ControllerClient:
     def __init__(self, base_url: str, token: str, node_id: str, timeout: int = 30):
         self.base = base_url.rstrip("/")
@@ -37,11 +51,17 @@ class ControllerClient:
         t = kw.get("timeout", self.timeout)
         if isinstance(t, (int, float)):
             kw["timeout"] = (min(CONNECT_TIMEOUT, t), t)
-        attempt = 0
+        attempt, stale_retry = 0, False
         while True:
             try:
                 r = self.s.request(method, self.url(path), **kw)
             except requests.RequestException as exc:
+                # Vom Server geschlossene Keep-Alive-Verbindung: einmal sofort neu versuchen, ohne Meldung
+                if not stale_retry and isinstance(exc, requests.ConnectionError) and \
+                        ("connection aborted" in str(exc).lower() or "remotedisconnected" in str(exc).lower()):
+                    stale_retry = True
+                    _rewind(kw)
+                    continue
                 self.watch.fail(exc=exc)
                 if attempt >= retries:
                     raise
@@ -53,6 +73,7 @@ class ControllerClient:
                 if r.status_code < 500 or attempt >= retries:
                     return r
             attempt += 1
+            _rewind(kw)
             time.sleep(min(30, 2 ** attempt))
 
     @property

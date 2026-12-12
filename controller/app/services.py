@@ -194,6 +194,9 @@ def _housekeeping():
         for j in s.scalars(select(Job).where(Job.state == "processing", Job.updated_at < limit)):
             update_job(s, j, state="queued", step="queued", percent=0,
                        message="Worker antwortet nicht mehr – Job wurde neu eingereiht", level="warning")
+        # Performance-Test: offline gegangene oder nie freie Processoren nicht ewig warten lassen
+        from . import benchmark
+        benchmark.housekeeping(s, {n.id for n in s.scalars(select(Node).where(Node.kind == "worker")) if node_online(n)})
         # Logs der Agents/Processoren: höchstens stündlich ausdünnen
         global _last_log_purge
         if time.time() - _last_log_purge > 3600:

@@ -13,9 +13,9 @@ from sqlalchemy.orm import Session
 
 from . import db
 from .db import Job, Node, Page, Scanner, utcnow
-from . import delivery, nodelog
+from . import benchmark, delivery, nodelog
 from .security import require_node
-from .services import agent_label, higher_priority_free, job_dir, update_job
+from .services import agent_label, higher_priority_free, job_dir, running_per_worker, update_job
 
 router = APIRouter(prefix="/api/worker", tags=["worker"])
 _claim_lock = threading.Lock()
@@ -26,12 +26,18 @@ class HeartbeatIn(BaseModel):
     version: str = ""
     slots: int = 1
     busy: bool = False
+    ocr_jobs: int | None = None
+    features: list[str] | None = None
 
 
 def _touch(s: Session, node_id: str, body: HeartbeatIn):
     n = s.get(Node, node_id) or Node(id=node_id, kind="worker", name=body.name)
     n.name, n.version, n.last_seen = body.name, body.version, utcnow()
     n.info = {**(n.info or {}), "slots": body.slots, "busy": body.busy}
+    if body.ocr_jobs is not None:
+        n.info["ocr_jobs"] = body.ocr_jobs
+    if body.features is not None:
+        n.info["features"] = body.features[:20]
     s.merge(n)
     s.commit()
 
@@ -57,10 +63,14 @@ def claim(body: HeartbeatIn, node_id: str = Depends(require_node), s: Session = 
     _touch(s, node_id, body)
     with _claim_lock:
         job = s.scalars(select(Job).where(Job.state == "queued").order_by(Job.created_at)).first()
+        if job and higher_priority_free(s, node_id, job):
+            job = None   # ein höher priorisierter Processor ist frei und holt ihn gleich
         if not job:
+            # Kein echter Job: ggf. Performance-Test (nur wenn der Processor gerade nichts verarbeitet)
+            task = benchmark.task_for(node_id, running_per_worker(s).get(body.name, 0))
+            if task:
+                return {"benchmark": task}
             return Response(status_code=204)
-        if higher_priority_free(s, node_id, job):
-            return Response(status_code=204)   # ein höher priorisierter Processor ist frei und holt ihn gleich
         job.worker = body.name
         update_job(s, job, state="processing", step="download", percent=0,
                    message=f"Verarbeitung durch Worker „{body.name}“ gestartet")
@@ -218,4 +228,21 @@ class FailIn(BaseModel):
 def fail(job_id: str, body: FailIn, node_id: str = Depends(require_node), s: Session = Depends(db.get_session)):
     job = _job(s, job_id)
     update_job(s, job, state="failed", error=body.error, message=f"Fehler: {body.error}", level="error")
+    return {"ok": True}
+
+
+# ------------------------------------------------------- Performance-Test
+class BenchProgressIn(BaseModel):
+    percent: float = 0
+    message: str = ""
+
+
+@router.post("/benchmark/{bid}/progress")
+def benchmark_progress(bid: str, body: BenchProgressIn, node_id: str = Depends(require_node)):
+    return {"cancel": benchmark.progress(bid, node_id, body.percent, body.message)}
+
+
+@router.post("/benchmark/{bid}/result")
+def benchmark_result(bid: str, body: dict, node_id: str = Depends(require_node), s: Session = Depends(db.get_session)):
+    benchmark.result(bid, node_id, s, body)
     return {"ok": True}

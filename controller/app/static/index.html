@@ -551,7 +551,7 @@
     </div>
 
     <!-- Processoren -->
-    <div class="grp sys-grp"><span class="with-info">Processoren<button type="button" class="info-btn" aria-label="Info" x-html="ic('info')"></button><span class="tip-body" hidden><b>Reihenfolge = Priorität</b><ul><li>Ein neuer Job geht an den <b>obersten freien</b> Processor.</li><li>Ist er offline oder belegt, übernimmt sofort der nächste.</li><li>Zum Ändern die Zeile am Griff <b>⋮⋮</b> ziehen.</li></ul></span></span><small x-text="onlineCount(status.workers)"></small></div>
+    <div class="grp sys-grp"><span class="with-info">Processoren<button type="button" class="info-btn" aria-label="Info" x-html="ic('info')"></button><span class="tip-body" hidden><b>Reihenfolge = Priorität</b><ul><li>Ein neuer Job geht an den <b>obersten freien</b> Processor.</li><li>Ist er offline oder belegt, übernimmt sofort der nächste.</li><li>Zum Ändern die Zeile am Griff <b>⋮⋮</b> ziehen.</li></ul></span></span><small x-text="onlineCount(status.workers)"></small><span class="spacer"></span><button type="button" class="btn small bench-btn" x-show="status.workers.length" @click="openBench()" title="Performance-Test"><span x-html="ic('gauge')" style="display:contents"></span><span class="bl">Performance-Test</span></button></div>
     <div class="list wk-list" x-ref="wklist">
       <template x-for="(n, i) in status.workers" :key="n.id">
         <div class="row wk node-row" :class="{ 'wk-drag': wkDrag && wkDrag.id === n.id, 'wk-one': status.workers.length < 2 }" :data-id="n.id">
@@ -604,6 +604,106 @@
     </div>
   </section>
   </main></div>
+</div>
+</template>
+
+<!-- =================================================== Sheet: Performance-Test -->
+<template x-if="bench">
+<div class="sheet-bg" @click.self="closeBench()" @keydown.escape.window="closeBench()">
+  <div class="sheet wide bench-sheet">
+    <div class="sheet-head"><h2 class="with-info">Performance-Test<button type="button" class="info-btn" aria-label="Info" x-html="ic('info')"></button><span class="tip-body" hidden>Jeder Processor verarbeitet künstliche Test-Dokumente (2 Blatt beidseitig, eine leere Rückseite) mit allen Schritten eines echten Scans – Leerseiten, Aufbereitung, Begradigen, OCR, PDF. Getestet werden mehrere Kombinationen aus <b>parallelen Jobs</b> (<code>WORKER_CONCURRENCY</code>) und <b>OCR-Threads je Job</b> (<code>OCR_JOBS</code>).<ul><li>Es wird nichts abgelegt.</li><li>Während des Tests nimmt der Processor keine neuen Scans an – andere Processoren arbeiten weiter.</li></ul></span></h2>
+      <button class="iconbtn ghost" @click="closeBench()" x-html="ic('x')"></button></div>
+    <nav class="stepper" aria-label="Schritte">
+      <template x-for="(st, i) in ['Auswahl', 'Test', 'Ergebnis']" :key="i">
+        <button type="button" class="st" :class="{ cur: bench.step === i + 1, done: i + 1 < bench.step }" disabled><span class="n" x-text="i + 1"></span><span class="t" x-text="st"></span></button>
+      </template>
+    </nav>
+    <div class="sheet-body">
+      <!-- 1 Auswahl -->
+      <template x-if="bench.step === 1"><div>
+        <div class="grp" style="margin-top:0">Processoren</div>
+        <template x-for="w in status.workers.filter(w => w.online)" :key="w.id">
+          <label class="switch" :class="{ dim: !benchEligible(w) }"><span><b x-text="w.display || w.name"></b>
+            <small x-text="benchEligible(w) ? ('aktuell: ' + (w.slots || 1) + ' parallel × ' + (w.ocr_jobs || '?') + ' OCR-Threads' + (w.running ? ' · ' + w.running + ' Job(s) in Arbeit – startet danach' : '')) : (!w.online ? 'offline' : 'Processor aktualisieren, um den Test zu nutzen')"></small></span>
+            <input type="checkbox" :disabled="!benchEligible(w)" :checked="bench.sel.includes(w.id)" @change="$event.target.checked ? bench.sel.push(w.id) : bench.sel.splice(bench.sel.indexOf(w.id), 1)"></label>
+        </template>
+        <p class="small muted" style="margin:8px 2px 0" x-show="!status.workers.some(w => w.online)">Kein Processor online.</p>
+        <p class="xs muted" style="margin:8px 2px 0" x-show="status.workers.some(w => !w.online)" x-text="status.workers.filter(w => !w.online).length + ' Processor(en) offline – nicht testbar'"></p>
+        <div class="grp">Profil</div>
+        <label class="field"><span class="with-info">Einstellungen wie im Profil<button type="button" class="info-btn" aria-label="Info" x-html="ic('info')"></button><span class="tip-body" hidden>Farbmodus, OCR-Sprachen, PDF/A, Begradigen usw. kommen aus diesem Profil – am besten das Profil wählen, das du am häufigsten nutzt. Speicherziele werden nicht verwendet.</span></span>
+          <select class="input" x-model.number="bench.profile_id"><option value="">Standardeinstellungen</option><template x-for="p in profiles" :key="p.id"><option :value="p.id" x-text="p.name"></option></template></select></label>
+        <div class="grp">Umfang</div>
+        <div class="seg"><template x-for="m in [['schnell', 'Schnell'], ['gruendlich', 'Gründlich']]"><button type="button" class="seg-btn" :aria-pressed="bench.mode === m[0]" @click="bench.mode = m[0]" x-text="m[1]"></button></template></div>
+        <p class="small muted" style="margin:8px 2px 0" x-text="bench.mode === 'schnell' ? 'Jede Kombination einmal – ca. 1–2 min auf einem Server, 5–10 min auf einem Raspberry Pi.' : 'Mehr Kombinationen, jede doppelt – genauere Werte, dauert etwa 2–3× so lange.'"></p>
+      </div></template>
+
+      <!-- 2 Test läuft -->
+      <template x-if="bench.step === 2 && bench.data"><div>
+        <template x-for="(n, id) in bench.data.nodes" :key="id">
+          <div class="bench-run">
+            <div class="bench-run-h"><b x-text="nodeName(id)"></b><span class="badge" :class="{ ok: n.state === 'done', bad: n.state === 'failed' }" x-text="BENCH_STATE[n.state] || n.state"></span></div>
+            <div class="progress" :class="{ indet: n.state === 'waiting' || (n.state === 'running' && n.percent < 1) }"><div :style="`width:${n.state === 'waiting' || n.percent < 1 ? 35 : n.percent}%; ${n.state === 'done' ? 'background:var(--plus);' : ''} ${n.state === 'failed' ? 'background:var(--minus);' : ''}`"></div></div>
+            <small class="muted" x-text="(n.error || n.message) + (n.state === 'running' && n.started ? ' · seit ' + benchElapsed(n.started) : '')"></small>
+          </div>
+        </template>
+      </div></template>
+
+      <!-- 3 Ergebnis -->
+      <template x-if="bench.step === 3 && bench.data"><div>
+        <p class="small muted" style="margin-top:0" x-text="'Test vom ' + new Date(bench.data.started * 1000).toLocaleString('de-DE') + ' · Profil „' + bench.data.profile_name + '“ · ' + (bench.data.mode === 'gruendlich' ? 'gründlich' : 'schnell')"></p>
+        <template x-for="(n, id) in bench.data.nodes" :key="id">
+          <div class="bench-card">
+            <div class="bench-card-h">
+              <b x-text="nodeName(id)"></b>
+              <small class="muted" x-show="n.result" x-text="n.result && benchSystem(n.result.system)"></small>
+            </div>
+            <template x-if="n.state !== 'done'"><div class="notice small" :class="n.state === 'failed' ? 'err' : ''" x-text="(BENCH_STATE[n.state] || n.state) + (n.error ? ': ' + n.error : '')"></div></template>
+            <template x-if="n.state === 'done' && n.result"><div>
+              <div class="bench-table">
+                <div class="bt-h"><span>Parallel × OCR</span><span>Dok./min</span><span>je Dok.</span></div>
+                <template x-for="r in n.result.scenarios" :key="r.concurrency + 'x' + r.ocr_jobs">
+                  <div class="bt-r" :class="{ best: n.recommendation && r.concurrency === n.recommendation.concurrency && r.ocr_jobs === n.recommendation.ocr_jobs }">
+                    <span><code x-text="r.concurrency + ' × ' + r.ocr_jobs"></code><i class="bt-cur" x-show="benchIsCurrent(id, r)">aktuell</i></span>
+                    <span class="bt-bar"><i :style="`width:${100 * r.jobs_per_min / benchMax(n)}%`"></i><b x-text="r.jobs_per_min.toLocaleString('de-DE')"></b></span>
+                    <span x-text="Math.round(r.per_job_s) + ' s'"></span>
+                  </div>
+                </template>
+              </div>
+              <template x-if="n.recommendation && n.recommendation.concurrency">
+                <div class="bench-rec">
+                  <div class="bench-rec-h"><span x-html="ic('bolt')" style="display:contents"></span><b>Empfehlung</b>
+                    <span class="badge ok" x-show="benchIsCurrent(id, n.recommendation)">bereits eingestellt</span>
+                    <span class="spacer"></span><button class="btn small" @click="copy(benchEnv(n.recommendation))"><span x-html="ic('copy')" style="display:contents"></span>Kopieren</button></div>
+                  <pre x-text="benchEnv(n.recommendation)"></pre>
+                  <ul><template x-for="t in n.recommendation.reasons"><li x-text="t"></li></template></ul>
+                  <p class="xs muted" style="margin:0">In der compose.yml des Processors eintragen und den Container neu starten.</p>
+                </div>
+              </template>
+            </div></template>
+          </div>
+        </template>
+        <template x-if="(bench.data.priority || []).length > 1">
+          <div class="bench-card">
+            <div class="bench-card-h"><b>Empfohlene Priorität</b><small class="muted">schnellster Processor zuerst</small></div>
+            <ol class="bench-prio">
+              <template x-for="(p, i) in bench.data.priority" :key="p.id">
+                <li><span class="prio on" x-text="i + 1"></span><b x-text="nodeName(p.id)"></b><small class="muted" x-text="p.jobs_per_min.toLocaleString('de-DE') + ' Dok./min · ' + Math.round(p.per_job_s) + ' s je Dokument' + (benchCurPrio(p.id) ? ' · aktuell Platz ' + benchCurPrio(p.id) : '')"></small></li>
+              </template>
+            </ol>
+            <div class="actions-row"><span class="badge ok" x-show="benchPrioApplied()">entspricht der aktuellen Reihenfolge</span><span class="spacer"></span>
+              <button class="btn small primary" x-show="!benchPrioApplied()" @click="benchApplyPrio()"><span x-html="ic('check')" style="display:contents"></span>Reihenfolge übernehmen</button></div>
+          </div>
+        </template>
+      </div></template>
+    </div>
+    <div class="sheet-foot">
+      <template x-if="bench.step === 1"><div class="foot-row"><button class="btn" @click="bench.data && bench.data.state !== 'running' && Object.values(bench.data.nodes).some(n => n.result) ? (bench.step = 3) : closeBench()" x-text="bench.data && Object.values(bench.data.nodes || {}).some(n => n.result) ? 'Letztes Ergebnis' : 'Abbrechen'"></button><span class="spacer"></span>
+        <button class="btn primary" :disabled="!bench.sel.length || bench.busy" @click="startBench()"><span x-html="ic('play')" style="display:contents"></span>Test starten</button></div></template>
+      <template x-if="bench.step === 2"><div class="foot-row"><button class="btn danger" @click="cancelBench()" :disabled="!bench.data || bench.data.state !== 'running'">Test abbrechen</button><span class="spacer"></span>
+        <button class="btn" @click="closeBench()">Im Hintergrund weiterlaufen lassen</button></div></template>
+      <template x-if="bench.step === 3"><div class="foot-row"><button class="btn" @click="bench.step = 1">Neuer Test</button><span class="spacer"></span><button class="btn primary" @click="closeBench()">Schließen</button></div></template>
+    </div>
+  </div>
 </div>
 </template>
 

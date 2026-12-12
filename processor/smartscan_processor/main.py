@@ -58,9 +58,17 @@ def main():
             continue
         try:
             r = client.request("POST", "/api/worker/claim",
-                               json={"name": name, "version": VERSION, "slots": concurrency})
+                               json={"name": name, "version": VERSION, "slots": concurrency,
+                                     "ocr_jobs": ocr_jobs, "features": ["benchmark"]})
             if r.status_code == 200 and r.content:
-                job = r.json().get("job")
+                data = r.json()
+                job = data.get("job")
+                if data.get("benchmark"):
+                    try:
+                        _benchmark(client, data["benchmark"], work, name, concurrency)
+                    finally:
+                        active.release()
+                    continue
             else:
                 job = None
                 # Verbindungs-/Token-/Proxy-Fehler meldet client.watch (einmal, dann nur alle 5 min)
@@ -83,6 +91,44 @@ def main():
                 active.release()
 
         pool.submit(run)
+
+
+def _benchmark(client, task: dict, work: str, name: str, slots: int):
+    """Performance-Test im Auftrag des Controllers (System → Processoren → Performance-Test)."""
+    from . import benchmark
+    bid = task["id"]
+    stop = threading.Event()
+
+    def beat():   # während des Tests weiter als „online, beschäftigt“ melden
+        while not stop.wait(5):
+            _heartbeat(client, name, slots, busy=True)
+
+    threading.Thread(target=beat, daemon=True, name="bench-heartbeat").start()
+    log.info("Performance-Test %s startet (%s)", bid[:8], task.get("mode", "schnell"))
+
+    def report(percent, message):
+        try:
+            r = client.request("POST", f"/api/worker/benchmark/{bid}/progress",
+                               json={"percent": round(percent, 1), "message": message}, timeout=10)
+            return not (r.status_code == 409 or (r.status_code == 200 and r.json().get("cancel")))
+        except Exception:  # noqa: BLE001
+            return True
+
+    try:
+        result = benchmark.run(task, work, report)
+        payload = {"result": result}
+        log.info("Performance-Test %s fertig", bid[:8])
+    except benchmark.Cancelled:
+        payload = {"error": "abgebrochen", "cancelled": True}
+        log.info("Performance-Test %s abgebrochen", bid[:8])
+    except Exception as exc:  # noqa: BLE001
+        log.exception("Performance-Test %s fehlgeschlagen", bid[:8])
+        payload = {"error": f"{type(exc).__name__}: {exc}"}
+    stop.set()
+    try:
+        client.request("POST", f"/api/worker/benchmark/{bid}/result", json=payload, retries=3, timeout=30)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("Ergebnis des Performance-Tests konnte nicht gemeldet werden: %s", exc)
 
 
 def _heartbeat(client, name, slots, busy):

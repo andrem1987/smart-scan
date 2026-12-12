@@ -38,6 +38,7 @@ const ICONS = {
   plus: 'M12 5v14M5 12h14', edit: 'M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4', check: 'M5 12l5 5L20 7', x: 'M6 6l12 12M18 6 6 18',
   info: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 16v-5M12 8h.01',
   terminal: 'M4 5h16v14H4zM8 10l2 2-2 2M12 14h4',
+  gauge: 'M12 14l4-4M3.5 18a9 9 0 1 1 17 0M12 14a.5.5 0 1 0 0 .01',
   gripV: 'M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01',
   cpu: 'M7 7h10v10H7zM10 10h4v4h-4zM9 3v4M15 3v4M9 17v4M15 17v4M3 9h4M3 15h4M17 9h4M17 15h4',
   grip: 'M8 9h.01M12 9h.01M16 9h.01M8 15h.01M12 15h.01M16 15h.01', play: 'M7 4v16l13-8z', pin: 'M12 17v5M5 17h14l-2-5V4H7v8z',
@@ -158,7 +159,7 @@ function app() {
     sw: null, pw: null, tf: null,   // Wizards: Scanner, Profil, Speicherziel
     es: null,
     // Dashboard
-    swipeOpen: null, wkDrag: null, logView: null, collapsed: {}, presetsOpen: false, busyPreset: null, exp: null, imp: null,
+    swipeOpen: null, wkDrag: null, logView: null, bench: null, collapsed: {}, presetsOpen: false, busyPreset: null, exp: null, imp: null,
     tiles: [], editMode: false, resizeId: null, _pos: {}, tilesBackup: null, at: null, _drag: null, _grid: null, _scheduleLayout: null,
     TILE_TYPES: [
       { type: 'scanprofile', label: 'Scanprofil (1-Klick-Scan)', desc: 'Startet ein Profil auf einem bestimmten Scanner mit einem Klick.', w: 1 },
@@ -1030,6 +1031,71 @@ function app() {
         await this.run(() => api('/api/workers/order', { method: 'PUT', body: { ids: ws.map(w => w.id) } }), 'Priorität gespeichert');
       };
       grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', end); grip.addEventListener('pointercancel', end);
+    },
+    // ---------------------------------------------------- Performance-Test
+    BENCH_STATE: { waiting: 'wartet', running: 'läuft', done: 'fertig', failed: 'fehlgeschlagen', cancelled: 'abgebrochen' },
+    benchEligible(w) { return w.online && w.benchmark; },
+    async openBench() {
+      const r = await api('/api/benchmark');
+      const d = r.benchmark;
+      const prof = this.profiles.find(p => (p.settings || {}).preset === 's-w-dokument') || this.profiles[0];
+      this.bench = { step: 1, data: d, sel: this.status.workers.filter(w => this.benchEligible(w)).map(w => w.id),
+                     profile_id: prof ? prof.id : '', mode: 'schnell', busy: false, timer: null };
+      if (d && d.state === 'running') { this.bench.step = 2; this.benchPoll(); }
+      else if (d && Object.values(d.nodes || {}).some(n => n.result)) this.bench.step = 3;
+    },
+    closeBench() { if (this.bench) clearInterval(this.bench.timer); this.bench = null; },
+    benchPoll() {
+      clearInterval(this.bench.timer);
+      const b = this.bench;
+      b.timer = setInterval(async () => {
+        if (this.bench !== b) return clearInterval(b.timer);
+        try {
+          const r = await api('/api/benchmark');
+          b.data = r.benchmark;
+          if (b.data && b.data.state !== 'running') { clearInterval(b.timer); b.step = 3; this.loadStatus(); }
+        } catch (e) {}
+      }, 1500);
+    },
+    async startBench() {
+      const b = this.bench;
+      b.busy = true;
+      try {
+        const r = await api('/api/benchmark', { method: 'POST', body: { node_ids: b.sel, profile_id: b.profile_id || null, mode: b.mode } });
+        b.data = r.benchmark; b.step = 2; this.benchPoll();
+      } catch (e) { this.toast(e.message || 'Test konnte nicht gestartet werden', 'error'); }
+      b.busy = false;
+    },
+    async cancelBench() {
+      const r = await api('/api/benchmark', { method: 'DELETE' });
+      if (this.bench) this.bench.data = r.benchmark;
+    },
+    nodeName(id) { const w = this.status.workers.find(x => x.id === id); return w ? (w.display || w.name) : id.replace(/^worker:/, ''); },
+    benchSystem(si) {
+      if (!si) return '';
+      return [si.cpu_model, si.cpus + ' Kerne', si.mem_available_mb ? (si.mem_available_mb / 1024).toFixed(1).replace('.', ',') + ' GB frei' : '', si.arch].filter(Boolean).join(' · ');
+    },
+    benchElapsed(t) {
+      const sec = Math.max(0, Math.round(Date.now() / 1000 - t));
+      return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0') + ' min';
+    },
+    benchMax(n) { return Math.max(...n.result.scenarios.map(r => r.jobs_per_min), 0.0001); },
+    benchIsCurrent(id, r) {
+      const w = this.status.workers.find(x => x.id === id);
+      return !!w && (w.slots || 1) === r.concurrency && w.ocr_jobs === r.ocr_jobs;
+    },
+    benchEnv(rec) { return `WORKER_CONCURRENCY: ${rec.concurrency}\nOCR_JOBS: ${rec.ocr_jobs}`; },
+    benchCurPrio(id) { const i = this.status.workers.findIndex(w => w.id === id); return i < 0 ? 0 : i + 1; },
+    benchPrioOrder() {
+      const best = this.bench.data.priority.map(p => p.id);
+      return [...best.filter(id => this.status.workers.some(w => w.id === id)),
+              ...this.status.workers.map(w => w.id).filter(id => !best.includes(id))];
+    },
+    benchPrioApplied() { return this.benchPrioOrder().join() === this.status.workers.map(w => w.id).join(); },
+    async benchApplyPrio() {
+      const ids = this.benchPrioOrder();
+      await this.run(() => api('/api/workers/order', { method: 'PUT', body: { ids } }), 'Priorität übernommen');
+      await this.loadStatus();
     },
     // Log eines Agents/Processors im Popup (Live-Aktualisierung alle 3 s)
     async openLog(n) {

@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from smartscan_common import VERSION, naming
 from smartscan_common import targets as tmod
 
-from . import config, db, debug_bundle, nodelog
+from . import benchmark, config, db, debug_bundle, nodelog
 import json
 
 from .db import KV, Job, Node, Page, Profile, Scanner, Target, utcnow
@@ -94,7 +94,9 @@ def status(s: Session = Depends(db.get_session)):
     running = running_per_worker(s)
     workers = []
     for i, n in enumerate(sorted_workers(s, [n for n in nodes if n.kind == "worker"])):
-        workers.append({**_node_dict(n), "prio": i + 1, "running": running.get(n.name, 0)})
+        workers.append({**_node_dict(n), "prio": i + 1, "running": running.get(n.name, 0),
+                        "ocr_jobs": (n.info or {}).get("ocr_jobs"),
+                        "benchmark": "benchmark" in ((n.info or {}).get("features") or [])})
     for a in agent_dicts:
         a["scanners"] = sum(1 for sc in s.scalars(select(Scanner).where(Scanner.agent_id == a["id"])))
     return {
@@ -176,6 +178,39 @@ def move_scanner(sid: int, body: MoveIn, s: Session = Depends(db.get_session)):
     db.bump_config_version(s)
     s.commit()
     return {"ok": True}
+
+
+class BenchmarkIn(BaseModel):
+    node_ids: list[str]
+    profile_id: int | None = None
+    mode: str = "schnell"
+
+
+@router.get("/benchmark")
+def get_benchmark():
+    return {"benchmark": benchmark.public()}
+
+
+@router.post("/benchmark")
+def start_benchmark(body: BenchmarkIn, s: Session = Depends(db.get_session)):
+    workers = {n.id: n for n in s.scalars(select(Node).where(Node.kind == "worker"))}
+    ids = [i for i in dict.fromkeys(body.node_ids) if i in workers and node_online(workers[i])
+           and "benchmark" in ((workers[i].info or {}).get("features") or [])]
+    if not ids:
+        raise HTTPException(400, "Kein passender Processor online (Performance-Test braucht Processor ab dieser Version)")
+    prof = s.get(Profile, body.profile_id) if body.profile_id else None
+    settings = normalize(prof.settings if prof else {})
+    settings["output"] = {**settings["output"], "targets": [], "formats": ["pdf"]}   # nur messen, nichts ablegen
+    try:
+        return {"benchmark": benchmark.start(ids, settings, body.mode, prof.name if prof else "Standard")}
+    except ValueError as exc:
+        raise HTTPException(409, str(exc))
+
+
+@router.delete("/benchmark")
+def cancel_benchmark(s: Session = Depends(db.get_session)):
+    benchmark.cancel(s)
+    return {"benchmark": benchmark.public()}
 
 
 class OrderIn(BaseModel):
