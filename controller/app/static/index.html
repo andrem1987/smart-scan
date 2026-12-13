@@ -988,7 +988,7 @@
               <template x-if="pk.f.multi && o.color"><span class="pk-dot" :style="`background:${o.color}`"></span></template>
               <span class="pk-n" x-html="pickerHl(o.name)"></span>
               <span class="pk-c" x-show="o.document_count != null" x-text="fmtNum(o.document_count)" :title="o.document_count + ' Dokumente'"></span>
-              <template x-if="!pk.f.multi && pickerIsOn(o.id)"><span class="pk-rm" title="Erneut tippen hebt die Auswahl auf"><span x-html="ic('x')" style="display:contents"></span>entfernen</span></template>
+              <template x-if="!pk.f.multi && pickerIsOn(o.id)"><span class="pk-rm" title="Erneut tippen hebt die Auswahl auf" aria-label="Auswahl aufheben" x-html="ic('x')"></span></template>
             </button>
           </template>
         </div>
