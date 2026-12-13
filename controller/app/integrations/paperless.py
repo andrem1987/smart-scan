@@ -22,7 +22,7 @@ class Paperless(Integration):
     description = ("Dokumente direkt in Paperless-ngx hochladen. Korrespondent, Dokumenttyp und Tags werden aus "
                    "Paperless übernommen und lassen sich vor jedem Scan auswählen – oder gleich neu anlegen.")
     icon = "doc"
-    color = "#17541f"
+    color = "#2e8b57"
     fields = [
         _f("url", "Paperless-URL", required=True, placeholder="https://paperless.example.de"),
         _f("token", "API-Token", "password", required=True, secret=True,

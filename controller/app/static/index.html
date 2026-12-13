@@ -658,19 +658,25 @@
       <p>Verbinde smart-scan mit einem anderen System, z. B. <b>Paperless-ngx</b>. Danach kannst du vor jedem Scan Korrespondent, Dokumenttyp und Tags wählen.</p>
       <button class="btn primary" style="margin-top:14px" @click="newIntegrationWizard()"><span x-html="ic('plus')" style="display:contents"></span>Integration anlegen</button>
     </div>
-    <div class="integ-grid" x-show="integrations.length">
-      <template x-for="i in integrations" :key="i.id">
-        <a class="card integ-card" :href="'#integration/' + i.id">
-          <div class="ic-head"><span class="ico tint" :style="`--tc:${integrationType(i.type).color}`" x-html="ic(integrationType(i.type).icon)"></span>
-            <div style="min-width:0; flex:1"><b class="ellipsis" x-text="i.name"></b><small class="muted ellipsis" x-text="i.type_label + (i.meta.url ? ' · ' + i.meta.url.replace(/^https?:\/\//, '') : '')"></small></div>
-            <span class="badge" :class="i.status === 'ok' ? 'ok' : 'bad'" x-text="i.status === 'ok' ? 'verbunden' : 'Fehler'"></span></div>
-          <div class="ic-counts">
-            <template x-for="k in integrationType(i.type).object_kinds" :key="k.key"><div><b x-text="fmtNum(i.counts[k.key])"></b><small x-text="k.label"></small></div></template>
-          </div>
-          <div class="xs muted" x-text="(i.meta.version ? 'Version ' + i.meta.version + ' · ' : '') + 'Abgleich ' + fmtWhen(i.synced_at) + (i.profiles.length ? ' · ' + i.profiles.length + ' Profil(e)' : '')"></div>
-        </a>
-      </template>
-    </div>
+    <template x-for="g in integrationGroups()" :key="g.type">
+      <div>
+        <div class="grp sys-grp"><span x-text="g.label"></span><small x-text="g.items.length"></small></div>
+        <div class="list">
+          <template x-for="i in g.items" :key="i.id">
+            <a class="row" :href="'#integration/' + i.id">
+              <span class="ico tint" :style="`--tc:${g.color}`" x-html="ic(g.icon)"></span>
+              <span class="main"><strong x-text="i.name"></strong>
+                <span class="node-meta"><i class="dot" :class="i.status === 'ok' ? 'on' : 'err'"></i><span x-text="[i.status === 'ok' ? 'verbunden' : 'Fehler', i.meta.url ? i.meta.url.replace(/^https?:\/\//, '') : '', i.meta.version ? 'Version ' + i.meta.version : ''].filter(Boolean).join(' · ')"></span></span>
+                <span class="integ-counts">
+                  <template x-for="k in integrationType(i.type).object_kinds" :key="k.key"><span><b x-text="fmtNum(i.counts[k.key])"></b> <span x-text="k.label"></span></span></template>
+                  <span x-show="i.profiles.length" x-text="i.profiles.length === 1 ? '1 Profil' : i.profiles.length + ' Profile'"></span>
+                </span></span>
+              <span class="end" x-html="ic('chevronRight')"></span>
+            </a>
+          </template>
+        </div>
+      </div>
+    </template>
   </section>
 
   <!-- ============================================== Integration – Detail -->

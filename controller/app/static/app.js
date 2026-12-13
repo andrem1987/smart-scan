@@ -813,6 +813,10 @@ function app() {
       const c = t.config || {};
       return (t.type === 'email' ? c.recipients : '') || c.url || c.host || c.server || c.path || c.bucket || '';
     },
+    integrationGroups() {
+      const types = [...new Set(this.integrations.map(i => i.type))];
+      return types.map(type => { const t = this.integrationType(type); return { type, label: t.label, color: t.color, icon: t.icon, items: this.integrations.filter(i => i.type === type) }; });
+    },
     targetGroups() {
       return this.targetCategories().map(c => ({ ...c, targets: this.targets.filter(t => this.targetType(t.type).category === c.key) }))
         .filter(g => g.targets.length);
