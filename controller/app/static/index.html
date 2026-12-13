@@ -237,18 +237,19 @@
                 <div class="it-card" x-data="{ get p() { return tileIntegProfile(t) }, get ig() { return tileIntegration(t) }, get ty() { return integrationType(tileIntegration(t).type) }, get st() { return tileState(t) } }"
                      :style="`--tc:${t.config.color || ty.color || '#2c6db5'}`">
                   <!-- Kopf wie bei den Scanprofil-Kacheln: Name, Play-Knopf, Scannerstatus -->
-                  <div class="it-band" :class="{ off: !tileIntegReady(t) }">
+                  <div class="it-band" :class="{ off: !tileIntegReady(t) }" role="button" :tabindex="editMode ? -1 : 0" :aria-disabled="!tileIntegReady(t)"
+                       :title="tileIntegBlocked(t) || 'Scannen'" @click="tileIntegScan(t)" @keydown.enter.prevent="tileIntegScan(t)" @keydown.space.prevent="tileIntegScan(t)">
                     <div class="sp-top">
                       <div class="it-title">
                         <span class="sp-name" x-text="t.config.title || p.name"></span>
                         <span class="it-src"><span x-html="ic(ty.icon)" style="display:contents"></span><span x-text="ig.name"></span></span>
                       </div>
-                      <button type="button" class="play" :disabled="editMode || !tileIntegReady(t)" :title="tileIntegBlocked(t) || 'Scannen'" @pointerdown.stop @click="tileIntegScan(t)" x-html="ic('play')"></button>
+                      <span class="play" :class="{ dis: editMode || !tileIntegReady(t) }" x-html="ic('play')"></span>
                     </div>
                     <div class="sp-meta" :class="tileScanner(t) ? statusClass(tileScanner(t).status) : 'st-off'">
                       <span class="dot"></span>
                       <template x-if="tileScanners(t).length > 1 && !t.config.scanner_id">
-                        <select class="it-scsel" :disabled="editMode" @pointerdown.stop @change="st.sc = +$event.target.value" title="Scanner wählen">
+                        <select class="it-scsel" :disabled="editMode" @pointerdown.stop @click.stop @keydown.stop @change="st.sc = +$event.target.value" title="Scanner wählen">
                           <template x-for="sc in tileScanners(t)" :key="sc.id"><option :value="sc.id" x-text="scannerShortLabel(sc)" :selected="tileScanner(t) && sc.id === tileScanner(t).id"></option></template>
                         </select>
                       </template>
@@ -258,7 +259,8 @@
                   <!-- Auswahl: Feld und „+“ bilden eine Einheit -->
                   <div class="it-body" @pointerdown.stop>
                     <template x-for="f in ty.scan_fields" :key="f.key">
-                      <div class="it-combo" :class="{ set: f.multi ? (st.values[f.key] || []).length : st.values[f.key] }">
+                      <div class="it-combo" :class="{ set: f.multi ? (st.values[f.key] || []).length : st.values[f.key] }"
+                           @click="if (!editMode && !$event.target.closest('button, select')) { const sel = $el.querySelector('select'); try { sel.showPicker() } catch (e) { sel.focus() } }">
                         <span class="it-ico" x-html="ic(f.icon || 'tag')" :title="f.label"></span>
                         <template x-if="!f.multi">
                           <label class="it-sel">
