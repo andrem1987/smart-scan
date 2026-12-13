@@ -189,7 +189,7 @@
       <div id="tileghost" class="tile-drop"></div>
       <template x-for="t in tiles" :key="t.id">
         <div class="tile" :data-id="t.id" :data-w="t.w" @pointerdown="startDrag($event, t)" x-effect="$el.style.setProperty('--acc', t.config.color || '')"
-             :class="{ acc: !!t.config.color && t.type !== 'scanprofile', resizing: resizeId === t.id, hd: t.type === 'heading', sp: t.type === 'scanprofile', missing: t.type === 'scanprofile' && (!scannerById(t.config.scanner_id) || !profileById(t.config.profile_id)) }">
+             :class="{ acc: !!t.config.color && t.type !== 'scanprofile' && t.type !== 'integration', resizing: resizeId === t.id, hd: t.type === 'heading', sp: t.type === 'scanprofile', ig: t.type === 'integration' && !!(tileIntegProfile(t) && tileIntegration(t)), missing: t.type === 'scanprofile' && (!scannerById(t.config.scanner_id) || !profileById(t.config.profile_id)) }">
           <template x-if="editMode"><span class="tile-grip" x-html="ic('grip')"></span></template>
           <template x-if="editMode && t.type !== 'heading'">
             <span class="tile-resize" @pointerdown.stop.prevent="startResize($event, t)" title="Breite ziehen"><span x-text="tileWidthLabel(t)"></span></span>
@@ -234,49 +234,67 @@
           <template x-if="t.type === 'integration'">
             <div class="integ-tile">
               <template x-if="tileIntegProfile(t) && tileIntegration(t)">
-                <div x-data="{ get p() { return tileIntegProfile(t) }, get ig() { return tileIntegration(t) }, get ty() { return integrationType(tileIntegration(t).type) }, get st() { return tileState(t) } }">
-                  <div class="tile-head"><span class="ico tint" :style="`--tc:${ty.color}; width:34px; height:34px`" x-html="ic(ty.icon)"></span>
-                    <div style="min-width:0; flex:1"><h2 x-text="t.config.title || p.name"></h2><div class="xs muted ellipsis" x-text="ig.name"></div></div></div>
-                  <div class="it-fields" @pointerdown.stop>
+                <div class="it-card" x-data="{ get p() { return tileIntegProfile(t) }, get ig() { return tileIntegration(t) }, get ty() { return integrationType(tileIntegration(t).type) }, get st() { return tileState(t) } }"
+                     :style="`--tc:${t.config.color || ty.color || '#2c6db5'}`">
+                  <!-- Kopf wie bei den Scanprofil-Kacheln: Name, Play-Knopf, Scannerstatus -->
+                  <div class="it-band" :class="{ off: !tileIntegReady(t) }">
+                    <div class="sp-top">
+                      <div class="it-title">
+                        <span class="sp-name" x-text="t.config.title || p.name"></span>
+                        <span class="it-src"><span x-html="ic(ty.icon)" style="display:contents"></span><span x-text="ig.name"></span></span>
+                      </div>
+                      <button type="button" class="play" :disabled="editMode || !tileIntegReady(t)" :title="tileIntegBlocked(t) || 'Scannen'" @pointerdown.stop @click="tileIntegScan(t)" x-html="ic('play')"></button>
+                    </div>
+                    <div class="sp-meta" :class="tileScanner(t) ? statusClass(tileScanner(t).status) : 'st-off'">
+                      <span class="dot"></span>
+                      <template x-if="tileScanners(t).length > 1 && !t.config.scanner_id">
+                        <select class="it-scsel" :disabled="editMode" @pointerdown.stop @change="st.sc = +$event.target.value" title="Scanner wählen">
+                          <template x-for="sc in tileScanners(t)" :key="sc.id"><option :value="sc.id" x-text="sc.name + ' · ' + sc.status.label" :selected="tileScanner(t) && sc.id === tileScanner(t).id"></option></template>
+                        </select>
+                      </template>
+                      <span x-show="tileScanners(t).length <= 1 || t.config.scanner_id" x-text="tileScanner(t) ? tileScanner(t).name + ' · ' + tileScanner(t).status.label : 'kein Scanner'"></span>
+                    </div>
+                  </div>
+                  <!-- Auswahl: Feld und „+“ bilden eine Einheit -->
+                  <div class="it-body" @pointerdown.stop>
                     <template x-for="f in ty.scan_fields" :key="f.key">
-                      <div class="it-field">
-                        <div class="it-lab"><span x-text="f.label"></span><button type="button" class="linkbtn xs" :disabled="editMode" @click="tileNewObject(t, f)"><span x-html="ic('plus')" style="display:contents"></span>Neu</button></div>
+                      <div class="it-combo" :class="{ set: f.multi ? (st.values[f.key] || []).length : st.values[f.key] }">
+                        <span class="it-ico" x-html="ic(f.icon || 'tag')" :title="f.label"></span>
                         <template x-if="!f.multi">
-                          <select class="input sm" :disabled="editMode" @change="st.values[f.key] = $event.target.value ? +$event.target.value : null">
-                            <option value="">– ohne –</option>
-                            <template x-for="o in integrationObjects(ig, f.kind)" :key="o.id"><option :value="o.id" x-text="o.name" :selected="st.values[f.key] === o.id"></option></template>
-                          </select>
+                          <label class="it-sel">
+                            <small x-text="f.label"></small>
+                            <select :disabled="editMode" @change="st.values[f.key] = $event.target.value ? +$event.target.value : null" :aria-label="f.label">
+                              <option value="">Keine Auswahl</option>
+                              <template x-for="o in integrationObjects(ig, f.kind)" :key="o.id"><option :value="o.id" x-text="o.name" :selected="st.values[f.key] === o.id"></option></template>
+                            </select>
+                          </label>
                         </template>
                         <template x-if="f.multi">
-                          <div>
-                            <div class="chip-pick">
+                          <div class="it-sel it-multi">
+                            <small x-text="f.label"></small>
+                            <div class="it-chips">
                               <template x-for="id in (st.values[f.key] || [])" :key="id">
                                 <button type="button" class="tag-chip on" :disabled="editMode" :style="tagStyle(integrationObjects(ig, f.kind).find(o => o.id === id))" @click="tileToggleTag(t, f.key, id)" title="Entfernen">
                                   <span x-text="(integrationObjects(ig, f.kind).find(o => o.id === id) || { name: '#' + id }).name"></span><span x-html="ic('x')" style="display:contents"></span></button>
                               </template>
-                              <select class="input sm tag-add" :disabled="editMode" @change="if ($event.target.value) { tileToggleTag(t, f.key, +$event.target.value); $event.target.value = '' }">
-                                <option value="" x-text="(st.values[f.key] || []).length ? '+ weiterer' : '+ hinzufügen'"></option>
+                              <select class="it-tagadd" :disabled="editMode" :aria-label="f.label + ' hinzufügen'" @change="if ($event.target.value) { tileToggleTag(t, f.key, +$event.target.value); $event.target.value = '' }">
+                                <option value="" x-text="(st.values[f.key] || []).length ? 'weitere …' : 'Keine Auswahl'"></option>
                                 <template x-for="o in integrationObjects(ig, f.kind).filter(o => !(st.values[f.key] || []).includes(o.id))" :key="o.id"><option :value="o.id" x-text="o.name"></option></template>
                               </select>
                             </div>
                           </div>
                         </template>
+                        <span class="it-chev" x-html="ic('chevronDown')"></span>
+                        <button type="button" class="it-add" :disabled="editMode" @click="tileNewObject(t, f)" :title="'Neu in ' + ig.name + ' anlegen: ' + f.label" :aria-label="f.label + ' neu anlegen'" x-html="ic('plus')"></button>
                       </div>
                     </template>
-                  </div>
-                  <div class="it-foot" @pointerdown.stop>
-                    <select class="input sm" x-show="tileScanners(t).length > 1 && !t.config.scanner_id" :disabled="editMode" @change="st.sc = +$event.target.value">
-                      <template x-for="sc in tileScanners(t)" :key="sc.id"><option :value="sc.id" x-text="sc.name" :selected="tileScanner(t) && sc.id === tileScanner(t).id"></option></template>
-                    </select>
-                    <span class="power xs" :class="tileScanner(t) ? statusClass(tileScanner(t).status) : 'st-off'" x-show="tileScanners(t).length <= 1 || t.config.scanner_id"><span class="dot"></span><span x-text="tileScanner(t) ? tileScanner(t).name + ' · ' + tileScanner(t).status.label : 'kein Scanner'"></span></span>
-                    <span class="spacer"></span>
-                    <button type="button" class="btn small ghost" :disabled="editMode" @click="tileResetValues(t)" title="Auswahl zurücksetzen" x-html="ic('undo')"></button>
-                    <button type="button" class="btn small primary" :disabled="editMode || !tileIntegReady(t)" :title="tileIntegBlocked(t)" @click="tileIntegScan(t)"><span x-html="ic('play')" style="display:contents"></span>Scannen</button>
+                    <button type="button" class="it-reset" x-show="tileIntegDirty(t)" :disabled="editMode" @click="tileResetValues(t)">
+                      <span x-html="ic('undo')" style="display:contents"></span>Auswahl zurücksetzen</button>
                   </div>
                 </div>
               </template>
               <template x-if="!(tileIntegProfile(t) && tileIntegration(t))">
-                <div><div class="tile-head"><span class="ico tint" style="--tc:#5a6878; width:34px; height:34px" x-html="ic('plug')"></span><h2>Integration</h2></div>
+                <div class="it-missing"><div class="tile-head"><span class="ico tint" style="--tc:#5a6878; width:34px; height:34px" x-html="ic('plug')"></span><h2>Integration</h2></div>
                   <p class="small muted" x-text="tileIntegBlocked(t) + ' – Kachel über „Bearbeiten“ anpassen oder entfernen.'"></p></div>
               </template>
             </div>

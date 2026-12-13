@@ -1412,6 +1412,11 @@ function app() {
       }
       return this.tileInteg[t.id];
     },
+    tileIntegDirty(t) {
+      const p = this.tileIntegProfile(t), d = ((p && p.settings.integration) || {}).defaults || {}, v = this.tileState(t).values;
+      return Object.keys(v).some(k => JSON.stringify(Array.isArray(v[k]) ? [...v[k]].sort() : v[k] ?? null)
+        !== JSON.stringify(Array.isArray(v[k]) ? [...(d[k] || [])].sort() : d[k] ?? null));
+    },
     tileResetValues(t) { const sc = (this.tileInteg[t.id] || {}).sc; delete this.tileInteg[t.id]; this.tileState(t).sc = sc; },
     tileScanner(t) {
       const p = this.tileIntegProfile(t);

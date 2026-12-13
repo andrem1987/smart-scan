@@ -35,9 +35,9 @@ class Paperless(Integration):
         {"key": "tags", "label": "Tags", "label_one": "Tag", "can_create": True},
     ]
     scan_fields = [
-        {"key": "correspondent", "kind": "correspondents", "label": "Korrespondent", "multi": False},
-        {"key": "document_type", "kind": "document_types", "label": "Dokumenttyp", "multi": False},
-        {"key": "tags", "kind": "tags", "label": "Tags", "multi": True},
+        {"key": "correspondent", "kind": "correspondents", "label": "Korrespondent", "multi": False, "icon": "user"},
+        {"key": "document_type", "kind": "document_types", "label": "Dokumenttyp", "multi": False, "icon": "doc"},
+        {"key": "tags", "kind": "tags", "label": "Tags", "multi": True, "icon": "tag"},
     ]
     variables = [
         ("correspondent", "Korrespondent (Paperless)"),
