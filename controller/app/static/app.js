@@ -1512,8 +1512,10 @@ function app() {
     pickerChoose(o) {
       const v = this.tileState(this.pk.t).values, key = this.pk.f.key;
       if (this.pk.f.multi) { if (o) this.pickerToggle(o.id); return; }
-      v[key] = o ? o.id : null;
-      if (o) this._remember(o.id);
+      // Erneutes Tippen auf die aktuelle Auswahl hebt sie auf
+      const off = o && v[key] === o.id;
+      v[key] = o && !off ? o.id : null;
+      if (o && !off) this._remember(o.id);
       this.closePicker();
     },
     pickerToggle(id) {

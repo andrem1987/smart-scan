@@ -988,6 +988,7 @@
               <template x-if="pk.f.multi && o.color"><span class="pk-dot" :style="`background:${o.color}`"></span></template>
               <span class="pk-n" x-html="pickerHl(o.name)"></span>
               <span class="pk-c" x-show="o.document_count != null" x-text="fmtNum(o.document_count)" :title="o.document_count + ' Dokumente'"></span>
+              <template x-if="!pk.f.multi && pickerIsOn(o.id)"><span class="pk-rm" title="Erneut tippen hebt die Auswahl auf"><span x-html="ic('x')" style="display:contents"></span>entfernen</span></template>
             </button>
           </template>
         </div>
@@ -996,11 +997,6 @@
       <p class="pk-empty muted" x-show="pk.q && !pickerFlat().length">Keine Treffer</p>
       <button type="button" class="pk-new" x-show="pickerCanCreate()" :disabled="pk.busy" @click="pickerCreate()">
         <span x-html="ic('plus')" style="display:contents"></span><span x-text="'„' + pk.q.trim() + '“ als ' + pickerKindLabel() + ' anlegen'"></span></button>
-      <template x-if="!pk.f.multi && !pk.q">
-        <div class="pk-sec"><div class="pk-cap">Ohne</div>
-          <button type="button" class="pk-row pk-none" :class="{ on: !pickerValue() }" @click="pickerChoose(null)">
-            <span class="pk-ck" x-html="!pickerValue() ? ic('check') : ''"></span><span class="pk-n">Keine Auswahl</span></button></div>
-      </template>
     </div>
     <template x-if="pk.f.multi">
       <div class="sheet-foot">

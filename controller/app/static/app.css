@@ -939,3 +939,6 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; font-weight: 550; }
 .pk-new[disabled] { opacity: .6; cursor: progress; }
 .pk-more, .pk-empty { text-align: center; padding: 14px 0 4px; margin: 0; }
 @media (max-width: 600px) { .picker-sheet { height: 86dvh; } }
+.pk-rm { display: inline-flex; align-items: center; gap: 3px; flex: none; font-size: .75rem; font-weight: 600; color: var(--ink-2); padding: 3px 8px 3px 6px;
+  border-radius: 99px; background: var(--surface-2); }
+.pk-rm svg { width: 12px; height: 12px; }
