@@ -421,7 +421,7 @@ Integrationen gehören dem jeweiligen Benutzer – mehrere sind möglich, z. B. 
 
 **Integrationsprofil:** *Profile* → *+ Profil* → im ersten Schritt **Integration** wählen und die gewünschte Integration auswählen. Ein Integrationsprofil braucht keine Speicherziele – es lädt mit der Verbindung der Integration hoch. Im Dateinamen stehen zusätzlich `{correspondent}`, `{document_type}` und `{tags}` zur Verfügung; im letzten Schritt lassen sich Vorgaben für Korrespondent, Dokumenttyp und Tags setzen.
 
-**Kachel:** Integrationsprofil anpinnen (oder *Übersicht* → *Bearbeiten* → Kachel *Integration*). In der Kachel vor dem Scan optional Korrespondent, Dokumenttyp und Tags wählen oder mit *+ Neu* anlegen, dann *Scannen*. Der Pfeil setzt die Auswahl auf die Profilvorgaben zurück.
+**Kachel:** Integrationsprofil anpinnen (oder *Übersicht* → *Bearbeiten* → Kachel *Integration*). Ein Tippen auf Korrespondent, Dokumenttyp oder Tags öffnet eine Liste mit Live-Suche – oben die zuletzt verwendeten, danach nach Anzahl der Dokumente sortiert. Gibt es den Suchbegriff noch nicht, lässt er sich direkt in Paperless anlegen. Tags werden angehakt (mehrere möglich), ein Tippen auf einen Tag-Chip in der Kachel entfernt ihn. Alles ist optional; ein Tippen auf den farbigen Kopf der Kachel startet den Scan, *Auswahl zurücksetzen* stellt die Profilvorgaben wieder her.
 
 Integrationsprofile lassen sich bewusst **keiner Scannertaste** zuweisen, weil die Taste nicht weiß, welcher Benutzer scannt. Für Tastenscans nach Paperless weiterhin das Speicherziel *Paperless-ngx* in einem Standardprofil verwenden.
 

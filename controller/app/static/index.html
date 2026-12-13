@@ -259,35 +259,24 @@
                   <!-- Auswahl: Feld und „+“ bilden eine Einheit -->
                   <div class="it-body" @pointerdown.stop>
                     <template x-for="f in ty.scan_fields" :key="f.key">
-                      <div class="it-combo" :class="{ set: f.multi ? (st.values[f.key] || []).length : st.values[f.key] }"
-                           @click="if (!editMode && !$event.target.closest('button, select')) { const sel = $el.querySelector('select'); try { sel.showPicker() } catch (e) { sel.focus() } }">
-                        <span class="it-ico" x-html="ic(f.icon || 'tag')" :title="f.label"></span>
-                        <template x-if="!f.multi">
-                          <label class="it-sel">
-                            <small x-text="f.label"></small>
-                            <select :disabled="editMode" @change="st.values[f.key] = $event.target.value ? +$event.target.value : null" :aria-label="f.label">
-                              <option value="">Keine Auswahl</option>
-                              <template x-for="o in integrationObjects(ig, f.kind)" :key="o.id"><option :value="o.id" x-text="o.name" :selected="st.values[f.key] === o.id"></option></template>
-                            </select>
-                          </label>
-                        </template>
-                        <template x-if="f.multi">
-                          <div class="it-sel it-multi">
-                            <small x-text="f.label"></small>
+                      <div class="it-combo" role="button" :tabindex="editMode ? -1 : 0" :aria-label="f.label + ' wählen'"
+                           :class="{ set: f.multi ? (st.values[f.key] || []).length : st.values[f.key] }"
+                           @click="!editMode && openPicker(t, f)" @keydown.enter.prevent="!editMode && openPicker(t, f)" @keydown.space.prevent="!editMode && openPicker(t, f)">
+                        <span class="it-ico" x-html="ic(f.icon || 'tag')"></span>
+                        <div class="it-sel" :class="{ 'it-multi': f.multi }">
+                          <small x-text="f.label"></small>
+                          <template x-if="!f.multi"><span class="it-val" x-text="pickerName(ig, f, st.values[f.key]) || 'Keine Auswahl'"></span></template>
+                          <template x-if="f.multi">
                             <div class="it-chips">
                               <template x-for="id in (st.values[f.key] || [])" :key="id">
-                                <button type="button" class="tag-chip on" :disabled="editMode" :style="tagStyle(integrationObjects(ig, f.kind).find(o => o.id === id))" @click="tileToggleTag(t, f.key, id)" title="Entfernen">
-                                  <span x-text="(integrationObjects(ig, f.kind).find(o => o.id === id) || { name: '#' + id }).name"></span><span x-html="ic('x')" style="display:contents"></span></button>
+                                <button type="button" class="tag-chip on" :disabled="editMode" :style="tagStyle(integrationObjects(ig, f.kind).find(o => o.id === id))" @click.stop="tileToggleTag(t, f.key, id)" :title="'Entfernen'">
+                                  <span x-text="pickerName(ig, f, id)"></span><span x-html="ic('x')" style="display:contents"></span></button>
                               </template>
-                              <select class="it-tagadd" :disabled="editMode" :aria-label="f.label + ' hinzufügen'" @change="if ($event.target.value) { tileToggleTag(t, f.key, +$event.target.value); $event.target.value = '' }">
-                                <option value="" x-text="(st.values[f.key] || []).length ? 'weitere …' : 'Keine Auswahl'"></option>
-                                <template x-for="o in integrationObjects(ig, f.kind).filter(o => !(st.values[f.key] || []).includes(o.id))" :key="o.id"><option :value="o.id" x-text="o.name"></option></template>
-                              </select>
+                              <span class="it-val" x-show="!(st.values[f.key] || []).length">Keine Auswahl</span>
                             </div>
-                          </div>
-                        </template>
+                          </template>
+                        </div>
                         <span class="it-chev" x-html="ic('chevronDown')"></span>
-                        <button type="button" class="it-add" :disabled="editMode" @click="tileNewObject(t, f)" :title="'Neu in ' + ig.name + ' anlegen: ' + f.label" :aria-label="f.label + ' neu anlegen'" x-html="ic('plus')"></button>
                       </div>
                     </template>
                     <button type="button" class="it-reset" x-show="tileIntegDirty(t)" :disabled="editMode" @click="tileResetValues(t)">
@@ -970,6 +959,59 @@
 </template>
 
 <!-- ================================================ Sheet: Integration -->
+<!-- Auswahl-Popup (Paperless-Kachel): Liste mit Live-Suche -->
+<template x-if="pk">
+<div class="sheet-bg" @click.self="closePicker()" @keydown.escape.window="closePicker()">
+  <div class="sheet picker-sheet" :style="`--tc:${pk.color}`" role="dialog" :aria-label="pk.f.label">
+    <div class="sheet-head"><h2 x-text="pk.f.label"></h2><button class="iconbtn ghost" @click="closePicker()" aria-label="Schließen" x-html="ic('x')"></button></div>
+    <label class="pk-search">
+      <span class="pk-sico" x-html="ic('search')"></span>
+      <input type="search" x-ref="pkq" x-model="pk.q" @input="pk.hi = 0" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go"
+             :placeholder="pk.f.label + ' suchen …'" @keydown.enter.prevent="pickerEnter()" @keydown.down.prevent="pickerMove(1)" @keydown.up.prevent="pickerMove(-1)">
+      <button type="button" class="pk-clear" x-show="pk.q" @click="pk.q = ''; $refs.pkq.focus()" aria-label="Suche leeren" x-html="ic('x')"></button>
+    </label>
+    <template x-if="pk.f.multi && pickerValue().length">
+      <div class="pk-chips">
+        <template x-for="id in pickerValue()" :key="id">
+          <button type="button" class="tag-chip on" :style="tagStyle(pickerObj(id))" @click="pickerToggle(id)" title="Entfernen"><span x-text="pickerName(pk.ig, pk.f, id)"></span><span x-html="ic('x')" style="display:contents"></span></button>
+        </template>
+      </div>
+    </template>
+    <div class="sheet-body pk-list" x-ref="pklist">
+      <template x-for="sec in pickerSections()" :key="sec.id">
+        <div class="pk-sec">
+          <div class="pk-cap" x-show="sec.label" x-text="sec.label"></div>
+          <template x-for="o in sec.items" :key="sec.id + ':' + o.id">
+            <button type="button" class="pk-row" :class="{ on: pickerIsOn(o.id), hi: pickerFlat().indexOf(o) === pk.hi && pk.q }" @click="pickerChoose(o)">
+              <template x-if="pk.f.multi"><span class="pk-box" :class="{ on: pickerIsOn(o.id) }" x-html="pickerIsOn(o.id) ? ic('check') : ''"></span></template>
+              <template x-if="!pk.f.multi"><span class="pk-ck" x-html="pickerIsOn(o.id) ? ic('check') : ''"></span></template>
+              <template x-if="pk.f.multi && o.color"><span class="pk-dot" :style="`background:${o.color}`"></span></template>
+              <span class="pk-n" x-html="pickerHl(o.name)"></span>
+              <span class="pk-c" x-show="o.document_count != null" x-text="fmtNum(o.document_count)" :title="o.document_count + ' Dokumente'"></span>
+            </button>
+          </template>
+        </div>
+      </template>
+      <p class="pk-more small muted" x-show="pickerHidden()" x-text="pickerHidden() + ' weitere – Suche verfeinern'"></p>
+      <p class="pk-empty muted" x-show="pk.q && !pickerFlat().length">Keine Treffer</p>
+      <button type="button" class="pk-new" x-show="pickerCanCreate()" :disabled="pk.busy" @click="pickerCreate()">
+        <span x-html="ic('plus')" style="display:contents"></span><span x-text="'„' + pk.q.trim() + '“ als ' + pickerKindLabel() + ' anlegen'"></span></button>
+      <template x-if="!pk.f.multi && !pk.q">
+        <div class="pk-sec"><div class="pk-cap">Ohne</div>
+          <button type="button" class="pk-row pk-none" :class="{ on: !pickerValue() }" @click="pickerChoose(null)">
+            <span class="pk-ck" x-html="!pickerValue() ? ic('check') : ''"></span><span class="pk-n">Keine Auswahl</span></button></div>
+      </template>
+    </div>
+    <template x-if="pk.f.multi">
+      <div class="sheet-foot">
+        <button type="button" class="btn ghost" :disabled="!pickerValue().length" @click="pickerClear()">Alle abwählen</button><span class="spacer"></span>
+        <button type="button" class="btn primary" @click="closePicker()" x-text="'Fertig' + (pickerValue().length ? ' · ' + pickerValue().length + (pickerValue().length === 1 ? ' Tag' : ' Tags') : '')"></button>
+      </div>
+    </template>
+  </div>
+</div>
+</template>
+
 <template x-if="iw">
 <div class="sheet-bg" @keydown.escape.window="iw = null">
   <div class="sheet wide">

@@ -842,37 +842,21 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; font-weight: 550; }
 /* Nebeneinander nur, wenn jedes Feld wirklich Platz hat – sonst eine Zeile je Feld */
 .it-body { grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); }
 .it-combo:has(.it-multi), .it-reset { grid-column: 1 / -1; }
-/* Feld + „+“ als ein Baustein */
+/* Feld als Baustein: Tippen öffnet das Auswahl-Popup */
 .it-combo { position: relative; display: flex; align-items: stretch; min-height: 52px; border-radius: 14px; background: var(--surface-2);
   border: 1px solid var(--line); transition: border-color .15s, box-shadow .15s, background .15s; min-width: 0; }
-.it-combo:focus-within { border-color: color-mix(in srgb, var(--tc) 70%, var(--line)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--tc) 22%, transparent); }
+.it-combo:has(:focus-visible) { border-color: color-mix(in srgb, var(--tc) 70%, var(--line)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--tc) 22%, transparent); }
 .it-combo.set { background: color-mix(in srgb, var(--tc) 9%, var(--surface-2)); border-color: color-mix(in srgb, var(--tc) 35%, var(--line)); }
 .it-ico { cursor: pointer; display: grid; place-items: center; width: 42px; flex: none; color: var(--ink-3, var(--ink-2)); }
 .it-combo.set .it-ico { color: color-mix(in srgb, var(--tc) 55%, var(--ink)); }
 .it-ico svg { width: 18px; height: 18px; }
 .it-sel { position: relative; flex: 1; min-width: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: center; padding: 6px 30px 6px 0; cursor: pointer; }
 .it-sel small { font-size: .68rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-2); line-height: 1.1; pointer-events: none; }
-.it-sel select { appearance: none; -webkit-appearance: none; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 16px; font-weight: 600;
-  padding: 2px 0 0; margin: 0; width: 100%; min-width: 0; text-overflow: ellipsis; cursor: pointer; outline: none; }
-.it-combo:not(.set) .it-sel > select { color: var(--ink-2); font-weight: 500; }
-.it-chev { position: absolute; right: 52px; top: 50%; transform: translateY(-50%); pointer-events: none; color: var(--ink-2); display: grid; }
+.it-chev { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); pointer-events: none; color: var(--ink-2); display: grid; }
 .it-chev svg { width: 16px; height: 16px; }
 .it-combo:has(.it-multi) .it-chev { top: auto; bottom: 14px; transform: none; }
-.it-add { flex: none; width: 46px; border: 0; border-left: 1px solid var(--line); background: transparent; color: color-mix(in srgb, var(--tc) 55%, var(--ink));
-  display: grid; place-items: center; cursor: pointer; border-radius: 0 13px 13px 0; transition: background .15s; }
-.it-add svg { width: 18px; height: 18px; }
-.it-add:not([disabled]):hover { background: color-mix(in srgb, var(--tc) 14%, transparent); }
-.it-add:not([disabled]):active { background: color-mix(in srgb, var(--tc) 24%, transparent); }
 .it-chips { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; padding-top: 4px; min-width: 0; }
 .it-chips .tag-chip { font-size: .8rem; padding: 4px 8px; }
-.it-tagadd { flex: 1 1 90px; min-width: 90px; width: auto !important; padding: 2px 30px 2px 0 !important; align-self: stretch; }
-/* Das Auswahlfeld reicht bis unter den Pfeil – ein Klick auf Pfeil, Beschriftung oder Wert öffnet die Liste */
-.it-sel:not(.it-multi) { padding: 0; }
-.it-sel:not(.it-multi) small { position: absolute; top: 9px; left: 0; right: 30px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.it-sel:not(.it-multi) select { height: 100%; padding: 23px 30px 8px 0; }
-.it-multi { padding-right: 0; cursor: pointer; }
-.it-combo:not(.set) .it-tagadd { color: var(--ink-2); font-weight: 500; }
-.it-combo.set .it-tagadd { color: var(--ink-2); font-weight: 500; font-size: .9rem; }
 .it-reset { justify-self: end; display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; color: var(--ink-2); font: inherit; font-size: .8rem;
   padding: 4px 6px; border-radius: 8px; cursor: pointer; }
 .it-reset svg { width: 14px; height: 14px; }
@@ -904,3 +888,54 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; font-weight: 550; }
   .tile-grip { width: 44px; height: 26px; top: -14px; }
   .tile-resize { width: 24px; height: 56px; right: -12px; }
 }
+
+/* Integrations-Kachel: Felder öffnen das Auswahl-Popup */
+.it-combo { cursor: pointer; outline: none; }
+.it-combo:focus-visible { border-color: color-mix(in srgb, var(--tc) 70%, var(--line)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--tc) 22%, transparent); }
+.it-combo:active { background: color-mix(in srgb, var(--tc) 12%, var(--surface-2)); }
+.it-sel { padding: 8px 36px 8px 0; gap: 3px; }
+.it-val { font-size: 1rem; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.it-combo:not(.set) .it-val { color: var(--ink-2); font-weight: 500; }
+.it-chips .it-val { padding: 2px 0; }
+
+/* Auswahl-Popup */
+.picker-sheet { width: min(520px, 100%); height: min(560px, 86dvh); }
+.pk-search { display: flex; align-items: center; gap: 10px; margin: 0 18px 10px; padding: 0 6px 0 14px; height: 48px; border-radius: 14px; background: var(--surface-2);
+  border: 1.5px solid var(--line); transition: border-color .15s, box-shadow .15s; cursor: text; flex: none; }
+.pk-search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent); }
+.pk-sico { display: grid; color: var(--ink-2); }
+.pk-sico svg { width: 18px; height: 18px; }
+.pk-search input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 16px; outline: none; height: 100%; }
+.pk-search input::-webkit-search-cancel-button { display: none; }
+.pk-clear { width: 36px; height: 36px; border: 0; border-radius: 10px; background: transparent; color: var(--ink-2); display: grid; place-items: center; cursor: pointer; }
+.pk-clear svg { width: 16px; height: 16px; }
+.pk-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 18px 10px; flex: none; max-height: 96px; overflow: auto; }
+.pk-chips .tag-chip { min-height: 32px; font-size: .85rem; }
+.pk-chips .tag-chip svg { width: 14px; height: 14px; }
+.pk-list { padding-top: 0; -webkit-user-select: none; user-select: none; }
+.pk-cap { font-size: .7rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--ink-2); padding: 12px 6px 6px; }
+.pk-sec:first-child .pk-cap { padding-top: 4px; }
+.pk-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 50px; padding: 0 12px 0 10px; border: 0; border-radius: 12px; background: transparent;
+  color: var(--ink); font: inherit; font-size: 1rem; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.pk-row + .pk-row { margin-top: 2px; }
+.pk-row:hover, .pk-row.hi { background: var(--surface-2); }
+.pk-row:active { background: color-mix(in srgb, var(--accent) 16%, var(--surface-2)); }
+.pk-row.on { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.pk-n { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pk-n b { color: var(--accent); font-weight: 700; }
+.pk-c { font-size: .8rem; color: var(--ink-2); font-variant-numeric: tabular-nums; flex: none; }
+.pk-ck { width: 22px; height: 22px; display: grid; place-items: center; flex: none; color: var(--accent); }
+.pk-ck svg, .pk-box svg { width: 18px; height: 18px; }
+.pk-box { width: 22px; height: 22px; border-radius: 7px; border: 2px solid var(--line); flex: none; display: grid; place-items: center; color: var(--accent-ink); transition: background .12s, border-color .12s; }
+.pk-box.on { background: var(--accent); border-color: var(--accent); }
+.pk-box svg { width: 15px; height: 15px; stroke-width: 3; }
+.pk-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; box-shadow: 0 0 0 1px rgba(0,0,0,.15); }
+.pk-none .pk-n { color: var(--ink-2); }
+.pk-new { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 50px; padding: 0 12px; margin-top: 8px; border-radius: 12px; cursor: pointer;
+  border: 1.5px dashed color-mix(in srgb, var(--accent) 45%, var(--line)); background: transparent; color: var(--accent); font: inherit; font-weight: 600; text-align: left; }
+.pk-new span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pk-new svg { width: 20px; height: 20px; flex: none; }
+.pk-new:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.pk-new[disabled] { opacity: .6; cursor: progress; }
+.pk-more, .pk-empty { text-align: center; padding: 14px 0 4px; margin: 0; }
+@media (max-width: 600px) { .picker-sheet { height: 86dvh; } }

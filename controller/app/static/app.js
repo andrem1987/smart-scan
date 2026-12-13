@@ -38,6 +38,7 @@ const ICONS = {
   plus: 'M12 5v14M5 12h14', edit: 'M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4', check: 'M5 12l5 5L20 7', x: 'M6 6l12 12M18 6 6 18',
   info: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 16v-5M12 8h.01',
   terminal: 'M4 5h16v14H4zM8 10l2 2-2 2M12 14h4',
+  search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-3.5-3.5',
   user: 'M20 21a8 8 0 0 0-16 0M12 13a5 5 0 1 0 0-10 5 5 0 0 0 0 10z',
   shield: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z',
   plug: 'M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4',
@@ -194,7 +195,7 @@ function app() {
     // ------------------------------------------------------------- Zustand
     ready: false, loggedIn: false, me: {}, login: { username: '', password: '', error: '', step: 'password', ticket: '', code: '', busy: false },
     authCfg: { local_login: true, passkeys: true, oidc: { enabled: false } },
-    integrations: [], integrationTypes: [], integ: null, iw: null, integTab: '', integQ: '',
+    integrations: [], integrationTypes: [], integ: null, iw: null, pk: null, integTab: '', integQ: '',
     account: null, totpSetup: null, recoveryCodes: null, adminTab: 'users', users: [], uf: null, authSet: null,
     tileInteg: {},
     route: 'dashboard', routeArg: null,
@@ -1447,15 +1448,104 @@ function app() {
       const v = this.tileState(t).values;
       v[key] = (v[key] || []).includes(id) ? v[key].filter(x => x !== id) : [...(v[key] || []), id];
     },
-    async tileNewObject(t, f) {
-      const integ = this.tileIntegration(t);
-      const kind = this.integrationType(integ.type).object_kinds.find(k => k.key === f.kind) || {};
-      const name = prompt(`Neuer ${kind.label_one || f.label} in „${integ.name}“:`);
-      if (!name) return;
-      const o = await this.addIntegrationObject(integ, f.kind, name);
-      if (!o) return;
-      const v = this.tileState(t).values;
-      if (f.multi) v[f.key] = [...new Set([...(v[f.key] || []), o.id])]; else v[f.key] = o.id;
+    // ---------------------------------------------- Auswahl-Popup mit Live-Suche
+    pickerName(integ, f, id) {
+      if (id == null || id === '') return '';
+      const o = this.integrationObjects(integ, f.kind).find(o => o.id === id);
+      return o ? o.name : '#' + id;
+    },
+    openPicker(t, f) {
+      const ig = this.tileIntegration(t);
+      if (!ig) return;
+      const ty = this.integrationType(ig.type);
+      this.pk = { t, f, ig, q: '', hi: 0, busy: false, limit: 150, color: t.config.color || ty.color || 'var(--accent)' };
+      // Viele Einträge → gleich tippen können; bei kurzen Listen auf dem Handy keine Tastatur über die Liste schieben
+      const many = this.integrationObjects(ig, f.kind).length > 12;
+      this.$nextTick(() => { if (this.$refs.pkq && (many || matchMedia('(pointer: fine)').matches)) this.$refs.pkq.focus(); });
+    },
+    closePicker() { this.pk = null; },
+    pickerObj(id) { return this.integrationObjects(this.pk.ig, this.pk.f.kind).find(o => o.id === id); },
+    pickerValue() {
+      const v = this.tileState(this.pk.t).values[this.pk.f.key];
+      return this.pk.f.multi ? (v || []) : (v ?? null);
+    },
+    pickerIsOn(id) { const v = this.pickerValue(); return this.pk.f.multi ? v.includes(id) : v === id; },
+    _norm(x) { return [...String(x || '')].map(c => c.normalize('NFD')[0].toLowerCase()).join(''); },
+    _recentKey() { return `smartscan.recent.${this.pk.ig.id}.${this.pk.f.kind}`; },
+    _recent() { try { return JSON.parse(localStorage.getItem(this._recentKey()) || '[]'); } catch (e) { return []; } },
+    _remember(id) {
+      try { localStorage.setItem(this._recentKey(), JSON.stringify([id, ...this._recent().filter(x => x !== id)].slice(0, 8))); } catch (e) {}
+    },
+    pickerSections() {
+      const all = this.integrationObjects(this.pk.ig, this.pk.f.kind), q = this._norm(this.pk.q.trim());
+      const hits = q ? all.filter(o => this._norm(o.name).includes(q)) : all.slice();
+      const rank = o => (q && this._norm(o.name).startsWith(q) ? 0 : 1);
+      hits.sort((a, b) => rank(a) - rank(b) || (b.document_count || 0) - (a.document_count || 0) || a.name.localeCompare(b.name, 'de'));
+      const secs = [];
+      let rest = hits;
+      if (all.length > 8) {
+        const byId = new Map(hits.map(o => [o.id, o]));
+        const rec = this._recent().map(id => byId.get(id)).filter(Boolean).slice(0, 5);
+        if (rec.length) { secs.push({ id: 'r', label: 'Zuletzt verwendet', items: rec }); rest = hits.filter(o => !rec.includes(o)); }
+      }
+      this.pk._hidden = Math.max(0, rest.length - this.pk.limit);
+      if (rest.length) secs.push({ id: 'a', label: secs.length ? (q ? 'Weitere Treffer' : 'Alle') : (q ? '' : ''), items: rest.slice(0, this.pk.limit) });
+      return secs;
+    },
+    pickerFlat() { return this.pickerSections().flatMap(s => s.items); },
+    pickerHidden() { this.pickerSections(); return this.pk._hidden; },
+    pickerHl(name) {
+      const esc = x => x.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+      const q = this._norm(this.pk.q.trim());
+      const i = q ? this._norm(name).indexOf(q) : -1;
+      if (i < 0) return esc(name);
+      return esc(name.slice(0, i)) + '<b>' + esc(name.slice(i, i + q.length)) + '</b>' + esc(name.slice(i + q.length));
+    },
+    pickerKindLabel() {
+      const k = this.integrationType(this.pk.ig.type).object_kinds.find(k => k.key === this.pk.f.kind) || {};
+      return k.label_one || this.pk.f.label;
+    },
+    pickerCanCreate() {
+      const q = this.pk.q.trim();
+      return !!q && !this.integrationObjects(this.pk.ig, this.pk.f.kind).some(o => o.name.toLowerCase() === q.toLowerCase());
+    },
+    pickerChoose(o) {
+      const v = this.tileState(this.pk.t).values, key = this.pk.f.key;
+      if (this.pk.f.multi) { if (o) this.pickerToggle(o.id); return; }
+      v[key] = o ? o.id : null;
+      if (o) this._remember(o.id);
+      this.closePicker();
+    },
+    pickerToggle(id) {
+      const v = this.tileState(this.pk.t).values, key = this.pk.f.key, cur = v[key] || [];
+      const on = cur.includes(id);
+      v[key] = on ? cur.filter(x => x !== id) : [...cur, id];
+      if (!on) this._remember(id);
+      // nach dem Anhaken weitersuchen: Suchfeld leeren, Fokus bleibt
+      if (!on && this.pk.q) { this.pk.q = ''; this.pk.hi = 0; this.$nextTick(() => this.$refs.pkq && this.$refs.pkq.focus()); }
+    },
+    pickerClear() { this.tileState(this.pk.t).values[this.pk.f.key] = []; },
+    pickerMove(d) {
+      const n = this.pickerFlat().length;
+      if (!n) return;
+      this.pk.hi = (this.pk.hi + d + n) % n;
+      this.$nextTick(() => { const el = this.$refs.pklist && this.$refs.pklist.querySelector('.pk-row.hi'); if (el) el.scrollIntoView({ block: 'nearest' }); });
+    },
+    pickerEnter() {
+      const list = this.pickerFlat();
+      if (this.pk.q && list.length) return this.pickerChoose(list[Math.min(this.pk.hi, list.length - 1)]);
+      if (this.pickerCanCreate()) return this.pickerCreate();
+      if (this.pk.f.multi) this.closePicker();
+    },
+    async pickerCreate() {
+      if (this.pk.busy) return;
+      this.pk.busy = true;
+      const pk = this.pk;
+      const o = await this.addIntegrationObject(pk.ig, pk.f.kind, pk.q);
+      if (!this.pk) return;
+      this.pk.busy = false;
+      this.pk.ig = this.tileIntegration(pk.t) || pk.ig;   // Liste nach dem Anlegen neu
+      if (o) { if (pk.f.multi) { this.pickerToggle(o.id); this.pk.q = ''; } else this.pickerChoose(o); }
     },
     tileIntegReady(t) { return !!(this.tileIntegProfile(t) && this.tileIntegration(t) && this.scannerReady(this.tileScanner(t))); },
     tileIntegBlocked(t) {
