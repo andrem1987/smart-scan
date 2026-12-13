@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 
-import requests
+from smartscan_common import paperless_api as pl
 
 from . import Integration, IntegrationError, register
 
@@ -46,38 +46,24 @@ class Paperless(Integration):
     ]
 
     # ----------------------------------------------------------- Hilfen
-    def _url(self, cfg, path):
-        base = (cfg.get("url") or "").strip().rstrip("/")
-        if not base.startswith(("http://", "https://")):
-            raise IntegrationError("Die URL muss mit http:// oder https:// beginnen")
-        return base + path
-
-    def _req(self, cfg, method, path, optional=False, **kw):
-        """optional=True: 401/403/404 nicht als Fehler werfen (Endpunkte, die nur Admins sehen o. Ä.)."""
+    def _req(self, cfg, method, path, optional=False, what="", **kw):
         try:
-            r = requests.request(method, self._url(cfg, path), timeout=kw.pop("timeout", 20),
-                                 headers={"Authorization": f"Token {cfg.get('token', '')}",
-                                          "Accept": "application/json"},
-                                 verify=bool(cfg.get("verify_tls", True)), **kw)
-        except requests.exceptions.SSLError as exc:
-            raise IntegrationError(f"TLS-Fehler – Zertifikat prüfen oder „TLS-Zertifikat prüfen“ abschalten ({exc})")
-        except requests.RequestException as exc:
-            raise IntegrationError(f"Paperless nicht erreichbar: {exc}")
-        if optional:
-            return r
-        if r.status_code in (401, 403):
-            raise IntegrationError("API-Token wird abgelehnt (HTTP %d)" % r.status_code)
-        if r.status_code == 404:
-            raise IntegrationError("Unter dieser URL antwortet keine Paperless-API (HTTP 404)")
-        return r
+            return pl.request(cfg, method, path, optional=optional, what=what, **kw)
+        except pl.PaperlessError as exc:
+            raise IntegrationError(str(exc)) from None
+
+    @staticmethod
+    def _json(r, what):
+        try:
+            return pl.json_of(r, what)
+        except pl.PaperlessError as exc:
+            raise IntegrationError(str(exc)) from None
 
     def _all(self, cfg, path):
         out, url = [], f"{path}?page_size={PAGE}&ordering=name"
         for _ in range(100):
-            r = self._req(cfg, "GET", url)
-            if r.status_code != 200:
-                raise IntegrationError(f"{path}: HTTP {r.status_code}")
-            d = r.json()
+            r = self._req(cfg, "GET", url, what=f"Abrufen von {pl.LABEL.get(path, path)}")
+            d = self._json(r, f"Abrufen von {pl.LABEL.get(path, path)}")
             out += d.get("results", [])
             nxt = d.get("next")
             if not nxt:
@@ -89,9 +75,8 @@ class Paperless(Integration):
 
     # ------------------------------------------------------------ Test
     def test(self, cfg):
-        r = self._req(cfg, "GET", "/api/")
-        if r.status_code != 200:
-            raise IntegrationError(f"HTTP {r.status_code}")
+        r = self._req(cfg, "GET", "/api/", what="Verbindungstest")
+        self._json(r, "Verbindungstest")
         meta = {"url": cfg["url"].rstrip("/"), "version": r.headers.get("X-Version", ""),
                 "api_version": r.headers.get("X-Api-Version", "")}
         ui = self._req(cfg, "GET", "/api/ui_settings/", optional=True)
@@ -136,15 +121,10 @@ class Paperless(Integration):
         if not path:
             raise IntegrationError("Unbekannte Objektart")
         # matching_algorithm 0 = „Keine“: Paperless ordnet das neue Objekt nicht selbst anderen Dokumenten zu
-        r = self._req(cfg, "POST", path, json={"name": name, "matching_algorithm": 0})
-        if r.status_code not in (200, 201):
-            try:
-                err = r.json()
-                msg = "; ".join(f"{k}: {', '.join(map(str, v)) if isinstance(v, list) else v}" for k, v in err.items())
-            except ValueError:
-                msg = r.text[:200]
-            raise IntegrationError(f"Anlegen fehlgeschlagen: {msg}")
-        o = r.json()
+        label = {"correspondents": "Korrespondent", "document_types": "Dokumenttyp", "tags": "Tag"}[kind]
+        r = self._req(cfg, "POST", path, json={"name": name, "matching_algorithm": 0},
+                      what=f"Anlegen von {label} „{name}“")
+        o = self._json(r, f"Anlegen von {label} „{name}“")
         return {"id": o["id"], "name": o.get("name", name), "document_count": 0,
                 **({"color": o["color"], "text_color": o.get("text_color")} if o.get("color") else {})}
 
@@ -162,7 +142,6 @@ class Paperless(Integration):
         with open(path, "rb") as fh:
             r = self._req(cfg, "POST", "/api/documents/post_document/", data=data, timeout=300,
                           files={"document": (filename, fh, "application/pdf" if filename.lower().endswith(".pdf")
-                                              else "application/octet-stream")})
-        if r.status_code not in (200, 202):
-            raise IntegrationError(f"Upload fehlgeschlagen (HTTP {r.status_code}): {r.text[:200]}")
+                                              else "application/octet-stream")},
+                          what=f"Hochladen von „{filename}“")
         return f"Paperless-Task {r.text.strip().strip(chr(34))[:60]}"

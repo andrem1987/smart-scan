@@ -460,12 +460,14 @@ class PaperlessTarget(Target):
     ]
 
     def test(self, cfg):
-        import requests
-        r = requests.get(cfg["url"].rstrip("/") + "/api/", headers={"Authorization": f"Token {cfg['token']}"},
-                         verify=bool(cfg.get("verify_tls", True)), timeout=20)
-        if r.status_code != 200:
-            raise TargetError(f"HTTP {r.status_code}")
-        return "API erreichbar, Token gültig"
+        from . import paperless_api as pl
+        try:
+            r = pl.request(cfg, "GET", "/api/", what="Verbindungstest")
+            pl.json_of(r, "Verbindungstest")
+        except pl.PaperlessError as exc:
+            raise TargetError(str(exc)) from None
+        ver = r.headers.get("X-Version", "")
+        return "API erreichbar, Token gültig" + (f" (Paperless {ver})" if ver else "")
 
     def upload_many(self, cfg, files, remote_dir):
         # Paperless erwartet ein Dokument: PDF bevorzugt, sonst TIFF, sonst das erste Bild; TXT/ZIP werden nicht gesendet
@@ -483,7 +485,7 @@ class PaperlessTarget(Target):
         return out
 
     def upload(self, cfg, local_file, remote_dir, filename):
-        import requests
+        from . import paperless_api as pl
         data: list[tuple[str, str]] = [("title", posixpath.splitext(filename)[0])]
         for t in [x.strip() for x in (cfg.get("tags") or "").split(",") if x.strip()]:
             data.append(("tags", t))
@@ -491,13 +493,13 @@ class PaperlessTarget(Target):
             data.append(("correspondent", str(cfg["correspondent"])))
         if cfg.get("document_type"):
             data.append(("document_type", str(cfg["document_type"])))
-        with open(local_file, "rb") as fh:
-            r = requests.post(cfg["url"].rstrip("/") + "/api/documents/post_document/",
-                              headers={"Authorization": f"Token {cfg['token']}"}, data=data,
-                              files={"document": (filename, fh, mime(filename))},
-                              verify=bool(cfg.get("verify_tls", True)), timeout=300)
-        if r.status_code not in (200, 202):
-            raise TargetError(f"HTTP {r.status_code}: {r.text[:200]}")
+        try:
+            with open(local_file, "rb") as fh:
+                r = pl.request(cfg, "POST", "/api/documents/post_document/", data=data, timeout=300,
+                               files={"document": (filename, fh, mime(filename))},
+                               what=f"Hochladen von „{filename}“")
+        except pl.PaperlessError as exc:
+            raise TargetError(str(exc)) from None
         return f"Paperless-Task {r.text.strip()[:60]}"
 
 

@@ -16,6 +16,20 @@ DB = {
              {"id": 2, "name": "Inbox", "color": "#e31a1c", "text_color": "#ffffff", "is_inbox_tag": True, "document_count": 3}],
 }
 UPLOADS: list[dict] = []
+MIN_VERSION: int | None = None     # gesetzt: Anfragen ohne/mit älterer API-Version → 406 (wie neuere Paperless)
+
+
+@app.middleware("http")
+async def _version(request: Request, call_next):
+    import re
+    from fastapi.responses import JSONResponse, HTMLResponse
+    if request.url.path.startswith("/html/"):
+        return HTMLResponse("<html><head><title>Anmelden – Authentik</title></head><body>Login</body></html>")
+    if MIN_VERSION and request.url.path.startswith("/api/"):
+        m = re.search(r"version=(\d+)", request.headers.get("accept", ""))
+        if not m or not (MIN_VERSION <= int(m.group(1)) <= 9):
+            return JSONResponse({"detail": 'Ungültige Version im "Accept"-Header.'}, status_code=406)
+    return await call_next(request)
 
 
 def _auth(authorization: str):

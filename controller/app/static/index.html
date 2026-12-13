@@ -993,7 +993,7 @@
         <div class="test-state" x-show="iw.testing"><span class="spin"></span><span>Verbinde und importiere Objekte …</span></div>
         <template x-if="iw.test && !iw.testing">
           <div>
-            <div class="notice small" :class="iw.test.ok ? 'ok' : 'err'" x-text="iw.test.ok ? '✓ Verbindung erfolgreich' : iw.test.error"></div>
+            <div class="notice small" style="white-space: pre-line" :class="iw.test.ok ? 'ok' : 'err'" x-text="iw.test.ok ? '✓ Verbindung erfolgreich' : iw.test.error"></div>
             <template x-if="iw.test.ok">
               <div>
                 <dl class="kv" style="margin-top:12px">

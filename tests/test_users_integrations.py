@@ -166,3 +166,39 @@ def test_naming_extra_vars():
     name = naming.render_basename("{date}_{correspondent}_{tags}", now=datetime(2026, 12, 13), profile="p",
                                   extra={"correspondent": "Stadt/werke", "tags": ""})
     assert name == "2026-12-13_Stadt_werke_"
+
+
+def test_paperless_error_messages_and_version_negotiation(env):
+    c, db, url, fp = env
+    from smartscan_common import paperless_api as pl
+    cfg = {"url": url, "token": "test-token", "verify_tls": True}
+    # neuere Paperless lehnt Anfragen ohne passende API-Version mit 406 ab → Version wird ausgehandelt
+    fp.MIN_VERSION = 5
+    pl._API_VERSION.clear()
+    try:
+        r = pl.request(cfg, "GET", "/api/tags/", what="Tags")
+        assert r.status_code == 200 and pl._API_VERSION[url + ""] == 7   # min(9, X-Api-Version 7)
+        login(c, "ida", "idapass12")
+        assert c.post("/api/integrations/test", json={"type": "paperless", "config": cfg}).status_code == 200
+    finally:
+        fp.MIN_VERSION = None
+        pl._API_VERSION.clear()
+
+    def err(cfg_, path="/api/"):
+        with pytest.raises(pl.PaperlessError) as e:
+            pl.json_of(pl.request(cfg_, "GET", path, what="Verbindungstest"), "Verbindungstest")
+        return str(e.value)
+
+    m = err({**cfg, "token": "falsch"})
+    assert "HTTP 401" in m and "API-Token" in m and "Invalid token" in m
+    m = err(cfg, "/api/gibtsnicht/")
+    assert "HTTP 404" in m and "Basis-URL" in m
+    m = err({**cfg, "url": url + "/html"}, "/x")
+    assert "HTML-Seite" in m and "Authentik" in m
+    m = err({**cfg, "url": "http://127.0.0.1:1"})
+    assert "nicht erreichbar" in m and "Verbindung abgelehnt" in m
+    m = err({**cfg, "url": "paperless.local"})
+    assert "http://" in m
+    # über die API kommt der Text beim Benutzer an
+    r = c.post("/api/integrations/test", json={"type": "paperless", "config": {**cfg, "token": "falsch"}})
+    assert r.status_code == 400 and "API-Token" in r.json()["detail"]
