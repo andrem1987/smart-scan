@@ -941,3 +941,10 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; font-weight: 550; }
 @media (max-width: 600px) { .picker-sheet { height: 86dvh; } }
 .pk-rm { display: grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: 50%; color: var(--ink-2); background: var(--surface-2); }
 .pk-rm svg { width: 14px; height: 14px; }
+
+/* Offenes Popup: kein Durchscrollen/Gummiband auf die Seite dahinter */
+html.sheet-open, html.sheet-open body { overscroll-behavior: none; }
+.sheet-bg { touch-action: pan-y; }
+.sheet-head, .pk-search, .pk-chips, .sheet-foot { touch-action: none; }
+.pk-search input { touch-action: manipulation; }
+.pk-chips { touch-action: pan-x; }

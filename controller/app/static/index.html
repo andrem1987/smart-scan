@@ -968,7 +968,7 @@
       <span class="pk-sico" x-html="ic('search')"></span>
       <input type="search" x-ref="pkq" x-model="pk.q" @input="pk.hi = 0" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go"
              :placeholder="pk.f.label + ' suchen …'" @keydown.enter.prevent="pickerEnter()" @keydown.down.prevent="pickerMove(1)" @keydown.up.prevent="pickerMove(-1)">
-      <button type="button" class="pk-clear" x-show="pk.q" @click="pk.q = ''; $refs.pkq.focus()" aria-label="Suche leeren" x-html="ic('x')"></button>
+      <button type="button" class="pk-clear" x-show="pk.q" @click="pk.q = ''; $refs.pkq.focus({ preventScroll: true })" aria-label="Suche leeren" x-html="ic('x')"></button>
     </label>
     <template x-if="pk.f.multi && pickerValue().length">
       <div class="pk-chips">

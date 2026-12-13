@@ -80,6 +80,31 @@ const EXTRA_ROUTES = [
 ];
 
 // ------------------------------------------------- WebAuthn (Passkeys)
+// Offenes Popup/Sheet: Seite dahinter festhalten. Sonst scrollt iOS-Safari die ganze Seite samt Popup
+// (Gummiband-Effekt), und das Popup lässt sich komplett nach oben/unten schieben.
+function lockScrollWhileSheetOpen() {
+  if (window.__sheetLock) return;   // nur ein Beobachter, auch wenn init() mehrfach läuft
+  window.__sheetLock = true;
+  let locked = false, y = 0;
+  const apply = () => {
+    const open = [...document.querySelectorAll('.sheet-bg, .lightbox')].some(e => e.getClientRects().length);
+    if (open === locked) return;
+    locked = open;
+    const b = document.body.style;
+    if (open) {
+      y = window.scrollY;
+      Object.assign(b, { position: 'fixed', top: `-${y}px`, left: '0', right: '0', width: '100%', overflow: 'hidden' });
+      document.documentElement.classList.add('sheet-open');
+    } else {
+      Object.assign(b, { position: '', top: '', left: '', right: '', width: '', overflow: '' });
+      document.documentElement.classList.remove('sheet-open');
+      window.scrollTo(0, y);
+    }
+  };
+  new MutationObserver(apply)   // sofort – bevor ein Fokus im Popup die Seite verschiebt
+    .observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style'] });
+}
+
 function b64uToBuf(s) {
   const b = atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4));
   return Uint8Array.from(b, c => c.charCodeAt(0)).buffer;
@@ -227,6 +252,7 @@ function app() {
       try { this.theme = localStorage.getItem('ss_theme') || 'auto'; } catch (e) {}
       try { this.collapsed = JSON.parse(localStorage.getItem('ss_collapsed') || '{}') || {}; } catch (e) { this.collapsed = {}; }
       window.addEventListener('unauthorized', () => { this.loggedIn = false; });
+      lockScrollWhileSheetOpen();
       window.addEventListener('hashchange', () => this.applyHash());
       // App wieder im Vordergrund (z. B. Handy entsperrt) – Übersicht gilt als neu geöffnet
       document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && this.route === 'dashboard') this.refreshIntegrations(); });
@@ -1461,7 +1487,7 @@ function app() {
       this.pk = { t, f, ig, q: '', hi: 0, busy: false, limit: 150, color: t.config.color || ty.color || 'var(--accent)' };
       // Viele Einträge → gleich tippen können; bei kurzen Listen auf dem Handy keine Tastatur über die Liste schieben
       const many = this.integrationObjects(ig, f.kind).length > 12;
-      this.$nextTick(() => { if (this.$refs.pkq && (many || matchMedia('(pointer: fine)').matches)) this.$refs.pkq.focus(); });
+      this.$nextTick(() => { if (this.$refs.pkq && (many || matchMedia('(pointer: fine)').matches)) this.$refs.pkq.focus({ preventScroll: true }); });
     },
     closePicker() { this.pk = null; },
     pickerObj(id) { return this.integrationObjects(this.pk.ig, this.pk.f.kind).find(o => o.id === id); },
@@ -1524,7 +1550,7 @@ function app() {
       v[key] = on ? cur.filter(x => x !== id) : [...cur, id];
       if (!on) this._remember(id);
       // nach dem Anhaken weitersuchen: Suchfeld leeren, Fokus bleibt
-      if (!on && this.pk.q) { this.pk.q = ''; this.pk.hi = 0; this.$nextTick(() => this.$refs.pkq && this.$refs.pkq.focus()); }
+      if (!on && this.pk.q) { this.pk.q = ''; this.pk.hi = 0; this.$nextTick(() => this.$refs.pkq && this.$refs.pkq.focus({ preventScroll: true })); }
     },
     pickerClear() { this.tileState(this.pk.t).values[this.pk.f.key] = []; },
     pickerMove(d) {
