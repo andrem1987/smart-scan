@@ -556,23 +556,31 @@ details.adv[open] { padding-bottom: 12px; }
 /* Jobs: nach links wischen → Löschen */
 .swipe { position: relative; overflow: hidden; border-top: 1px solid var(--line); }
 .swipe:first-child { border-top: 0; }
-.swipe > .row { border-top: 0; background: var(--surface); position: relative; z-index: 1; touch-action: pan-y; transition: transform .2s ease; user-select: none; -webkit-user-drag: none; }
+.swipe > .row { border-top: 0; background: var(--surface); position: relative; z-index: 1; touch-action: pan-y; user-select: none; -webkit-user-drag: none;
+  transition: transform .32s cubic-bezier(.22, .8, .24, 1); will-change: transform; }
 .swipe > .row.dragging { transition: none; }
 .swipe.open > .row { transform: translateX(-96px); }
 .swipe-del { position: absolute; top: 0; right: 0; bottom: 0; width: 96px; border: 0; background: var(--minus); color: #fff; font: inherit; font-size: .8rem; font-weight: 700;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; cursor: pointer;
-  visibility: hidden; transition: visibility 0s .22s; }
+  visibility: hidden; transition: visibility 0s .32s; }
 /* Nur sichtbar, solange die Zeile offen ist oder gewischt wird – sonst blitzt Rot an Kanten und runden Ecken durch */
 .swipe.open > .swipe-del, .swipe.swiping > .swipe-del { visibility: visible; transition: none; }
 .swipe-del svg { width: 20px; height: 20px; }
-/* Desktop: Papierkorb beim Überfahren der Zeile */
+/* Inhalt des roten Felds gleitet mit der Zeile herein */
+.swipe-del .sd-in { display: flex; flex-direction: column; align-items: center; gap: 3px; opacity: 0; transform: translateX(14px) scale(.9); transition: opacity .2s ease, transform .32s cubic-bezier(.22, .8, .24, 1); }
+.swipe.open > .swipe-del .sd-in, .swipe.swiping > .swipe-del .sd-in { opacity: 1; transform: none; }
+/* Desktop: Papierkorb beim Überfahren der Zeile – Status blendet weich aus, Papierkorb weich ein */
 .swipe-hint { display: none; }
 @media (hover: hover) and (pointer: fine) {
-  .swipe-hint { display: grid; place-items: center; position: absolute; right: 10px; top: 50%; transform: translateY(-50%); z-index: 2; width: 34px; height: 34px;
-    border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--minus); cursor: pointer; opacity: 0; transition: opacity .12s; }
+  .swipe-hint { display: grid; place-items: center; position: absolute; right: 10px; top: 50%; z-index: 2; width: 34px; height: 34px;
+    border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--minus); cursor: pointer;
+    opacity: 0; pointer-events: none; transform: translate(8px, -50%);
+    transition: opacity .18s ease, transform .25s cubic-bezier(.22, .8, .24, 1), background .15s, border-color .15s; }
   .swipe-hint svg { width: 17px; height: 17px; }
-  .swipe.deletable:hover .swipe-hint, .swipe-hint:focus-visible { opacity: 1; }
-  .swipe.deletable:not(.open):hover > .row .end { visibility: hidden; }
+  .swipe-hint:hover { background: color-mix(in srgb, var(--minus) 10%, var(--surface)); border-color: color-mix(in srgb, var(--minus) 40%, var(--line)); }
+  .swipe.deletable:not(.open):hover .swipe-hint, .swipe.deletable:not(.open) .swipe-hint:focus-visible { opacity: 1; pointer-events: auto; transform: translate(0, -50%); }
+  .swipe > .row .end { transition: opacity .18s ease, transform .25s cubic-bezier(.22, .8, .24, 1); }
+  .swipe.deletable:not(.open):hover > .row .end { opacity: 0; transform: translateX(-6px); }
 }
 
 /* Scanner-Seite: Agent-Karte mit Scanner-Zeilen */
