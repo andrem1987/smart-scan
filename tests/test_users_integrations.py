@@ -166,3 +166,18 @@ def test_naming_extra_vars():
     name = naming.render_basename("{date}_{correspondent}_{tags}", now=datetime(2026, 12, 13), profile="p",
                                   extra={"correspondent": "Stadt/werke", "tags": ""})
     assert name == "2026-12-13_Stadt_werke_"
+
+
+def test_job_visibility_own_only_also_for_admin(env):
+    c, db, *_ = env
+    from app.db import Job, User
+    with db.SessionLocal() as s:
+        ids = {u.username: u.id for u in s.query(User)}
+        for jid, uid in (("vis-admin", ids["admin"]), ("vis-uli", ids["uli"]), ("vis-button", None)):
+            s.add(Job(id=jid, state="done", user_id=uid, trigger={}))
+        s.commit()
+    for user, pw, own, other in (("admin", "pw", "vis-admin", "vis-uli"), ("uli", "ulipass12", "vis-uli", "vis-admin")):
+        login(c, user, pw)
+        seen = {j["id"] for j in c.get("/api/jobs?limit=500").json()}
+        assert own in seen and "vis-button" in seen and other not in seen
+        assert c.get(f"/api/jobs/{other}").status_code == 404
