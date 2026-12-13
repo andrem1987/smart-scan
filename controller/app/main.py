@@ -30,6 +30,8 @@ async def lifespan(app: FastAPI):
     db.init()
     bus.attach(asyncio.get_running_loop())
     threading.Thread(target=housekeeping_loop, daemon=True, name="housekeeping").start()
+    from .api_integrations import sync_loop
+    threading.Thread(target=sync_loop, daemon=True, name="integration-sync").start()
     delivery.start()   # Ablage in die Speicherziele übernimmt der Controller
     with db.SessionLocal() as s:
         benchmark.load_last(s)

@@ -417,6 +417,7 @@ Integrationen gehören dem jeweiligen Benutzer – mehrere sind möglich, z. B. 
 1. App-Menü → **Integrationen** → *+ Integration* → *Paperless-ngx*.
 2. Adresse (`https://paperless.example.de`) und **API-Token** eingeben (Paperless → Profil → *API-Auth-Token*). Der Wizard prüft die Verbindung und zeigt Version, Benutzer und die gefundenen Objekte.
 3. Nach dem Speichern zeigt die Integration die importierten Korrespondenten, Dokumenttypen und Tags. *Abgleichen* (Pfeil-Symbol) lädt sie neu; über *Neu* lassen sich Objekte direkt in Paperless anlegen.
+   Abgeglichen wird automatisch alle 15 Minuten im Hintergrund (`INTEGRATION_SYNC_MINUTES`, 0 = aus) und beim Öffnen der Übersicht, wenn der letzte Abgleich älter als 5 Minuten ist. In Paperless neu angelegte Korrespondenten, Dokumenttypen und Tags erscheinen so ohne Zutun in der Kachel.
 
 **Integrationsprofil:** *Profile* → *+ Profil* → im ersten Schritt **Integration** wählen und die gewünschte Integration auswählen. Ein Integrationsprofil braucht keine Speicherziele – es lädt mit der Verbindung der Integration hoch. Im Dateinamen stehen zusätzlich `{correspondent}`, `{document_type}` und `{tags}` zur Verfügung; im letzten Schritt lassen sich Vorgaben für Korrespondent, Dokumenttyp und Tags setzen.
 

@@ -227,6 +227,8 @@ function app() {
       try { this.collapsed = JSON.parse(localStorage.getItem('ss_collapsed') || '{}') || {}; } catch (e) { this.collapsed = {}; }
       window.addEventListener('unauthorized', () => { this.loggedIn = false; });
       window.addEventListener('hashchange', () => this.applyHash());
+      // App wieder im Vordergrund (z. B. Handy entsperrt) – Übersicht gilt als neu geöffnet
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && this.route === 'dashboard') this.refreshIntegrations(); });
       setupInfoTips();
       try { this.authCfg = await api('/api/auth/config'); } catch (e) {}
       const qs = new URLSearchParams(location.search);
@@ -300,6 +302,7 @@ function app() {
       this.es.addEventListener('job', (ev) => this.onJobEvent(JSON.parse(ev.data)));
       this.es.addEventListener('job_deleted', (ev) => { const d = JSON.parse(ev.data); this.jobs = this.jobs.filter(j => j.id !== d.id); });
       this.es.addEventListener('status', () => this.loadStatus());
+      this.es.addEventListener('integrations', () => this.loadIntegrations());
       this.es.addEventListener('button', (ev) => {
         const d = JSON.parse(ev.data);
         this.buttonEvents.unshift(d); this.buttonEvents = this.buttonEvents.slice(0, 20);
@@ -346,7 +349,14 @@ function app() {
       if (r === 'account') this.loadAccount();
       if (r === 'admin') this.loadAdmin();
       if (r === 'system') { api('/api/setup-info').then(s => this.setup = s); api('/api/stats').then(s => this.stats = s); }
-      if (r === 'dashboard') { api('/api/stats').then(s => this.stats = s); this.$nextTick(() => this.relayout()); }
+      if (r === 'dashboard') { api('/api/stats').then(s => this.stats = s); this.$nextTick(() => this.relayout()); this.refreshIntegrations(); }
+    },
+    // Übersicht geöffnet: Integrationen abgleichen, wenn der letzte Abgleich älter als 5 Minuten ist
+    async refreshIntegrations() {
+      if (!this.loggedIn || this._integRefreshing || !(this.integrations || []).length) return;
+      this._integRefreshing = true;
+      try { const list = await api('/api/integrations/refresh?max_age=300', { method: 'POST' }); if (Array.isArray(list)) this.integrations = list; }
+      catch (e) {} finally { this._integRefreshing = false; }
     },
 
     // --------------------------------------------------------------- Laden

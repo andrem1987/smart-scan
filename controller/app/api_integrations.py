@@ -1,12 +1,15 @@
 """API: Integrationen eines Benutzers (z. B. Paperless-ngx)."""
 from __future__ import annotations
 
+import threading
+import time
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import db
+from . import config, db
 from . import integrations as reg
 from .db import Integration, Profile, utcnow
 from .security import MASK, decrypt, encrypt
@@ -112,6 +115,69 @@ def _connect(i: Integration):
         i.status, i.error, i.synced_at = "ok", "", utcnow()
     except reg.IntegrationError as exc:
         i.status, i.error = "error", str(exc)[:500]
+
+
+# ------------------------------------------------- automatischer Abgleich
+_busy: set[int] = set()            # laufende Abgleiche (je Integration nur einer)
+_last_try: dict[int, float] = {}   # letzter Versuch – auch fehlgeschlagene, damit nicht jede Minute neu probiert wird
+_lock = threading.Lock()
+
+
+def _due(i: Integration, max_age: float) -> bool:
+    # synced_at ist UTC ohne Zeitzone → Alter über utcnow() berechnen, nicht über .timestamp()
+    age_sync = (utcnow() - i.synced_at).total_seconds() if i.synced_at else float("inf")
+    age_try = time.time() - _last_try[i.id] if i.id in _last_try else float("inf")
+    return min(age_sync, age_try) >= max_age
+
+
+def refresh_stale(s: Session, items, max_age: float) -> list[int]:
+    """Integrationen abgleichen, deren letzter Abgleich (bzw. Versuch) älter als max_age Sekunden ist."""
+    done = []
+    for i in items:
+        with _lock:
+            if i.id in _busy or not _due(i, max_age):
+                continue
+            _busy.add(i.id)
+            _last_try[i.id] = time.time()
+        try:
+            _connect(i)
+            s.commit()
+            done.append(i.id)
+        except Exception as exc:  # noqa: BLE001
+            s.rollback()
+            print(f"[integrationen] Abgleich „{i.name}“ fehlgeschlagen: {exc}", flush=True)
+        finally:
+            with _lock:
+                _busy.discard(i.id)
+    return done
+
+
+def sync_loop():
+    """Hintergrund-Abgleich aller Integrationen alle INTEGRATION_SYNC_MINUTES Minuten."""
+    from .events import bus
+    time.sleep(20)
+    while True:
+        try:
+            if config.INTEGRATION_SYNC_MINUTES:
+                with db.SessionLocal() as s:
+                    items = list(s.scalars(select(Integration)))
+                    for iid in refresh_stale(s, items, config.INTEGRATION_SYNC_MINUTES * 60 - 30):
+                        i = s.get(Integration, iid)
+                        bus.publish("integrations", {"user_id": i.user_id, "id": iid})
+        except Exception as exc:  # noqa: BLE001
+            print(f"[integrationen] {exc}", flush=True)
+        time.sleep(60)
+
+
+@router.post("/integrations/refresh")
+def refresh_integrations(max_age: int = 300, viewer: Viewer = Depends(current_user),
+                         s: Session = Depends(db.get_session)):
+    """Beim Öffnen der Übersicht: eigene Integrationen abgleichen, wenn der letzte Abgleich älter als max_age s ist."""
+    if not viewer.id:
+        return []
+    items = list(s.scalars(select(Integration).where(Integration.user_id == viewer.id)))
+    refresh_stale(s, items, max(60, max_age))
+    return [integration_dict(i, s) for i in items]
 
 
 @router.post("/integrations")

@@ -19,7 +19,7 @@ class EventBus:
             return
         msg = f"event: {kind}\ndata: {json.dumps(data, default=str)}\n\n"
         # Jobs eines Benutzers nur an ihn selbst und an Admins (Tasten-Scans ohne Benutzer an alle)
-        audience = data.get("user_id") if kind == "job" and isinstance(data, dict) else None
+        audience = data.get("user_id") if kind in ("job", "integrations") and isinstance(data, dict) else None
 
         def _put():
             for q in list(self.queues):

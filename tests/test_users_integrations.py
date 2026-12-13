@@ -213,3 +213,34 @@ def test_paperless_error_messages_and_version_negotiation(env):
     # über die API kommt der Text beim Benutzer an
     r = c.post("/api/integrations/test", json={"type": "paperless", "config": {**cfg, "token": "falsch"}})
     assert r.status_code == 400 and "API-Token" in r.json()["detail"]
+
+
+def test_integration_auto_refresh(env):
+    c, db, url, fp = env
+    from datetime import timedelta
+    from app import api_integrations as ai
+    from app.db import Integration, utcnow
+    login(c, "ida", "idapass12")
+    iid = next(i["id"] for i in c.get("/api/integrations").json() if i["name"] == "PL")
+    fp.DB["tags"].append({"id": 77, "name": "Neu in Paperless", "document_count": 0})
+    try:
+        # frisch abgeglichen → nichts passiert
+        with db.SessionLocal() as s:
+            s.get(Integration, iid).synced_at = utcnow()
+            s.commit()
+        ai._last_try.clear()
+        r = c.post("/api/integrations/refresh?max_age=300").json()
+        tags = next(i for i in r if i["id"] == iid)["objects"]["tags"]
+        assert all(t["id"] != 77 for t in tags)
+        # älter als 5 Minuten → Abgleich holt den neuen Tag
+        with db.SessionLocal() as s:
+            s.get(Integration, iid).synced_at = utcnow() - timedelta(minutes=6)
+            s.commit()
+        r = c.post("/api/integrations/refresh?max_age=300").json()
+        assert any(t["id"] == 77 for t in next(i for i in r if i["id"] == iid)["objects"]["tags"])
+        # Hintergrund: gleich danach nicht schon wieder
+        with db.SessionLocal() as s:
+            items = list(s.query(Integration).filter_by(id=iid))
+            assert ai.refresh_stale(s, items, 15 * 60) == []
+    finally:
+        fp.DB["tags"] = [t for t in fp.DB["tags"] if t["id"] != 77]

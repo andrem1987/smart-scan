@@ -139,6 +139,7 @@ API-Dokumentation: `http://<host>:8080/api/docs`.
 | `PUBLIC_URL` | Controller | – | öffentliche Adresse hinter einem Reverse-Proxy, z. B. `https://scan.example.de` – für Passkeys und die OIDC-Rücksprungadresse |
 | `AUTH_DISABLED` | Controller | false | Login abschalten (nur hinter authentifizierendem Proxy) |
 | `RETENTION_DAYS` | Controller | 14 | Rohdaten-Aufbewahrung |
+| `INTEGRATION_SYNC_MINUTES` | Controller | 15 | Integrationen (z. B. Paperless) im Hintergrund abgleichen, 0 = aus |
 | `DELIVERY_WORKERS` | Controller | 2 | parallele Ablagen in Speicherziele |
 | `DELIVERY_RETRIES` | Controller | 3 | Versuche je Datei und Ziel (mit wachsender Pause) |
 | `CONTROLLER_URL` | Agent, Processor | http://controller:8080 | Adresse des Controllers |
