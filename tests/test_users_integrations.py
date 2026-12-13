@@ -177,14 +177,25 @@ def test_paperless_error_messages_and_version_negotiation(env):
     pl._API_VERSION.clear()
     try:
         r = pl.request(cfg, "GET", "/api/tags/", what="Tags")
-        assert r.status_code == 200 and pl._API_VERSION[url + ""] == 7   # min(9, X-Api-Version 7)
+        assert r.status_code == 200 and pl._API_VERSION[url] == 9
         login(c, "ida", "idapass12")
         assert c.post("/api/integrations/test", json={"type": "paperless", "config": cfg}).status_code == 200
     finally:
         fp.MIN_VERSION = None
         pl._API_VERSION.clear()
 
-    def err(cfg_, path="/api/"):
+    # Paperless-ngx 3.x: API-Wurzel antwortet immer 406, ohne Version gilt Version 10
+    fp.V3 = True
+    try:
+        t = c.post("/api/integrations/test", json={"type": "paperless", "config": cfg})
+        assert t.status_code == 200, t.text
+        assert t.json()["meta"]["user"] == "andre" and not pl._API_VERSION
+        from smartscan_common.targets import TARGETS
+        assert "Token gültig" in TARGETS["paperless"].test(cfg)
+    finally:
+        fp.V3 = False
+
+    def err(cfg_, path="/api/ui_settings/"):
         with pytest.raises(pl.PaperlessError) as e:
             pl.json_of(pl.request(cfg_, "GET", path, what="Verbindungstest"), "Verbindungstest")
         return str(e.value)

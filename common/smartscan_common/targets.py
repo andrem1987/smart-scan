@@ -462,7 +462,7 @@ class PaperlessTarget(Target):
     def test(self, cfg):
         from . import paperless_api as pl
         try:
-            r = pl.request(cfg, "GET", "/api/", what="Verbindungstest")
+            r = pl.request(cfg, "GET", pl.PROBE, what="Verbindungstest")
             pl.json_of(r, "Verbindungstest")
         except pl.PaperlessError as exc:
             raise TargetError(str(exc)) from None

@@ -13,6 +13,7 @@ class PaperlessError(Exception):
 
 _MAX_API_VERSION = 12            # höchste API-Version, die beim Aushandeln probiert wird
 _API_VERSION: dict[str, int] = {}  # Basis-URL → ausgehandelte Version (nur nach HTTP 406)
+PROBE = "/api/ui_settings/"      # braucht nur ein gültiges Token, keine weiteren Rechte
 LABEL = {"/api/correspondents/": "Korrespondenten", "/api/document_types/": "Dokumenttypen", "/api/tags/": "Tags"}
 
 _STATUS_HINT = {
@@ -25,8 +26,8 @@ _STATUS_HINT = {
          "Unterpfad (z. B. https://server.de/paperless).",
     405: "Methode nicht erlaubt – die URL zeigt vermutlich nicht direkt auf Paperless (Weiterleitung oder falscher "
          "Unterpfad).",
-    406: "Paperless akzeptiert die angefragte API-Version nicht, und es konnte keine passende Version ausgehandelt "
-         "werden. Ist die Paperless-Version sehr alt oder sehr neu?",
+    406: "Paperless lehnt den Accept-Header bzw. die API-Version ab, und keine der Versionen 1–%d wurde akzeptiert. "
+         "Steht ein Reverse-Proxy davor, der Header verändert?" % _MAX_API_VERSION,
     408: "Zeitüberschreitung auf dem Server.",
     413: "Die Datei ist zu groß für Paperless bzw. den Reverse-Proxy davor (z. B. client_max_body_size bei nginx).",
     415: "Dateityp wird von Paperless nicht unterstützt.",
@@ -94,6 +95,11 @@ def url(cfg, path):
         raise PaperlessError("Die URL muss mit http:// oder https:// beginnen")
     return base + path
 
+def api_version(cfg):
+    """Ausgehandelte API-Version (None = Paperless-Standard)."""
+    return _API_VERSION.get(url(cfg, ""))
+
+
 def request(cfg, method, path, optional=False, what="", **kw):
     """optional=True: Antwort ungeprüft zurückgeben (Endpunkte, die nur Admins sehen o. Ä.).
     Sonst führt jede Antwort außer 2xx zu einer verständlichen Fehlermeldung."""
@@ -101,7 +107,8 @@ def request(cfg, method, path, optional=False, what="", **kw):
     r = _send(cfg, method, path, _API_VERSION.get(base), **kw)
     if r.status_code == 406 and base not in _API_VERSION:
         # Paperless lehnt die (fehlende) API-Version ab → unterstützte Version aushandeln
-        ver = _negotiate(cfg)
+        hv = r.headers.get("X-Api-Version", "")
+        ver = _negotiate(cfg, int(hv) if hv.isdigit() else None)
         if ver:
             r = _send(cfg, method, path, ver, **kw)
     if optional or r.status_code < 300:
@@ -142,16 +149,17 @@ def _send(cfg, method, path, version, **kw):
     except requests.RequestException as exc:
         raise PaperlessError(f"Anfrage an Paperless fehlgeschlagen: {_short(exc)}")
 
-def _negotiate(cfg):
-    """Höchste API-Version suchen, die Paperless akzeptiert (Header X-Api-Version oder Probieren)."""
+def _negotiate(cfg, first=None):
+    """API-Version suchen, die Paperless akzeptiert. Geprüft wird an PROBE – nicht an /api/, denn die
+    API-Wurzel beantwortet ab Paperless-ngx 3.x jede Anfrage mit 406, obwohl die Endpunkte funktionieren."""
     base = url(cfg, "")
-    for ver in range(_MAX_API_VERSION, 0, -1):
-        r = _send(cfg, "GET", "/api/", ver)
+    order = ([first] if first else []) + [v for v in range(_MAX_API_VERSION, 0, -1) if v != first]
+    for ver in order:
+        r = _send(cfg, "GET", PROBE, ver)
         if r.status_code == 406:
             continue
         if r.status_code < 300:
-            hv = r.headers.get("X-Api-Version", "")
-            _API_VERSION[base] = ver if not hv.isdigit() else min(ver, int(hv))
-            return _API_VERSION[base]
+            _API_VERSION[base] = ver
+            return ver
         return None                                  # anderer Fehler → normale Fehlermeldung
     return None

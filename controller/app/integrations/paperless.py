@@ -75,13 +75,15 @@ class Paperless(Integration):
 
     # ------------------------------------------------------------ Test
     def test(self, cfg):
-        r = self._req(cfg, "GET", "/api/", what="Verbindungstest")
-        self._json(r, "Verbindungstest")
-        meta = {"url": cfg["url"].rstrip("/"), "version": r.headers.get("X-Version", ""),
-                "api_version": r.headers.get("X-Api-Version", "")}
-        ui = self._req(cfg, "GET", "/api/ui_settings/", optional=True)
-        if ui.status_code == 200:
-            u = ui.json().get("user") or {}
+        # Nicht /api/ (API-Wurzel) – die antwortet ab Paperless-ngx 3.x mit 406
+        ui = self._req(cfg, "GET", pl.PROBE, what="Verbindungstest")
+        d = self._json(ui, "Verbindungstest")
+        meta = {"url": cfg["url"].rstrip("/"), "version": ui.headers.get("X-Version", ""),
+                "api_version": ui.headers.get("X-Api-Version", "")}
+        if pl.api_version(cfg):
+            meta["api_version_used"] = pl.api_version(cfg)
+        if isinstance(d, dict):
+            u = d.get("user") or {}
             meta["user"] = u.get("username", "")
             meta["user_name"] = " ".join(x for x in (u.get("first_name"), u.get("last_name")) if x)
             meta["is_superuser"] = bool(u.get("is_superuser"))
