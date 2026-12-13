@@ -152,9 +152,8 @@ class Viewer:
         return self.role == "admin"
 
     def can_see_job(self, job_user_id) -> bool:
-        # Tasten-Scans (ohne Benutzer) sehen alle, sonst nur eigene – auch Admins.
-        # Nur ohne Anmeldung (AUTH_DISABLED, anonymer Zugang) ist alles sichtbar.
-        return self.id is None or job_user_id is None or job_user_id == self.id
+        # Tasten-Scans (ohne Benutzer) sehen alle, sonst nur eigene – Admins sehen alles
+        return self.is_admin or job_user_id is None or job_user_id == self.id
 
 
 ANON = Viewer(None, "anonymous", "admin")

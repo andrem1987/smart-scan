@@ -376,7 +376,7 @@ Beim allerersten Start legt der Controller den Admin aus `ADMIN_USER`/`ADMIN_PAS
 | | Benutzer | Admin |
 |---|---|---|
 | Scannen (Kacheln), eigenes Dashboard | ✓ | ✓ |
-| Jobs | eigene + Tastenscans | eigene + Tastenscans |
+| Jobs | eigene + Tastenscans | alle |
 | Standardprofile | nutzen | anlegen, ändern |
 | Integrationen und Integrationsprofile | eigene | eigene |
 | Scanner, Speicherziele, System, Benutzer | – | ✓ |

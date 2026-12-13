@@ -706,7 +706,7 @@ def _visible_job(s: Session, job_id: str, viewer: Viewer) -> Job:
 def list_jobs(limit: int = 50, state: str | None = None, scanner_id: int | None = None,
               viewer: Viewer = Depends(current_user), s: Session = Depends(db.get_session)):
     q = select(Job).order_by(Job.created_at.desc()).limit(min(limit, 500))
-    if viewer.id is not None:
+    if not viewer.is_admin:
         q = q.where((Job.user_id.is_(None)) | (Job.user_id == viewer.id))
     if state == "active":
         q = q.where(Job.state.in_(ACTIVE_STATES + ("delivering",)))
