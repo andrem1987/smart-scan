@@ -715,8 +715,9 @@ function app() {
       if (!sc.enabled) return 'Scanner ist deaktiviert';
       return this.scannerReady(sc) ? '' : 'Scanner nicht bereit: ' + sc.status.label;
     },
-    spLabel(t) {
-      const sc = this.scannerById(t.config.scanner_id);
+    spLabel(t) { return this.scannerShortLabel(this.scannerById(t.config.scanner_id)); },
+    // Kurzer Scannerstatus für Kacheln: „Name · aus“
+    scannerShortLabel(sc) {
       if (!sc) return 'Scanner fehlt';
       const short = { ready: 'bereit', standby: 'Standby', busy: 'scannt …', off: 'aus', unknown: 'Agent offline', error: 'Fehler', checking: 'wird geprüft …', moved: 'anderer Agent' }[sc.status.state] || '';
       return `${sc.name} · ${short}`;

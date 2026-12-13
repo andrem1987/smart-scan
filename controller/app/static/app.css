@@ -833,8 +833,9 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; font-weight: 550; }
 .it-scsel option { color: var(--ink); background: var(--surface); }
 
 .it-body { display: grid; gap: 8px; padding: 12px; }
-.tile[data-w="3"] .it-body, .tile[data-w="4"] .it-body { grid-template-columns: 1fr 1fr; }
-.tile[data-w="3"] .it-combo:has(.it-multi), .tile[data-w="4"] .it-combo:has(.it-multi), .tile[data-w="3"] .it-reset, .tile[data-w="4"] .it-reset { grid-column: 1 / -1; }
+/* Nebeneinander nur, wenn jedes Feld wirklich Platz hat – sonst eine Zeile je Feld */
+.it-body { grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); }
+.it-combo:has(.it-multi), .it-reset { grid-column: 1 / -1; }
 /* Feld + „+“ als ein Baustein */
 .it-combo { position: relative; display: flex; align-items: stretch; min-height: 52px; border-radius: 14px; background: var(--surface-2);
   border: 1px solid var(--line); transition: border-color .15s, box-shadow .15s, background .15s; min-width: 0; }
@@ -843,7 +844,7 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; font-weight: 550; }
 .it-ico { display: grid; place-items: center; width: 42px; flex: none; color: var(--ink-3, var(--ink-2)); }
 .it-combo.set .it-ico { color: color-mix(in srgb, var(--tc) 55%, var(--ink)); }
 .it-ico svg { width: 18px; height: 18px; }
-.it-sel { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; padding: 6px 30px 6px 0; cursor: pointer; }
+.it-sel { position: relative; flex: 1; min-width: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: center; padding: 6px 30px 6px 0; cursor: pointer; }
 .it-sel small { font-size: .68rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-2); line-height: 1.1; pointer-events: none; }
 .it-sel select { appearance: none; -webkit-appearance: none; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 16px; font-weight: 600;
   padding: 2px 0 0; margin: 0; width: 100%; min-width: 0; text-overflow: ellipsis; cursor: pointer; outline: none; }

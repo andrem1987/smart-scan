@@ -249,10 +249,10 @@
                       <span class="dot"></span>
                       <template x-if="tileScanners(t).length > 1 && !t.config.scanner_id">
                         <select class="it-scsel" :disabled="editMode" @pointerdown.stop @change="st.sc = +$event.target.value" title="Scanner wählen">
-                          <template x-for="sc in tileScanners(t)" :key="sc.id"><option :value="sc.id" x-text="sc.name + ' · ' + sc.status.label" :selected="tileScanner(t) && sc.id === tileScanner(t).id"></option></template>
+                          <template x-for="sc in tileScanners(t)" :key="sc.id"><option :value="sc.id" x-text="scannerShortLabel(sc)" :selected="tileScanner(t) && sc.id === tileScanner(t).id"></option></template>
                         </select>
                       </template>
-                      <span x-show="tileScanners(t).length <= 1 || t.config.scanner_id" x-text="tileScanner(t) ? tileScanner(t).name + ' · ' + tileScanner(t).status.label : 'kein Scanner'"></span>
+                      <span x-show="tileScanners(t).length <= 1 || t.config.scanner_id" x-text="scannerShortLabel(tileScanner(t))"></span>
                     </div>
                   </div>
                   <!-- Auswahl: Feld und „+“ bilden eine Einheit -->
