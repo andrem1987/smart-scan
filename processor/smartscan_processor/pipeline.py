@@ -19,7 +19,7 @@ from smartscan_common import naming, targets
 from smartscan_common.client import ControllerClient
 from smartscan_common.logship import job_context
 
-from . import deskew
+from . import colormode, deskew
 from .holes import remove_holes
 from .blank import ALGO_VERSION, BlankParams, analyze, ocr_has_text
 
@@ -171,6 +171,9 @@ class Pipeline:
             self.progress("pdf", 100 * (n - 1) / len(docs), f"Dokument {n}/{len(docs)}: Bilder aufbereiten")
             self._fallback_deskew = False
             imgs = [self._prepare_image(p, color, dpi, proc) for p in doc]
+            if color == "auto":
+                modes = [p.get("auto_color", {}).get("mode", "color") for p in doc]
+                self.progress("pdf", 100 * (n - 1) / len(docs), "Farbmodus automatisch – " + colormode.summary(modes))
             skews = [f"S.{i}: {p['skew']['angle']:+.2f}°" + (" (Rückseite übernommen)" if "Vorderseite" in p['skew']['reason'] else "")
                      for i, p in enumerate(doc, start=1) if p.get("skew", {}).get("applied")]
             if skews:
@@ -183,7 +186,8 @@ class Pipeline:
                 fh.write(img2pdf.convert(imgs, layout_fun=img2pdf.default_layout_fun))
             final = os.path.join(self.work, f"doc{n}.pdf")
             sidecar = os.path.join(self.work, f"doc{n}.txt") if need_text else None
-            ran_ocr = proc.get("ocr", True) or proc.get("deskew") or proc.get("rotate")
+            ran_ocr = (proc.get("ocr", True) or proc.get("deskew") or proc.get("rotate")
+                       or compression(proc)["level"] != "normal")   # ocrmypdf optimiert/komprimiert auch
             if ran_ocr:
                 self.progress("ocr", 100 * (n - 1) / len(docs), f"Dokument {n}/{len(docs)}: OCR läuft")
                 self._ocrmypdf(raw_pdf, final, proc, sidecar)
@@ -324,13 +328,21 @@ class Pipeline:
                 p["holes_removed"] = len(found)
                 log.info("Job %s, Seite %s: %d Lochung(en) entfernt %s", self.jid[:8], p["index"], len(found),
                          [(h["edge_mm"], h["circles"]) for h in found])
-        if img.ndim == 3 and color == "color" and proc.get("white_balance", True):
+        if img.ndim == 3 and color in ("color", "auto") and proc.get("white_balance", True):
             img, paper_rgb = white_balance(img)
             if paper_rgb:
                 log.info("Job %s, Seite %s: Weißabgleich, Papier war RGB %s", self.jid[:8], p["index"], paper_rgb)
                 p["white_balance"] = paper_rgb
-        if color in ("color", "gray") and proc.get("background", "normal") not in ("aus", "", None, False):
+        if color in ("color", "gray", "auto") and proc.get("background", "normal") not in ("aus", "", None, False):
             img = lift_background(img, proc.get("background", "normal"))
+        if color == "auto":
+            # Je Seite: Farbe nur, wo sie gebraucht wird – sonst Graustufen oder S/W (viel kleiner)
+            mode, m = colormode.classify(img, dpi, allow_gray=proc.get("auto_gray", True))
+            p["auto_color"] = dict(m, mode=mode)
+            log.info("Job %s, Seite %s: Farbmodus automatisch → %s %s", self.jid[:8], p["index"], mode, m)
+            color = mode
+            if mode != "color" and img.ndim == 3:
+                img = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
         if proc.get("deskew", True):
             # Eigene Schräglagen-Korrektur vor OCR (vor dem Zuschnitt: die Überlänge gibt Spielraum)
             if self._deskewer is None:
@@ -343,7 +355,8 @@ class Pipeline:
         if scan.get("paper") in PAPER_HEIGHT_MM and scan.get("fit_format", True):
             img = trim_bottom(img, dpi, PAPER_HEIGHT_MM[scan["paper"]], max_pad_mm=8 + edge.get("bottom_mm", 0))
         out_base = os.path.join(self.work, f"page_{p['index']:04d}")
-        q = int(proc.get("jpeg_quality") or 80)
+        comp = compression(proc)
+        q = comp["jpeg_quality"]
         is_bilevel = img.ndim == 2 and len(np.unique(img[::17, ::17])) <= 2
         # lineart/halftone liefert der Scanner schon als S/W; konnte er das nicht (Ersatzmodus Graustufen/Farbe),
         # wird hier binarisiert – das Ergebnis bleibt S/W wie im Profil gewünscht
@@ -354,18 +367,26 @@ class Pipeline:
         elif is_bilevel:
             path = out_base + ".png"
             Image.fromarray(img).convert("1").save(path, dpi=(dpi, dpi))
-        elif color == "gray" or img.ndim == 2:
-            g = img if img.ndim == 2 else cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-            path = out_base + ".jpg"
-            Image.fromarray(g).save(path, quality=q, dpi=(dpi, dpi))
         else:
+            # Farb-/Graustufenseiten: bei „minimal“ auf höchstens 200 dpi verkleinern (Seitengröße bleibt)
+            out_dpi = dpi
+            if comp["max_dpi"] and dpi > comp["max_dpi"]:
+                out_dpi = comp["max_dpi"]
+                img = cv2.resize(img, None, fx=out_dpi / dpi, fy=out_dpi / dpi, interpolation=cv2.INTER_AREA)
             path = out_base + ".jpg"
-            Image.fromarray(cv2.cvtColor(img, cv2.COLOR_BGR2RGB)).save(path, quality=q, dpi=(dpi, dpi))
+            if color == "gray" or img.ndim == 2:
+                g = img if img.ndim == 2 else cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+                Image.fromarray(g).save(path, quality=q, dpi=(out_dpi, out_dpi))
+            else:
+                Image.fromarray(cv2.cvtColor(img, cv2.COLOR_BGR2RGB)).save(path, quality=q, dpi=(out_dpi, out_dpi))
         return path
 
     def _ocrmypdf(self, src, dst, proc, sidecar=None):
+        comp = compression(proc)
         cmd = ["ocrmypdf", "--jobs", str(self.ocr_jobs), "--output-type", "pdfa" if proc.get("pdfa", True) else "pdf",
-               "--optimize", str(int(proc.get("optimize", 1)))]
+               "--optimize", str(comp["optimize"])]
+        if comp["level"] != "normal":
+            cmd += ["--jpeg-quality", str(comp["jpeg_quality"]), "--png-quality", str(comp["jpeg_quality"])]
         if proc.get("ocr", True):
             cmd += ["-l", proc.get("languages") or "deu+eng"]
         else:
@@ -386,6 +407,23 @@ class Pipeline:
 
 
 EXPORT_FORMATS = ("pdf", "tiff", "jpg", "png", "txt")
+# Dateigröße: normal = wie im Profil (verlustfrei optimiert, S/W als JBIG2);
+# klein/minimal = stärkere JPEG-Kompression und Quantisierung, minimal rechnet Farb-/Graustufenseiten
+# zusätzlich auf 200 dpi herunter. S/W-Seiten bleiben immer verlustfrei (kein „lossy JBIG2“ –
+# das kann Ziffern vertauschen).
+COMPRESSION = {
+    "klein": {"optimize": 2, "jpeg_quality": 65, "max_dpi": None},
+    "minimal": {"optimize": 3, "jpeg_quality": 50, "max_dpi": 200},
+}
+
+
+def compression(proc: dict) -> dict:
+    c = COMPRESSION.get(proc.get("compression") or "normal")
+    q = int(proc.get("jpeg_quality") or 80)
+    if not c:
+        return {"level": "normal", "optimize": int(proc.get("optimize", 1)), "jpeg_quality": q, "max_dpi": None}
+    return {"level": proc["compression"], "optimize": c["optimize"], "jpeg_quality": min(q, c["jpeg_quality"]),
+            "max_dpi": c["max_dpi"]}
 PAPER_HEIGHT_MM = {"A4": 297, "A5": 210, "A6": 148, "Letter": 279.4, "Legal": 355.6}
 
 

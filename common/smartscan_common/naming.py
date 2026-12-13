@@ -35,7 +35,7 @@ VARIABLES = [
     ("source", "Auslöser: web, taste, offline", "Scan"),
     ("button", "Taste: scan, email …", "Scan"),
     ("function", "Funktionsnummer am Display", "Scan"),
-    ("color", "Farbmodus: sw, grau, farbe", "Scan"),
+    ("color", "Farbmodus: sw, grau, farbe, auto", "Scan"),
     ("dpi", "Auflösung 300", "Scan"),
     ("title", "erste Textzeile laut OCR", "Dokument"),
     ("pages", "Seitenzahl des Dokuments", "Dokument"),
@@ -45,7 +45,7 @@ VARIABLES = [
     ("job", "Job-ID (8 Zeichen)", "Dokument"),
 ]
 
-COLOR_NAMES = {"bw": "sw", "gray": "grau", "color": "farbe", "lineart": "sw", "halftone": "raster"}
+COLOR_NAMES = {"bw": "sw", "gray": "grau", "color": "farbe", "auto": "auto", "lineart": "sw", "halftone": "raster"}
 SOURCE_NAMES = {"web": "web", "button": "taste", "button-offline": "offline", "upload": "upload"}
 
 

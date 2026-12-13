@@ -21,7 +21,7 @@ import copy
 
 DEFAULT_SETTINGS = {
     "scan": {
-        "color": "bw",              # bw | gray | color | lineart | halftone
+        "color": "bw",              # bw | gray | color | auto | lineart | halftone
         "resolution": 300,
         "duplex": "auto",           # simplex | duplex | auto
         "paper": "A4",              # A4 | A5 | A6 | Letter | Legal | auto
@@ -62,6 +62,8 @@ DEFAULT_SETTINGS = {
         "pdfa": True,
         "optimize": 1,
         "jpeg_quality": 80,
+        "compression": "normal",    # Dateigröße: normal | klein | minimal
+        "auto_gray": True,          # Farbmodus automatisch: Graustufen-Seiten zulassen (sonst nur Farbe/S/W)
         "split": "none",            # none | blank_sheet
     },
     "output": {
@@ -94,13 +96,16 @@ def normalize(settings: dict) -> dict:
     sc["extra_length_mm"] = max(0.0, min(50.0, float(sc.get("extra_length_mm") if sc.get("extra_length_mm") not in (None, "") else 10)))
     sc["auto_length"] = bool(sc.get("auto_length", True))
     sc["fit_format"] = bool(sc.get("fit_format", True))
+    if s["processing"].get("compression") not in ("normal", "klein", "minimal"):
+        s["processing"]["compression"] = "normal"
+    s["processing"]["auto_gray"] = bool(s["processing"].get("auto_gray", True))
     if s["processing"].get("background") not in ("aus", "leicht", "normal", "stark"):
         s["processing"]["background"] = "normal"
     if not isinstance(s.get("preset"), str) or not s.get("preset"):
         s.pop("preset", None)
     for k in ("brightness", "contrast"):
         sc[k] = max(-127, min(127, int(sc.get(k) or 0)))
-    if sc["color"] not in ("bw", "gray", "color", "lineart", "halftone"):
+    if sc["color"] not in ("bw", "gray", "color", "auto", "lineart", "halftone"):
         raise ValueError("Ungültiger Farbmodus")
     if sc["duplex"] not in ("simplex", "duplex", "auto"):
         raise ValueError("Ungültiger Duplex-Modus")
@@ -132,6 +137,10 @@ def presets() -> list[dict]:
           scan={"color": "color"}),
         p("Graustufen", "Graustufen, Rückseite automatisch erkennen (bisher Funktion 3).",
           scan={"color": "gray"}),
+        p("Automatisch (kleinste Datei)",
+          "Scannt in Farbe und entscheidet je Seite: Farbe nur, wo wirklich Farbe ist (Logo, Stempel, Textmarker, "
+          "Foto), sonst Graustufen oder Schwarz/Weiß. Dazu kleine Dateigröße – ideal für gemischte Stapel.",
+          scan={"color": "auto"}, processing={"compression": "klein"}),
         p("DMS-Archiv",
           "Für die Ablage im Dokumentenmanagement (z. B. Paperless-ngx): Graustufen 300 dpi, durchsuchbares PDF/A, "
           "verlustfreie Optimierung, Rückseiten erkennen mit hoher Empfindlichkeit (im Zweifel behalten), "

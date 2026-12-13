@@ -367,6 +367,26 @@ Auf dem Handy lässt sich die Weboberfläche über „Zum Startbildschirm hinzuf
 
 ---
 
+### Farbmodus automatisch und Dateigröße
+
+Im Profil-Wizard unter *Scannen* gibt es den Farbmodus **Automatisch (je Seite)** (Vorlage „Automatisch (kleinste Datei)“). Der Scanner scannt in Farbe; der Processor prüft jede Seite nach Weißabgleich und Hintergrundaufhellung:
+
+- **Farbe**, wenn nennenswerte farbige Flächen da sind – Logo, Stempel, Textmarker, Foto, auch eine Unterschrift in blauer Tinte. Farbsäume an schwarzer Schrift zählen nicht.
+- **Graustufen**, wenn größere Flächen mit Mitteltönen vorkommen – S/W-Foto, graue Hinterlegung, Bleistift. Abschaltbar unter *Bild* → *Graustufen zulassen*; dann gibt es nur Farbe oder S/W.
+- sonst **Schwarz/Weiß** – reine Textseiten, die dann als JBIG2 nur noch einen Bruchteil groß sind.
+
+Im Job-Protokoll steht, wie entschieden wurde, z. B. „Farbmodus automatisch – S. 1 Farbe, S. 2–4 S/W“.
+
+Unter *OCR & Formate* → **Dateigröße**:
+
+| Stufe | Wirkung |
+|---|---|
+| Normal | verlustfrei optimiert, S/W als JBIG2; Optimierung und JPEG-Qualität wie eingestellt |
+| Klein | Farb-/Graustufenseiten mit JPEG-Qualität 65 und Quantisierung – am Bildschirm kaum ein Unterschied |
+| Minimal | zusätzlich Farb-/Graustufenseiten auf 200 dpi, JPEG-Qualität 50 – für Archiv und Mailversand |
+
+S/W-Seiten bleiben in jeder Stufe verlustfrei – bewusst ohne „verlustbehaftetes JBIG2“, das ähnlich aussehende Ziffern vertauschen kann.
+
 ## Benutzer, Anmeldung und Integrationen
 
 ### Benutzer und Rollen

@@ -11,14 +11,16 @@ MODE_ALIASES = {
     "bw": ["Gray", "Grayscale", "Gray[8]", "True Gray"],      # S/W: Graustufen scannen, Processor binarisiert
     "gray": ["Gray", "Grayscale", "Gray[8]", "True Gray"],
     "color": ["Color", "24bit Color", "Color[24]"],
+    "auto": ["Color", "24bit Color", "Color[24]"],      # automatisch: in Farbe scannen, Processor entscheidet je Seite
     "lineart": ["Lineart", "Binary", "Black & White", "Lineart[1]"],
     "halftone": ["Halftone", "Dithered"],
 }
 # Kann ein Scanner einen Farbmodus nicht, wird ersatzweise so gescannt – der Processor macht daraus
 # das gewünschte Ergebnis (Graustufen → S/W per Binarisierung, Farbe → Graustufen).
 MODE_FALLBACK = {"lineart": ["bw", "color"], "halftone": ["bw", "color"], "bw": ["color"],
-                 "gray": ["color"], "color": ["gray"]}
+                 "gray": ["color"], "color": ["gray"], "auto": ["gray"]}
 MODE_LABEL = {"bw": "Graustufen (S/W macht der Processor)", "gray": "Graustufen", "color": "Farbe",
+              "auto": "Farbe (Farbmodus je Seite automatisch)",
               "lineart": "Lineart", "halftone": "Halbton"}
 # Optionen, die der Treiber nur in einem bestimmten Farbmodus freischaltet. In anderen Modi
 # meldet SANE sie als inaktiv, und scanimage bricht beim Setzen ab („attempted to set inactive option“).

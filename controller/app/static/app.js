@@ -10,9 +10,16 @@ const STEP_LABELS = {
   download: 'Seiten laden', analyse: 'Leerseiten-Erkennung', pdf: 'PDF erstellen', ocr: 'OCR',
   delivery: 'Ablage', done: 'Abgeschlossen', retention: 'Aufbewahrung',
 };
-const COLOR_LABELS = { bw: 'Schwarz/Weiß (empfohlen für Text)', gray: 'Graustufen', color: 'Farbe',
+const COLOR_LABELS = { auto: 'Automatisch (je Seite)', bw: 'Schwarz/Weiß (empfohlen für Text)', gray: 'Graustufen', color: 'Farbe',
   lineart: 'Hardware-Lineart (Scanner binarisiert)', halftone: 'Halbton (Raster)' };
+const COMPRESSION_LABELS = { normal: 'Normal', klein: 'Klein', minimal: 'Minimal' };
+const COMPRESSION_HINTS = {
+  normal: 'Verlustfrei optimiert, S/W-Seiten als JBIG2. JPEG-Qualität wie eingestellt.',
+  klein: 'Farb- und Graustufenseiten stärker komprimiert (JPEG-Qualität 65). Am Bildschirm kaum Unterschied.',
+  minimal: 'Zusätzlich Farb-/Graustufenseiten auf 200 dpi (JPEG 50). Für Archiv und Mailversand; Fotos verlieren Details.',
+};
 const COLOR_HINTS = {
+  auto: 'Scannt in Farbe; je Seite Farbe nur bei Logo, Stempel, Textmarker oder Foto – sonst Graustufen oder S/W. Kleinste Dateien.',
   bw: 'Graustufen-Scan, der Processor wandelt in S/W um: beste OCR, kein Durchscheinen.',
   gray: 'Fotos, Bleistift, Stempel – Abstufungen bleiben erhalten.',
   color: 'Farbige Dokumente, Logos, Textmarker.',
@@ -228,7 +235,7 @@ function app() {
     jobs: [], job: null, profiles: [], targets: [], targetTypes: [], defaults: null, stats: {},
     toasts: [], buttonEvents: [], quick: {}, setup: null,
     jobFilter: '', overlayFor: {}, debugImages: 'pixelated', feedbackDays: 30,
-    STATE_LABELS, STEP_LABELS, COLOR_LABELS, COLOR_HINTS, FILENAME_TEMPLATES, DUPLEX_LABELS, NAV, TILE_COLORS, STATE_TINT, EXPORT_FORMATS, ic,
+    STATE_LABELS, STEP_LABELS, COLOR_LABELS, COLOR_HINTS, COMPRESSION_LABELS, COMPRESSION_HINTS, FILENAME_TEMPLATES, DUPLEX_LABELS, NAV, TILE_COLORS, STATE_TINT, EXPORT_FORMATS, ic,
     appsOpen: false, userOpen: false, theme: 'auto', zoomSrc: null,
     sw: null, pw: null, tf: null,   // Wizards: Scanner, Profil, Speicherziel
     es: null,
@@ -1781,8 +1788,8 @@ function app() {
     pwReview() {
       const s = this.pw.data.settings, pr = s.processing;
       const img = [pr.deskew && 'ausrichten', pr.rotate && 'drehen', pr.holes && 'Lochungen entfernen', pr.edges && 'Ränder',
-        pr.clean && 'unpaper', s.scan.color === 'color' && pr.white_balance && 'Weißabgleich',
-        ['color', 'gray'].includes(s.scan.color) && pr.background !== 'aus' && `Hintergrund ${pr.background}`].filter(Boolean);
+        pr.clean && 'unpaper', ['color', 'auto'].includes(s.scan.color) && pr.white_balance && 'Weißabgleich',
+        ['color', 'gray', 'auto'].includes(s.scan.color) && pr.background !== 'aus' && `Hintergrund ${pr.background}`].filter(Boolean);
       return [
         { step: 1, label: 'Art', value: this.pw.data.kind === 'integration' ? 'Integration: ' + ((this.pwIntegration() || {}).name || '–') : 'Standard' },
         { step: 1, label: 'Name', value: this.pw.data.name + (this.pw.data.description ? ' – ' + this.pw.data.description : '') },
@@ -1790,7 +1797,7 @@ function app() {
         { step: 2, label: 'Scannen', value: this.profileSummary(s) },
         { step: 3, label: 'Leerseiten', value: (this.pwNeedsBlank() ? 'Empfindlichkeit ' + s.blank.sensitivity : 'keine Erkennung') + (pr.split === 'blank_sheet' ? ' · Stapel aufteilen' : '') },
         { step: 4, label: 'Bild', value: img.join(', ') || 'unverändert' },
-        { step: 5, label: 'OCR & Formate', value: (pr.ocr ? 'OCR ' + pr.languages : 'ohne OCR') + ' · ' + s.output.formats.map(f => f.toUpperCase()).join(', ') + (pr.pdfa ? ' · PDF/A' : '') },
+        { step: 5, label: 'OCR & Formate', value: (pr.ocr ? 'OCR ' + pr.languages : 'ohne OCR') + ' · ' + s.output.formats.map(f => f.toUpperCase()).join(', ') + (pr.pdfa ? ' · PDF/A' : '') + ' · Dateigröße ' + (COMPRESSION_LABELS[pr.compression || 'normal'] || pr.compression) },
         { step: 6, label: 'Dateiname', value: this.pw.preview && this.pw.preview.ok ? this.previewFiles().join(', ') : s.output.filename },
         this.pw.data.kind === 'integration'
           ? { step: 7, label: 'Integration', value: ((this.pwIntegration() || {}).name || '–') + (this.pwDefaultsSummary() ? ' · Vorauswahl: ' + this.pwDefaultsSummary() : '') }
@@ -1992,6 +1999,7 @@ function app() {
         { auto: 'Rückseite autom.', duplex: 'beidseitig', simplex: 'einseitig' }[s.scan.duplex], s.scan.paper === 'auto' ? 'Auto-Länge' : s.scan.paper];
       if (s.processing.ocr) parts.push('OCR ' + s.processing.languages);
       if (s.processing.split === 'blank_sheet') parts.push('Trennblatt');
+      if (s.processing.compression && s.processing.compression !== 'normal') parts.push('Dateigröße ' + s.processing.compression);
       const f = (s.output && s.output.formats) || ['pdf'];
       if (f.length !== 1 || f[0] !== 'pdf') parts.push(f.map(x => x.toUpperCase()).join('+'));
       return parts.join(' · ');
