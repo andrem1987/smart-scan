@@ -25,12 +25,35 @@
     <div class="mark"><span class="logo" x-html="ic('scanner')"></span><span>smart-scan</span></div>
     <h1>Anmelden</h1>
     <p class="muted" style="margin-bottom:24px">Scanner, Profile und Scans verwalten.</p>
-    <form @submit.prevent="doLogin()">
-      <label class="field"><span>Benutzer</span><input class="input" x-model="login.username" autocomplete="username" autocapitalize="off"></label>
-      <label class="field"><span>Passwort</span><input class="input" type="password" x-model="login.password" autocomplete="current-password"></label>
-      <div class="notice err" x-show="login.error" x-text="login.error"></div>
-      <button class="btn primary block" type="submit" style="margin-top:8px">Anmelden</button>
-    </form>
+    <template x-if="login.step === 'password'">
+      <div>
+        <form @submit.prevent="doLogin()" x-show="authCfg.local_login">
+          <label class="field"><span>Benutzer</span><input class="input" x-model="login.username" autocomplete="username webauthn" autocapitalize="off"></label>
+          <label class="field"><span>Passwort</span><input class="input" type="password" x-model="login.password" autocomplete="current-password"></label>
+          <button class="btn primary block" type="submit" style="margin-top:8px" :disabled="login.busy">Anmelden</button>
+        </form>
+        <div class="login-alt" x-show="(authCfg.passkeys && passkeySupported()) || authCfg.oidc.enabled">
+          <div class="or" x-show="authCfg.local_login"><span>oder</span></div>
+          <button type="button" class="btn block" x-show="authCfg.passkeys && passkeySupported()" @click="passkeyLogin()"><span x-html="ic('key')" style="display:contents"></span>Mit Passkey anmelden</button>
+          <button type="button" class="btn block" x-show="authCfg.oidc.enabled" @click="oidcLogin()"><span x-html="ic('shield')" style="display:contents"></span><span x-text="'Anmelden mit ' + authCfg.oidc.label"></span></button>
+        </div>
+        <form @submit.prevent="doLogin()" x-show="!authCfg.local_login" class="admin-fallback">
+          <details><summary class="xs muted">Notzugang für Admins</summary>
+            <label class="field"><span>Benutzer</span><input class="input" x-model="login.username" autocomplete="username" autocapitalize="off"></label>
+            <label class="field"><span>Passwort</span><input class="input" type="password" x-model="login.password" autocomplete="current-password"></label>
+            <button class="btn block" type="submit">Anmelden</button></details>
+        </form>
+      </div>
+    </template>
+    <template x-if="login.step === 'totp'">
+      <form @submit.prevent="doLogin()">
+        <p class="small">Bitte den 6-stelligen Code aus deiner Authenticator-App eingeben – oder einen Wiederherstellungscode.</p>
+        <label class="field"><span>Code</span><input class="input otp" inputmode="numeric" autocomplete="one-time-code" maxlength="14" placeholder="123456" x-model="login.code"></label>
+        <button class="btn primary block" type="submit" :disabled="login.busy || !login.code">Bestätigen</button>
+        <button type="button" class="linkbtn small" style="margin-top:10px" @click="loginBack()">Zurück</button>
+      </form>
+    </template>
+    <div class="notice err" x-show="login.error" x-text="login.error" style="margin-top:12px"></div>
   </div></div>
 </template>
 
@@ -47,14 +70,14 @@
     <button type="button" class="head-act icon-only" x-show="route === 'dashboard' && !editMode" @click="startEdit()" title="Übersicht bearbeiten" aria-label="Übersicht bearbeiten"><span x-html="ic('layout')" style="display:contents"></span></button>
     <a class="head-act" href="#jobs" x-show="activeJobs().length" title="Laufende Scans"><span class="spin"></span><span x-text="activeJobs().length"></span><span class="ncg-l">laufend</span></a>
     <button type="button" class="avatar-btn" @click="userOpen = !userOpen; appsOpen = false" :aria-expanded="userOpen" aria-label="Menü">
-      <span class="avatar" x-text="(me.user || 'A').charAt(0).toUpperCase()"></span>
+      <span class="avatar" :class="{ adm: isAdmin() }" x-text="initials()"></span>
     </button>
   </header>
 
   <div class="pop-scrim" x-show="appsOpen || userOpen" @click="appsOpen = false; userOpen = false"></div>
   <div class="nc-pop nc-apps" x-show="appsOpen" x-cloak role="menu" @keydown.escape.window="appsOpen = false">
     <div class="nc-grid">
-      <template x-for="n in NAV" :key="n.id">
+      <template x-for="n in nav()" :key="n.id">
         <a class="nc-app" :href="'#' + n.id" :aria-current="cur().id === n.id ? 'page' : null" role="menuitem">
           <span class="nc-ti" :style="`--tc:${n.tint}`" x-html="ic(n.icon)"></span><span x-text="n.label"></span>
           <span class="cnt" x-show="n.id === 'jobs' && activeJobs().length" x-text="activeJobs().length"></span>
@@ -63,16 +86,18 @@
     </div>
   </div>
   <div class="nc-pop user-menu" x-show="userOpen" x-cloak role="menu" @keydown.escape.window="userOpen = false">
-    <div class="um-head"><span class="avatar" x-text="(me.user || 'A').charAt(0).toUpperCase()"></span>
-      <div><strong x-text="me.user"></strong><span x-text="'smart-scan ' + (me.version || '')"></span></div></div>
+    <div class="um-head"><span class="avatar" :class="{ adm: isAdmin() }" x-text="initials()"></span>
+      <div><strong x-text="meName()"></strong><span x-text="(isAdmin() ? 'Admin' : 'Benutzer') + ' · smart-scan ' + (me.version || '')"></span></div></div>
+    <a class="um-item" href="#account" x-show="!me.auth_disabled"><span x-html="ic('user')" style="display:contents"></span><span>Mein Konto</span></a>
+    <a class="um-item" href="#admin" x-show="isAdmin() && !me.auth_disabled"><span x-html="ic('shield')" style="display:contents"></span><span>Administration</span></a>
     <div class="um-item" style="cursor:default"><span x-html="ic('sun')" style="display:contents"></span><span>Darstellung</span>
       <span class="um-seg">
         <button type="button" :aria-pressed="theme === 'light'" @click="setTheme('light')" title="Hell" x-html="ic('sun')"></button>
         <button type="button" :aria-pressed="theme === 'auto'" @click="setTheme('auto')" title="Automatisch" x-html="ic('auto')"></button>
         <button type="button" :aria-pressed="theme === 'dark'" @click="setTheme('dark')" title="Dunkel" x-html="ic('moon')"></button>
       </span></div>
-    <a class="um-item" href="#system"><span x-html="ic('bug')" style="display:contents"></span><span>System &amp; Debug</span></a>
-    <a class="um-item" href="/api/docs" target="_blank"><span x-html="ic('doc')" style="display:contents"></span><span>API-Dokumentation</span></a>
+    <a class="um-item" href="#system" x-show="isAdmin()"><span x-html="ic('bug')" style="display:contents"></span><span>System &amp; Debug</span></a>
+    <a class="um-item" href="/api/docs" target="_blank" x-show="isAdmin()"><span x-html="ic('doc')" style="display:contents"></span><span>API-Dokumentation</span></a>
     <template x-if="!me.auth_disabled"><div><div class="um-sep"></div>
       <button class="um-item danger" @click="logout()"><span x-html="ic('logout')" style="display:contents"></span><span>Abmelden</span></button></div></template>
   </div>
@@ -116,9 +141,9 @@
       <template x-if="route === 'profiles'"><div class="nc-tools-left"><h1 class="with-info">Profile<button type="button" class="info-btn" aria-label="Info" x-html="ic('info')"></button><span class="tip-body" hidden><ul><li>Profile <b>ohne Einschränkung</b> erscheinen unter jedem Scanner.</li><li><b>„+ Profil“</b> in einer Gruppe legt ein Profil nur für diesen Scanner an.</li><li>Welche Taste welches Profil startet, wird am <b>Scanner</b> festgelegt.</li></ul></span></h1></div></template>
       <template x-if="route === 'profiles'">
         <div class="ncg">
-          <button class="ncg-btn" @click="presetsOpen = true" title="Vorlagen hinzufügen oder entfernen"><span x-html="ic('bolt')" style="display:contents"></span><span class="ncg-l">Vorlagen</span></button>
-          <button class="ncg-btn" @click="openExport()" :disabled="!profiles.length" title="Profile exportieren"><span x-html="ic('download')" style="display:contents"></span><span class="ncg-l">Export</span></button>
-          <button class="ncg-btn" @click="$refs.importFile.click()" title="Profile importieren"><span x-html="ic('upload')" style="display:contents"></span><span class="ncg-l">Import</span></button>
+          <button class="ncg-btn" x-show="isAdmin()" @click="presetsOpen = true" title="Vorlagen hinzufügen oder entfernen"><span x-html="ic('bolt')" style="display:contents"></span><span class="ncg-l">Vorlagen</span></button>
+          <button class="ncg-btn" x-show="isAdmin()" @click="openExport()" :disabled="!stdProfiles().length" title="Profile exportieren"><span x-html="ic('download')" style="display:contents"></span><span class="ncg-l">Export</span></button>
+          <button class="ncg-btn" x-show="isAdmin()" @click="$refs.importFile.click()" title="Profile importieren"><span x-html="ic('upload')" style="display:contents"></span><span class="ncg-l">Import</span></button>
           <button class="ncg-btn primary" @click="newProfileWizard()"><span x-html="ic('plus')" style="display:contents"></span><span>Profil</span></button>
         </div>
       </template>
@@ -127,6 +152,26 @@
         <div class="ncg"><button class="ncg-btn primary" @click="newTargetForm()"><span x-html="ic('plus')" style="display:contents"></span><span>Ziel</span></button></div>
       </template>
       <template x-if="route === 'system'"><div class="nc-tools-left"><h1>System &amp; Debug</h1></div></template>
+      <template x-if="route === 'integrations'"><div class="nc-tools-left"><h1 class="with-info">Integrationen<button type="button" class="info-btn" aria-label="Info" x-html="ic('info')"></button><span class="tip-body" hidden>Integrationen verbinden smart-scan mit anderen Systemen – <b>pro Benutzer</b>, mit deinen eigenen Zugangsdaten. Mehrere Verbindungen gleicher Art sind möglich (z. B. zwei Paperless-Instanzen).<ul><li>Objekte wie Korrespondenten, Dokumenttypen und Tags werden importiert.</li><li>Ein <b>Integrationsprofil</b> (unter „Profile“) nutzt eine Integration als Ziel.</li><li>Gescannt wird über die <b>Integrations-Kachel</b> auf der Übersicht.</li></ul></span></h1></div></template>
+      <template x-if="route === 'integrations'">
+        <div class="ncg"><button class="ncg-btn primary" @click="newIntegrationWizard()"><span x-html="ic('plus')" style="display:contents"></span><span>Integration</span></button></div>
+      </template>
+      <template x-if="route === 'integration'">
+        <div class="nc-tools-left"><a class="crumb" href="#integrations"><span x-html="ic('chevronLeft')" style="display:contents"></span>Integrationen</a>
+          <h1 x-text="integ ? integ.name : ''"></h1></div>
+      </template>
+      <template x-if="route === 'integration' && integ">
+        <div class="ncg">
+          <button class="ncg-btn" @click="syncIntegration(integ)" title="Objekte neu abgleichen"><span x-html="ic('refresh')" style="display:contents"></span><span class="ncg-l">Abgleichen</span></button>
+          <button class="ncg-btn" @click="newIntegrationWizard(integ)" title="Verbindung bearbeiten"><span x-html="ic('edit')" style="display:contents"></span><span class="ncg-l">Bearbeiten</span></button>
+          <button class="ncg-btn danger" @click="deleteIntegration(integ)" title="Löschen"><span x-html="ic('trash')" style="display:contents"></span></button>
+        </div>
+      </template>
+      <template x-if="route === 'account'"><div class="nc-tools-left"><h1>Mein Konto</h1></div></template>
+      <template x-if="route === 'admin'"><div class="nc-tools-left"><h1>Administration</h1></div></template>
+      <template x-if="route === 'admin' && adminTab === 'users'">
+        <div class="ncg"><button class="ncg-btn primary" @click="userForm()"><span x-html="ic('plus')" style="display:contents"></span><span>Benutzer</span></button></div>
+      </template>
     </div>
   </div>
 
@@ -186,6 +231,57 @@
             </button>
           </template>
 
+          <template x-if="t.type === 'integration'">
+            <div class="integ-tile">
+              <template x-if="tileIntegProfile(t) && tileIntegration(t)">
+                <div x-data="{ get p() { return tileIntegProfile(t) }, get ig() { return tileIntegration(t) }, get ty() { return integrationType(tileIntegration(t).type) }, get st() { return tileState(t) } }">
+                  <div class="tile-head"><span class="ico tint" :style="`--tc:${ty.color}; width:34px; height:34px`" x-html="ic(ty.icon)"></span>
+                    <div style="min-width:0; flex:1"><h2 x-text="t.config.title || p.name"></h2><div class="xs muted ellipsis" x-text="ig.name"></div></div></div>
+                  <div class="it-fields" @pointerdown.stop>
+                    <template x-for="f in ty.scan_fields" :key="f.key">
+                      <div class="it-field">
+                        <div class="it-lab"><span x-text="f.label"></span><button type="button" class="linkbtn xs" :disabled="editMode" @click="tileNewObject(t, f)"><span x-html="ic('plus')" style="display:contents"></span>Neu</button></div>
+                        <template x-if="!f.multi">
+                          <select class="input sm" :disabled="editMode" @change="st.values[f.key] = $event.target.value ? +$event.target.value : null">
+                            <option value="">– ohne –</option>
+                            <template x-for="o in integrationObjects(ig, f.kind)" :key="o.id"><option :value="o.id" x-text="o.name" :selected="st.values[f.key] === o.id"></option></template>
+                          </select>
+                        </template>
+                        <template x-if="f.multi">
+                          <div>
+                            <div class="chip-pick">
+                              <template x-for="id in (st.values[f.key] || [])" :key="id">
+                                <button type="button" class="tag-chip on" :disabled="editMode" :style="tagStyle(integrationObjects(ig, f.kind).find(o => o.id === id))" @click="tileToggleTag(t, f.key, id)" title="Entfernen">
+                                  <span x-text="(integrationObjects(ig, f.kind).find(o => o.id === id) || { name: '#' + id }).name"></span><span x-html="ic('x')" style="display:contents"></span></button>
+                              </template>
+                              <select class="input sm tag-add" :disabled="editMode" @change="if ($event.target.value) { tileToggleTag(t, f.key, +$event.target.value); $event.target.value = '' }">
+                                <option value="" x-text="(st.values[f.key] || []).length ? '+ weiterer' : '+ hinzufügen'"></option>
+                                <template x-for="o in integrationObjects(ig, f.kind).filter(o => !(st.values[f.key] || []).includes(o.id))" :key="o.id"><option :value="o.id" x-text="o.name"></option></template>
+                              </select>
+                            </div>
+                          </div>
+                        </template>
+                      </div>
+                    </template>
+                  </div>
+                  <div class="it-foot" @pointerdown.stop>
+                    <select class="input sm" x-show="tileScanners(t).length > 1 && !t.config.scanner_id" :disabled="editMode" @change="st.sc = +$event.target.value">
+                      <template x-for="sc in tileScanners(t)" :key="sc.id"><option :value="sc.id" x-text="sc.name" :selected="tileScanner(t) && sc.id === tileScanner(t).id"></option></template>
+                    </select>
+                    <span class="power xs" :class="tileScanner(t) ? statusClass(tileScanner(t).status) : 'st-off'" x-show="tileScanners(t).length <= 1 || t.config.scanner_id"><span class="dot"></span><span x-text="tileScanner(t) ? tileScanner(t).name + ' · ' + tileScanner(t).status.label : 'kein Scanner'"></span></span>
+                    <span class="spacer"></span>
+                    <button type="button" class="btn small ghost" :disabled="editMode" @click="tileResetValues(t)" title="Auswahl zurücksetzen" x-html="ic('undo')"></button>
+                    <button type="button" class="btn small primary" :disabled="editMode || !tileIntegReady(t)" :title="tileIntegBlocked(t)" @click="tileIntegScan(t)"><span x-html="ic('play')" style="display:contents"></span>Scannen</button>
+                  </div>
+                </div>
+              </template>
+              <template x-if="!(tileIntegProfile(t) && tileIntegration(t))">
+                <div><div class="tile-head"><span class="ico tint" style="--tc:#5a6878; width:34px; height:34px" x-html="ic('plug')"></span><h2>Integration</h2></div>
+                  <p class="small muted" x-text="tileIntegBlocked(t) + ' – Kachel über „Bearbeiten“ anpassen oder entfernen.'"></p></div>
+              </template>
+            </div>
+          </template>
+
           <template x-if="t.type === 'scanner'">
             <div :class="scannerById(t.config.scanner_id) ? statusClass(scannerById(t.config.scanner_id).status) : 'st-off'">
               <template x-if="scannerById(t.config.scanner_id)">
@@ -197,7 +293,7 @@
                     <span class="fn-display sm" x-text="functionLabel(sc.fn_display)"></span><span class="muted" x-text="displayHint(sc).replace(/^Display \S+ → /, '')"></span></div>
                   <div style="display:flex; gap:8px">
                     <select class="input sm" x-model="quick[sc.id]" style="flex:1">
-                      <template x-for="p in profilesFor(sc)" :key="p.id"><option :value="p.id" x-text="p.name" :selected="p.id === sc.default_profile_id"></option></template>
+                      <template x-for="p in stdProfilesFor(sc)" :key="p.id"><option :value="p.id" x-text="p.name" :selected="p.id === sc.default_profile_id"></option></template>
                     </select>
                     <button class="iconbtn" style="background:var(--accent); color:var(--accent-ink); border:0" @click="quickScan(sc)" :disabled="!scannerReady(sc)" :title="scannerReady(sc) ? 'Scannen' : 'Scanner nicht bereit: ' + sc.status.label" x-html="ic('play')"></button>
                   </div>
@@ -315,6 +411,9 @@
           <dt>Seiten</dt><dd x-text="job.pages_kept ? `${job.pages_kept} übernommen von ${job.page_count}` : job.page_count"></dd>
           <dt>Profil</dt><dd x-text="job.settings && job.settings.scan ? profileSummary(job.settings) : ''"></dd>
           <dt>Worker</dt><dd x-text="job.worker || '–'"></dd>
+          <template x-if="jobIntegration(job)">
+            <div style="display:contents"><dt>Integration</dt><dd x-text="jobIntegration(job).name + (jobIntegration(job).rows.length ? ' – ' + jobIntegration(job).rows.map(r => r.label + ': ' + r.names.join(', ')).join(' · ') : '')"></dd></div>
+          </template>
         </dl>
       </div>
 
@@ -475,22 +574,22 @@
   <!-- ========================================================== Profile -->
   <section x-show="route === 'profiles'">
     <input type="file" accept="application/json,.json" x-ref="importFile" hidden @change="readImport($event)">
-    <div class="empty" x-show="!profiles.length"><h2>Noch keine Profile</h2><p>Am schnellsten über „Vorlagen“ passende Profile hinzufügen – oder eine exportierte Profildatei importieren.</p>
+    <div class="empty" x-show="!profiles.length && isAdmin()"><h2>Noch keine Profile</h2><p>Am schnellsten über „Vorlagen“ passende Profile hinzufügen – oder eine exportierte Profildatei importieren.</p>
       <div style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap; margin-top:14px">
         <button class="btn primary" @click="presetsOpen = true">Vorlagen anzeigen</button>
         <button class="btn" @click="$refs.importFile.click()">Importieren</button></div></div>
     <template x-for="g in profileGroups()" :key="g.scanner ? g.scanner.id : (g.orphan ? 'orphan' : 'all')">
-      <div class="section" x-show="profiles.length">
+      <div class="section" x-show="stdProfiles().length">
         <div class="section-head" :class="g.scanner ? statusClass(g.scanner.status) : ''">
           <div style="min-width:0">
             <h2 x-text="g.scanner ? g.scanner.name : (g.orphan ? 'Ohne gültigen Scanner' : 'Alle Profile')"></h2>
             <div class="power xs" x-show="g.scanner" style="margin-top:3px"><span class="dot"></span><span x-text="g.scanner && (g.scanner.status.label + (status.agents.length > 1 ? ' · ' + g.scanner.agent_name : ''))"></span></div>
           </div>
-          <button class="btn small" x-show="g.scanner" @click="newProfileWizard(null, g.scanner.id)"><span x-html="ic('plus')" style="display:contents"></span>Profil</button>
+          <button class="btn small" x-show="g.scanner && isAdmin()" @click="newProfileWizard(null, g.scanner.id)"><span x-html="ic('plus')" style="display:contents"></span>Profil</button>
         </div>
         <div class="list">
           <template x-for="p in g.profiles" :key="p.id">
-            <div class="row click" @click="newProfileWizard(p)">
+            <div class="row" :class="{ click: canEditProfile(p) }" @click="canEditProfile(p) && openProfile(p)">
               <span class="ico tint" :style="`--tc:${profileColor(p)}`" x-html="ic('sliders')"></span>
               <span class="main"><strong x-text="p.name"></strong><span x-text="profileSummary(p.settings)"></span>
                 <span class="badges">
@@ -500,7 +599,7 @@
                 </span></span>
               <span class="acts" x-show="g.scanner" @click.stop>
                 <button class="iconbtn" title="Aufs Dashboard" @click="pinProfile(g.scanner, p)" x-html="ic('pin')"></button>
-                <button class="iconbtn" style="background:var(--accent); color:var(--accent-ink); border:0" title="Jetzt scannen" :disabled="!g.scanner || !g.scanner.status.power"
+                <button class="iconbtn" style="background:var(--accent); color:var(--accent-ink); border:0" title="Jetzt scannen" :disabled="!g.scanner || !scannerReady(g.scanner)"
                         @click="runProfile(g.scanner.id, p.id)" x-html="ic('play')"></button>
               </span>
             </div>
@@ -509,6 +608,238 @@
         </div>
       </div>
     </template>
+
+    <!-- Integrationsprofile (gehören dem angemeldeten Benutzer) -->
+    <div class="section">
+      <div class="section-head">
+        <div style="min-width:0"><h2 class="with-info">Meine Integrationsprofile<button type="button" class="info-btn" aria-label="Info" x-html="ic('info')"></button><span class="tip-body" hidden>Integrationsprofile schicken das Dokument über eine deiner <b>Integrationen</b> (z. B. Paperless-ngx). Gescannt wird über die <b>Integrations-Kachel</b> auf der Übersicht – dort wählst du vorher z. B. Korrespondent, Dokumenttyp und Tags. Integrationsprofile lassen sich keiner Scannertaste zuweisen und sind nur für dich sichtbar.</span></h2></div>
+        <button class="btn small" @click="newProfileWizard(null, null, integrations.length === 1 ? integrations[0].id : null)" :disabled="!integrations.length" :title="integrations.length ? '' : 'Zuerst eine Integration anlegen'"><span x-html="ic('plus')" style="display:contents"></span>Integrationsprofil</button>
+      </div>
+      <div class="list">
+        <template x-for="p in integrationProfiles()" :key="p.id">
+          <div class="row click" @click="openProfile(p)">
+            <span class="ico tint" :style="`--tc:${integrationType((p.integration || {}).type).color}`" x-html="ic(integrationType((p.integration || {}).type).icon)"></span>
+            <span class="main"><strong x-text="p.name"></strong><span x-text="profileSummary(p.settings)"></span>
+              <span class="badges"><span class="badge accent" x-text="'→ ' + (p.integration ? p.integration.name : 'Integration fehlt')"></span>
+                <span class="badge" x-show="!p.scanner_ids.length">alle Scanner</span></span></span>
+            <span class="acts" @click.stop>
+              <button class="iconbtn" title="Kachel auf der Übersicht anlegen" @click="pinIntegrationProfile(p)" x-html="ic('pin')"></button>
+            </span>
+          </div>
+        </template>
+        <div class="row no-ico" x-show="!integrationProfiles().length"><span class="main muted small" x-text="integrations.length ? 'Noch kein Integrationsprofil – über „+ Integrationsprofil“ anlegen.' : 'Lege zuerst unter „Integrationen“ eine Verbindung an (z. B. zu Paperless-ngx).'"></span><span></span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================== Integrationen -->
+  <section x-show="route === 'integrations'">
+    <div class="empty" x-show="!integrations.length">
+      <span class="empty-ico" x-html="ic('plug')"></span>
+      <h2>Noch keine Integration</h2>
+      <p>Verbinde smart-scan mit einem anderen System, z. B. <b>Paperless-ngx</b>. Danach kannst du vor jedem Scan Korrespondent, Dokumenttyp und Tags wählen.</p>
+      <button class="btn primary" style="margin-top:14px" @click="newIntegrationWizard()"><span x-html="ic('plus')" style="display:contents"></span>Integration anlegen</button>
+    </div>
+    <div class="integ-grid" x-show="integrations.length">
+      <template x-for="i in integrations" :key="i.id">
+        <a class="card integ-card" :href="'#integration/' + i.id">
+          <div class="ic-head"><span class="ico tint" :style="`--tc:${integrationType(i.type).color}`" x-html="ic(integrationType(i.type).icon)"></span>
+            <div style="min-width:0; flex:1"><b class="ellipsis" x-text="i.name"></b><small class="muted ellipsis" x-text="i.type_label + (i.meta.url ? ' · ' + i.meta.url.replace(/^https?:\/\//, '') : '')"></small></div>
+            <span class="badge" :class="i.status === 'ok' ? 'ok' : 'bad'" x-text="i.status === 'ok' ? 'verbunden' : 'Fehler'"></span></div>
+          <div class="ic-counts">
+            <template x-for="k in integrationType(i.type).object_kinds" :key="k.key"><div><b x-text="fmtNum(i.counts[k.key])"></b><small x-text="k.label"></small></div></template>
+          </div>
+          <div class="xs muted" x-text="(i.meta.version ? 'Version ' + i.meta.version + ' · ' : '') + 'Abgleich ' + fmtWhen(i.synced_at) + (i.profiles.length ? ' · ' + i.profiles.length + ' Profil(e)' : '')"></div>
+        </a>
+      </template>
+    </div>
+  </section>
+
+  <!-- ============================================== Integration – Detail -->
+  <section x-show="route === 'integration'">
+    <template x-if="integ">
+      <div>
+        <div class="notice err small" x-show="integ.status !== 'ok'" x-text="'Letzter Abgleich fehlgeschlagen: ' + integ.error" style="margin-bottom:12px"></div>
+        <div class="grid2 even">
+          <div class="card">
+            <div class="ic-head"><span class="ico tint" :style="`--tc:${integrationType(integ.type).color}`" x-html="ic(integrationType(integ.type).icon)"></span>
+              <div style="min-width:0; flex:1"><h2 style="margin:0" x-text="integ.name"></h2><small class="muted" x-text="integ.type_label"></small></div>
+              <span class="badge" :class="integ.status === 'ok' ? 'ok' : 'bad'" x-text="integ.status === 'ok' ? 'verbunden' : 'Fehler'"></span></div>
+            <dl class="kv">
+              <template x-for="r in integMetaRows(integ)" :key="r[0]"><div><dt x-text="r[0]"></dt><dd x-text="r[1]"></dd></div></template>
+            </dl>
+          </div>
+          <div class="card">
+            <h2>Importierte Objekte</h2>
+            <div class="ic-counts big">
+              <template x-for="k in integrationType(integ.type).object_kinds" :key="k.key">
+                <button type="button" :aria-pressed="integTab === k.key" @click="integTab = k.key; integQ = ''"><b x-text="fmtNum(integ.counts[k.key])"></b><small x-text="k.label"></small></button></template>
+            </div>
+            <div class="grp" style="margin-top:14px">Verwendet in Profilen</div>
+            <div class="chip-pick">
+              <template x-for="p in integ.profiles" :key="p.id"><button type="button" class="tag-chip" @click="openProfile(profiles.find(x => x.id === p.id) || p)" x-text="p.name"></button></template>
+              <span class="small muted" x-show="!integ.profiles.length">noch in keinem Profil</span>
+            </div>
+            <button class="btn small" style="margin-top:12px" @click="newProfileWizard(null, null, integ.id)"><span x-html="ic('plus')" style="display:contents"></span>Integrationsprofil anlegen</button>
+          </div>
+        </div>
+        <div class="section" style="margin-top:18px">
+          <div class="section-head obj-head">
+            <div class="seg"><template x-for="k in integrationType(integ.type).object_kinds" :key="k.key"><button type="button" class="seg-btn" :aria-pressed="integTab === k.key" @click="integTab = k.key; integQ = ''" x-text="k.label"></button></template></div>
+            <input class="input sm" type="search" placeholder="Suchen …" x-model="integQ" style="flex:1; min-width:120px">
+            <button class="btn small" @click="integNewObject()"><span x-html="ic('plus')" style="display:contents"></span>Neu</button>
+          </div>
+          <div class="obj-list">
+            <template x-for="o in integFiltered()" :key="o.id">
+              <div class="obj-row">
+                <span class="tag-chip" :class="{ plain: !o.color }" :style="tagStyle(o)" x-text="o.name"></span>
+                <span class="xs muted" x-show="o.is_inbox_tag">Posteingang</span>
+                <span class="spacer"></span>
+                <span class="xs muted" x-text="o.document_count != null ? fmtNum(o.document_count) + ' Dok.' : ''"></span>
+              </div>
+            </template>
+            <div class="small muted" style="padding:14px" x-show="!integFiltered().length" x-text="integQ ? 'Nichts gefunden.' : 'Keine Einträge.'"></div>
+          </div>
+        </div>
+      </div>
+    </template>
+  </section>
+
+  <!-- ======================================================= Mein Konto -->
+  <section x-show="route === 'account'">
+    <div class="notice" x-show="me.auth_disabled">Die Anmeldung ist abgeschaltet (AUTH_DISABLED) – es gibt kein Benutzerkonto.</div>
+    <template x-if="account">
+      <div class="grid2 even">
+        <div class="card">
+          <h2>Profil</h2>
+          <label class="field"><span>Benutzername</span><input class="input" :value="account.username" disabled></label>
+          <label class="field"><span>Anzeigename</span><input class="input" x-model="account.display_name"></label>
+          <label class="field"><span>E-Mail</span><input class="input" type="email" x-model="account.email"></label>
+          <p class="xs muted" x-text="'Rolle: ' + (account.role === 'admin' ? 'Admin' : 'Benutzer') + (account.oidc ? ' · per SSO verknüpft' : '') + ' · letzte Anmeldung ' + fmtWhen(account.last_login) + (account.last_login_method ? ' (' + (LOGIN_METHODS[account.last_login_method] || account.last_login_method) + ')' : '')"></p>
+          <button class="btn small primary" @click="saveAccount()">Speichern</button>
+        </div>
+        <div class="card">
+          <h2 x-text="account.has_password ? 'Passwort ändern' : 'Passwort festlegen'"></h2>
+          <p class="small muted" x-show="!account.has_password">Dein Konto hat noch kein Passwort (Anmeldung per SSO oder Passkey). Optional kannst du eins festlegen.</p>
+          <label class="field" x-show="account.has_password"><span>Aktuelles Passwort</span><input class="input" type="password" autocomplete="current-password" x-model="account.pw.current"></label>
+          <label class="field"><span>Neues Passwort</span><input class="input" type="password" autocomplete="new-password" x-model="account.pw.new"><small>mindestens 8 Zeichen</small></label>
+          <label class="field"><span>Neues Passwort wiederholen</span><input class="input" type="password" autocomplete="new-password" x-model="account.pw.repeat"></label>
+          <button class="btn small primary" :disabled="!account.pw.new" @click="changePassword()">Passwort speichern</button>
+        </div>
+        <div class="card">
+          <h2 class="with-info">Zwei-Faktor-Anmeldung<button type="button" class="info-btn" aria-label="Info" x-html="ic('info')"></button><span class="tip-body" hidden>Nach dem Passwort fragt smart-scan zusätzlich nach einem 6-stelligen Code aus einer Authenticator-App (z. B. Aegis, Google Authenticator, 1Password, Bitwarden). Gilt für die Anmeldung mit Passwort – Passkeys und SSO bringen ihre eigene Absicherung mit.</span></h2>
+          <div class="state-line"><span class="badge" :class="account.totp_enabled ? 'ok' : ''" x-text="account.totp_enabled ? 'aktiv' : 'aus'"></span>
+            <span class="small muted" x-show="account.totp_enabled" x-text="account.recovery_left + ' Wiederherstellungscodes übrig'"></span></div>
+          <template x-if="!account.totp_enabled && !totpSetup"><button class="btn small primary" style="margin-top:10px" @click="startTotp()"><span x-html="ic('lock')" style="display:contents"></span>Einrichten</button></template>
+          <template x-if="totpSetup">
+            <div class="totp-setup">
+              <ol class="small">
+                <li>QR-Code mit der Authenticator-App scannen – oder den Schlüssel von Hand eingeben.</li>
+                <li>Den angezeigten 6-stelligen Code eingeben.</li>
+              </ol>
+              <div class="totp-qr" x-html="totpSetup.qr"></div>
+              <code class="totp-secret" x-text="totpSetup.secret.replace(/(.{4})/g, '$1 ').trim()"></code>
+              <div style="display:flex; gap:8px; margin-top:10px">
+                <input class="input" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="123456" x-model="totpSetup.code" @keydown.enter="enableTotp()" style="max-width:140px">
+                <button class="btn primary" :disabled="(totpSetup.code || '').replace(/\D/g, '').length !== 6" @click="enableTotp()">Aktivieren</button>
+                <button class="btn" @click="totpSetup = null">Abbrechen</button>
+              </div>
+            </div>
+          </template>
+          <template x-if="recoveryCodes">
+            <div class="recovery">
+              <p class="small"><b>Wiederherstellungscodes</b> – jetzt sicher aufbewahren. Jeder Code funktioniert einmal, falls das Handy fehlt. Sie werden nur jetzt angezeigt.</p>
+              <div class="rc-grid"><template x-for="c in recoveryCodes"><code x-text="c"></code></template></div>
+              <button class="btn small" @click="copy(recoveryCodes.join('\n'))"><span x-html="ic('copy')" style="display:contents"></span>Kopieren</button>
+            </div>
+          </template>
+          <template x-if="account.totp_enabled && !recoveryCodes">
+            <div class="actions-row" style="margin-top:10px">
+              <button class="btn small" @click="newRecoveryCodes()">Neue Wiederherstellungscodes</button>
+              <button class="btn small danger" @click="disableTotp()">Ausschalten</button></div>
+          </template>
+        </div>
+        <div class="card">
+          <h2 class="with-info">Passkeys<button type="button" class="info-btn" aria-label="Info" x-html="ic('info')"></button><span class="tip-body" hidden>Anmelden ohne Passwort – mit Fingerabdruck, Gesicht oder PIN des Geräts bzw. einem Sicherheitsschlüssel (z. B. YubiKey). Passkeys sind an die Adresse von smart-scan gebunden und brauchen <b>HTTPS</b> (oder localhost).</span></h2>
+          <div class="notice small err" x-show="!account.webauthn_secure">Passkeys funktionieren nur über HTTPS – diese Seite ist per HTTP geöffnet.</div>
+          <div class="list" style="margin:8px 0">
+            <template x-for="pk in account.passkeys" :key="pk.id">
+              <div class="row">
+                <span class="ico tint" style="--tc:#2c6db5" x-html="ic('key')"></span>
+                <span class="main"><strong x-text="pk.name"></strong><span x-text="'angelegt ' + fmtWhen(pk.created_at) + ' · zuletzt benutzt ' + fmtWhen(pk.last_used)"></span></span>
+                <span class="acts"><button class="iconbtn sm" title="Umbenennen" @click="renamePasskey(pk)" x-html="ic('edit')"></button>
+                  <button class="iconbtn sm danger" title="Entfernen" @click="deletePasskey(pk)" x-html="ic('trash')"></button></span>
+              </div>
+            </template>
+            <div class="row no-ico" x-show="!account.passkeys.length"><span class="main small muted">Noch kein Passkey.</span><span></span></div>
+          </div>
+          <button class="btn small primary" :disabled="!account.webauthn_secure || !passkeySupported()" @click="addPasskey()"><span x-html="ic('plus')" style="display:contents"></span>Passkey hinzufügen</button>
+        </div>
+      </div>
+    </template>
+  </section>
+
+  <!-- ==================================================== Administration -->
+  <section x-show="route === 'admin'">
+    <div class="seg" style="margin-bottom:14px"><template x-for="tb in [['users', 'Benutzer'], ['login', 'Anmeldung']]"><button type="button" class="seg-btn" :aria-pressed="adminTab === tb[0]" @click="adminTab = tb[0]" x-text="tb[1]"></button></template></div>
+    <div x-show="adminTab === 'users'">
+      <div class="list">
+        <template x-for="u in users" :key="u.id">
+          <button type="button" class="row" @click="userForm(u)">
+            <span class="avatar sm" :class="{ adm: u.role === 'admin' }" x-text="(u.display_name || u.username).charAt(0).toUpperCase()"></span>
+            <span class="main"><strong x-text="(u.display_name || u.username) + (u.id === me.id ? ' (du)' : '')"></strong>
+              <span x-text="u.username + (u.email ? ' · ' + u.email : '') + ' · zuletzt ' + fmtWhen(u.last_login)"></span>
+              <span class="badges">
+                <span class="badge" :class="u.role === 'admin' ? 'accent' : ''" x-text="u.role === 'admin' ? 'Admin' : 'Benutzer'"></span>
+                <span class="badge bad" x-show="u.disabled">deaktiviert</span>
+                <span class="badge ok" x-show="u.totp_enabled">2FA</span>
+                <span class="badge" x-show="u.passkeys" x-text="u.passkeys + ' Passkey' + (u.passkeys > 1 ? 's' : '')"></span>
+                <span class="badge" x-show="u.oidc">SSO</span>
+                <span class="badge" x-show="u.integrations" x-text="u.integrations + ' Integration' + (u.integrations > 1 ? 'en' : '')"></span>
+              </span></span>
+            <span class="end" x-html="ic('chevronRight')"></span>
+          </button>
+        </template>
+      </div>
+    </div>
+    <template x-if="adminTab === 'login' && authSet">
+      <div class="grid2 even">
+        <div class="card">
+          <h2>Anmeldearten</h2>
+          <label class="switch first"><span><b>Benutzername + Passwort</b><small>Admins können sich immer mit Passwort anmelden (Notzugang).</small></span><input type="checkbox" x-model="authSet.local_login"></label>
+          <label class="switch"><span><b>Passkeys</b><small x-text="'Gebunden an ' + authSet.rp_id + (authSet.origin.startsWith('https') || ['localhost', '127.0.0.1'].includes(authSet.rp_id) ? '' : ' – funktioniert erst über HTTPS')"></small></span><input type="checkbox" x-model="authSet.passkeys"></label>
+          <label class="switch"><span><b>Zwei-Faktor-Anmeldung verlangen</b><small>Konten mit Passwort werden nach der Anmeldung zur Einrichtung geschickt.</small></span><input type="checkbox" x-model="authSet.require_2fa"></label>
+          <p class="xs muted" x-show="!authSet.public_url">Tipp: Hinter einem Reverse-Proxy <code>PUBLIC_URL</code> setzen (z. B. https://scan.example.de) – Passkeys und OIDC nutzen dann sicher die richtige Adresse.</p>
+        </div>
+        <div class="card">
+          <h2 class="with-info">OIDC / Single Sign-on<button type="button" class="info-btn" aria-label="Info" x-html="ic('info')"></button><span class="tip-body" hidden><b>Beispiel Keycloak</b><ul><li>Client anlegen: Typ <b>OpenID Connect</b>, Client authentication <b>an</b>, Standard flow.</li><li>Valid redirect URI: die Rücksprung-Adresse unten.</li><li>Issuer: <code>https://keycloak.example.de/realms/&lt;realm&gt;</code></li><li>Admins: Client-Rolle <code>smartscan-admin</code> anlegen und zuweisen. Claim: <code>resource_access.&lt;client-id&gt;.roles</code> – für Realm-Rollen <code>realm_access.roles</code>, für Gruppen <code>groups</code> (Gruppen-Mapper nötig).</li></ul>Leerer Admin-Claim = Rollen nur in smart-scan vergeben.</span></h2>
+          <label class="switch first"><span><b>Aktiv</b><small>Zeigt auf der Anmeldeseite einen eigenen Button.</small></span><input type="checkbox" x-model="authSet.oidc.enabled"></label>
+          <div class="grid2">
+            <label class="field"><span>Beschriftung</span><input class="input" x-model="authSet.oidc.label" placeholder="Keycloak"></label>
+            <label class="field"><span>Scopes</span><input class="input mono" x-model="authSet.oidc.scopes"></label>
+          </div>
+          <label class="field"><span>Issuer-URL</span><input class="input mono" x-model="authSet.oidc.issuer" placeholder="https://keycloak.example.de/realms/home"></label>
+          <div class="grid2">
+            <label class="field"><span>Client-ID</span><input class="input mono" x-model="authSet.oidc.client_id" placeholder="smartscan"></label>
+            <label class="field"><span>Client-Secret</span><input class="input mono" type="password" x-model="authSet.oidc.client_secret" autocomplete="off"></label>
+          </div>
+          <label class="field"><span>Rücksprung-Adresse (Redirect URI)</span>
+            <div style="display:flex; gap:6px"><input class="input mono" :value="authSet.redirect_uri" readonly><button type="button" class="btn small" @click="copy(authSet.redirect_uri)" x-html="ic('copy')"></button></div></label>
+          <div class="grid2">
+            <label class="field"><span>Benutzername aus Claim</span><input class="input mono" x-model="authSet.oidc.username_claim"></label>
+            <label class="field"><span>Admin: Claim</span><input class="input mono" x-model="authSet.oidc.admin_claim" placeholder="leer = Rolle in smart-scan"></label>
+          </div>
+          <label class="field"><span>Admin: Wert</span><input class="input mono" x-model="authSet.oidc.admin_value" placeholder="smartscan-admin"></label>
+          <label class="switch"><span><b>Konten automatisch anlegen</b><small>Unbekannte Benutzer bekommen beim ersten Login ein Konto.</small></span><input type="checkbox" x-model="authSet.oidc.auto_create"></label>
+          <label class="switch"><span><b>TLS-Zertifikat prüfen</b></span><input type="checkbox" x-model="authSet.oidc.verify_tls"></label>
+          <div class="actions-row" style="margin-top:10px"><button class="btn small" :disabled="!authSet.oidc.issuer" @click="testOidc()">Issuer prüfen</button></div>
+          <template x-if="authSet.oidcTest && !authSet.oidcTest.busy">
+            <div class="notice small" :class="authSet.oidcTest.ok ? 'ok' : 'err'" style="margin-top:8px" x-text="authSet.oidcTest.ok ? '✓ Gefunden: ' + authSet.oidcTest.issuer : authSet.oidcTest.error"></div>
+          </template>
+        </div>
+      </div>
+    </template>
+    <div class="actions-row" x-show="adminTab === 'login' && authSet" style="margin-top:14px"><span class="spacer"></span><button class="btn primary" @click="saveAuthSettings()">Anmelde-Einstellungen speichern</button></div>
   </section>
 
   <!-- ==================================================== Speicherziele -->
@@ -609,6 +940,121 @@
     </div>
   </section>
   </main></div>
+</div>
+</template>
+
+<!-- ================================================ Sheet: Integration -->
+<template x-if="iw">
+<div class="sheet-bg" @keydown.escape.window="iw = null">
+  <div class="sheet wide">
+    <div class="sheet-head"><h2 x-text="iw.edit ? 'Integration bearbeiten' : 'Integration anlegen'"></h2><button class="iconbtn ghost" @click="iw = null" x-html="ic('x')"></button></div>
+    <nav class="stepper" aria-label="Schritte">
+      <template x-for="(st, i) in iwSteps()" :key="i">
+        <button type="button" class="st" :class="{ cur: iw.step === i + 1, done: i + 1 < iw.step }" :disabled="(iw.edit && i === 0) || i + 1 > iw.step" @click="iwGo(i + 1)"><span class="n" x-text="i + 1"></span><span class="t" x-text="st.short || st.title"></span></button>
+      </template>
+    </nav>
+    <div class="sheet-body">
+      <!-- 1 Art -->
+      <div x-show="iw.step === 1">
+        <p class="small muted" style="margin-top:0">Womit soll smart-scan verbunden werden?</p>
+        <div class="integ-types">
+          <template x-for="t in integrationTypes" :key="t.type">
+            <button type="button" class="pick integ-type" :aria-pressed="iw.type === t.type" @click="iwPick(t)">
+              <span class="ico tint" :style="`--tc:${t.color}`" x-html="ic(t.icon)"></span>
+              <span><b x-text="t.label"></b><small x-text="t.description"></small></span></button>
+          </template>
+          <div class="pick integ-type soon" aria-disabled="true"><span class="ico tint" style="--tc:#7c8796" x-html="ic('plus')"></span>
+            <span><b>Weitere folgen</b><small>Die Integrationen sind erweiterbar – weitere Systeme können später hinzukommen.</small></span></div>
+        </div>
+      </div>
+      <!-- 2 Verbindung -->
+      <div x-show="iw.step === 2">
+        <template x-if="iw.type">
+          <div>
+            <div class="integ-head"><span class="ico tint" :style="`--tc:${integrationType(iw.type).color}`" x-html="ic(integrationType(iw.type).icon)"></span>
+              <div><b x-text="integrationType(iw.type).label"></b><small class="muted" x-text="integrationType(iw.type).description"></small></div></div>
+            <template x-for="f in integrationType(iw.type).fields" :key="f.name">
+              <div>
+                <template x-if="f.type === 'bool'">
+                  <label class="switch"><span><b x-text="f.label"></b></span><input type="checkbox" x-model="iw.config[f.name]"></label>
+                </template>
+                <template x-if="f.type !== 'bool'">
+                  <label class="field"><span x-text="f.label + (f.required ? '' : ' (optional)')"></span>
+                    <input class="input" :class="{ mono: f.type === 'password' || f.name === 'url' }" :type="f.type === 'password' ? 'password' : 'text'" x-model="iw.config[f.name]" :placeholder="f.placeholder || ''" autocomplete="off" autocapitalize="off" spellcheck="false">
+                    <small x-show="f.help" x-text="f.help"></small></label>
+                </template>
+              </div>
+            </template>
+          </div>
+        </template>
+      </div>
+      <!-- 3 Prüfen & Import -->
+      <div x-show="iw.step === 3">
+        <div class="test-state" x-show="iw.testing"><span class="spin"></span><span>Verbinde und importiere Objekte …</span></div>
+        <template x-if="iw.test && !iw.testing">
+          <div>
+            <div class="notice small" :class="iw.test.ok ? 'ok' : 'err'" x-text="iw.test.ok ? '✓ Verbindung erfolgreich' : iw.test.error"></div>
+            <template x-if="iw.test.ok">
+              <div>
+                <dl class="kv" style="margin-top:12px">
+                  <template x-for="r in integMetaRows({ meta: iw.test.meta, synced_at: null }).filter(r => r[0] !== 'Letzter Abgleich')" :key="r[0]"><div><dt x-text="r[0]"></dt><dd x-text="r[1]"></dd></div></template>
+                </dl>
+                <div class="grp">Wird importiert</div>
+                <div class="ic-counts big">
+                  <template x-for="k in integrationType(iw.type).object_kinds" :key="k.key"><div><b x-text="fmtNum(iw.test.counts[k.key])"></b><small x-text="k.label"></small></div></template>
+                </div>
+              </div>
+            </template>
+            <button class="btn small" style="margin-top:12px" x-show="!iw.test.ok" @click="iwTest()"><span x-html="ic('refresh')" style="display:contents"></span>Erneut versuchen</button>
+          </div>
+        </template>
+      </div>
+      <!-- 4 Name -->
+      <div x-show="iw.step === 4">
+        <label class="field"><span>Name der Integration</span><input class="input" x-model="iw.name" placeholder="z. B. Paperless privat"><small>Hilft beim Auseinanderhalten, wenn du mehrere Verbindungen hast.</small></label>
+      </div>
+    </div>
+    <div class="sheet-foot">
+      <button class="btn" @click="iwGo(iw.step - 1)" x-show="iw.step > (iw.edit ? 2 : 1)">Zurück</button>
+      <span class="spacer"></span>
+      <button class="btn primary" x-show="iw.step === 2" @click="iwGo(3)">Verbindung prüfen</button>
+      <button class="btn primary" x-show="iw.step === 3" :disabled="!iw.test || !iw.test.ok" @click="iwGo(4)">Weiter</button>
+      <button class="btn primary" x-show="iw.step === 4" :disabled="!iw.name || iw.saving" @click="iwSave()" x-text="iw.edit ? 'Speichern' : 'Anlegen'"></button>
+    </div>
+  </div>
+</div>
+</template>
+
+<!-- ==================================================== Sheet: Benutzer -->
+<template x-if="uf">
+<div class="sheet-bg" @click.self="uf = null" @keydown.escape.window="uf = null">
+  <div class="sheet">
+    <div class="sheet-head"><h2 x-text="uf.edit ? 'Benutzer bearbeiten' : 'Benutzer anlegen'"></h2><button class="iconbtn ghost" @click="uf = null" x-html="ic('x')"></button></div>
+    <div class="sheet-body">
+      <label class="field"><span>Benutzername</span><input class="input" x-model="uf.username" autocapitalize="off" autocomplete="off"></label>
+      <div class="grid2">
+        <label class="field"><span>Anzeigename</span><input class="input" x-model="uf.display_name"></label>
+        <label class="field"><span>E-Mail</span><input class="input" type="email" x-model="uf.email"></label>
+      </div>
+      <div class="grp">Rolle</div>
+      <div class="opt-grid">
+        <button type="button" class="pick" :aria-pressed="uf.role === 'user'" @click="uf.role = 'user'"><span class="box"></span><span><b>Benutzer</b><small>Übersicht, scannen, eigene Jobs, Integrationen und Integrationsprofile</small></span></button>
+        <button type="button" class="pick" :aria-pressed="uf.role === 'admin'" @click="uf.role = 'admin'"><span class="box"></span><span><b>Admin</b><small>Zusätzlich Scanner, Profile, Speicherziele, System, Benutzer und Anmeldung</small></span></button>
+      </div>
+      <label class="field" style="margin-top:10px"><span x-text="uf.edit ? 'Neues Passwort (leer = unverändert)' : 'Passwort (optional, z. B. leer bei SSO)'"></span>
+        <input class="input" type="password" x-model="uf.password" autocomplete="new-password"><small>mindestens 8 Zeichen</small></label>
+      <label class="switch" x-show="uf.edit"><span><b>Deaktiviert</b><small>Kann sich nicht mehr anmelden, laufende Sitzungen enden.</small></span><input type="checkbox" x-model="uf.disabled"></label>
+      <template x-if="uf.edit">
+        <div class="small muted" style="margin-top:10px" x-text="'2FA: ' + (uf.totp_enabled ? 'aktiv' : 'aus') + ' · Passkeys: ' + uf.passkeys + (uf.oidc ? ' · per SSO verknüpft' : '') + ' · angelegt ' + fmtWhen(uf.created_at)"></div>
+      </template>
+      <template x-if="uf.edit"><div class="actions-row" style="margin-top:14px">
+        <button class="btn small" x-show="uf.totp_enabled || uf.passkeys" @click="reset2fa(uf)">2FA &amp; Passkeys zurücksetzen</button>
+        <button class="btn small danger" x-show="uf.id !== me.id" @click="deleteUser(uf)"><span x-html="ic('trash')" style="display:contents"></span>Löschen</button>
+      </div></template>
+    </div>
+    <div class="sheet-foot"><button class="btn" @click="uf = null">Abbrechen</button><span class="spacer"></span>
+      <button class="btn primary" :disabled="!uf.username" @click="saveUser()" x-text="uf.edit ? 'Speichern' : 'Anlegen'"></button></div>
+  </div>
 </div>
 </template>
 
@@ -844,6 +1290,17 @@
       <template x-if="at.type === 'heading'">
         <label class="field" style="margin-top:8px"><span>Text</span><input class="input" x-model="at.text" placeholder="z. B. Büro, Belege, Archiv …" maxlength="120"></label>
       </template>
+      <template x-if="at.type === 'integration'">
+        <div style="margin-top:8px">
+          <label class="field"><span>Integrationsprofil</span><select class="input" x-model="at.profile_id">
+            <option value="">Profil wählen …</option>
+            <template x-for="p in integrationProfiles()"><option :value="p.id" x-text="p.name + (p.integration ? ' – ' + p.integration.name : '')" :selected="p.id == at.profile_id"></option></template></select></label>
+          <div class="notice small" x-show="!integrationProfiles().length">Noch kein Integrationsprofil. Zuerst unter „Integrationen“ eine Verbindung anlegen, dann unter „Profile“ ein Profil der Art „Integration“.</div>
+          <label class="field"><span>Scanner</span><select class="input" x-model="at.scanner_id">
+            <option value="">automatisch (erster bereiter Scanner des Profils)</option>
+            <template x-for="sc in status.scanners"><option :value="sc.id" x-text="sc.name" :selected="sc.id == at.scanner_id"></option></template></select></label>
+        </div>
+      </template>
       <template x-if="at.type === 'scanprofile' || at.type === 'scanner'">
         <div style="margin-top:8px">
           <label class="field"><span>Scanner</span><select class="input" x-model="at.scanner_id" @change="at.profile_id = ''">
@@ -852,7 +1309,7 @@
           <template x-if="at.type === 'scanprofile'">
             <label class="field"><span>Profil</span><select class="input" x-model="at.profile_id">
               <option value="">Profil wählen …</option>
-              <template x-for="p in (scannerById(at.scanner_id) ? profilesFor(scannerById(at.scanner_id)) : [])"><option :value="p.id" x-text="p.name" :selected="p.id == at.profile_id"></option></template></select></label>
+              <template x-for="p in (scannerById(at.scanner_id) ? stdProfilesFor(scannerById(at.scanner_id)) : [])"><option :value="p.id" x-text="p.name" :selected="p.id == at.profile_id"></option></template></select></label>
           </template>
         </div>
       </template>
@@ -928,7 +1385,7 @@
         <div class="notice err small" x-show="sw.options && sw.options.error" x-text="sw.options && sw.options.error"></div>
         <label class="switch first" style="margin-top:12px"><span><b>Aktiv</b><small>Tasten und Scans aus dem Webinterface erlaubt</small></span><input type="checkbox" x-model="sw.data.enabled"></label>
         <label class="field" style="margin-top:8px"><span>Standard-Profil</span>
-          <select class="input" x-model="sw.data.default_profile_id"><option value="">–</option><template x-for="p in profiles"><option :value="p.id" x-text="p.name" :selected="p.id == sw.data.default_profile_id"></option></template></select>
+          <select class="input" x-model="sw.data.default_profile_id"><option value="">–</option><template x-for="p in stdProfiles()"><option :value="p.id" x-text="p.name" :selected="p.id == sw.data.default_profile_id"></option></template></select>
           <small>Wird für „Scannen“ im Webinterface vorgeschlagen.</small></label>
       </div>
 
@@ -943,7 +1400,7 @@
           <template x-if="sw.lastPress"><div>
             <b x-text="`Erkannt: Taste „${sw.lastPress.button}“${sw.lastPress.function != null ? ', Funktion ' + functionLabel(sw.lastPress.function) : ''}`"></b>
             <select class="input" style="margin:10px 0" @change="if ($event.target.value) { addMapping(sw.lastPress.button, sw.lastPress.function, $event.target.value); sw.lastPress = null }">
-              <option value="">Profil für diese Taste wählen …</option><template x-for="p in profiles"><option :value="p.id" x-text="p.name"></option></template></select>
+              <option value="">Profil für diese Taste wählen …</option><template x-for="p in stdProfiles()"><option :value="p.id" x-text="p.name"></option></template></select>
             <div class="actions-row" style="justify-content:center"><button class="btn small" @click="sw.lastPress = null">Verwerfen</button></div>
           </div></template>
           <div class="actions-row small muted" x-show="sw.data.device.startsWith('sim:')" style="justify-content:center; margin-top:10px">Simulator:
@@ -961,7 +1418,7 @@
                 <option value="" :selected="b.function === null || b.function === undefined">beliebig</option>
                 <template x-for="f in functionOptions(b.function)"><option :value="f" x-text="functionLabel(f)" :selected="+b.function === f"></option></template>
               </select>
-              <select class="input sm" x-model.number="b.profile_id"><template x-for="p in profiles"><option :value="p.id" x-text="p.name" :selected="p.id == b.profile_id"></option></template></select>
+              <select class="input sm" x-model.number="b.profile_id"><template x-for="p in stdProfiles()"><option :value="p.id" x-text="p.name" :selected="p.id == b.profile_id"></option></template></select>
               <button class="iconbtn danger" @click="sw.data.buttons.splice(i, 1)" title="Belegung entfernen" x-html="ic('trash')"></button>
             </div>
           </template>
@@ -972,7 +1429,7 @@
               <option value="">beliebig</option>
               <template x-for="f in FUNCTION_CHOICES"><option :value="f" x-text="functionLabel(f)"></option></template>
             </select>
-            <select class="input sm" x-model="sw.manual.profile_id" @change="commitDraftMapping()"><option value="">Profil wählen …</option><template x-for="p in profiles"><option :value="p.id" x-text="p.name"></option></template></select>
+            <select class="input sm" x-model="sw.manual.profile_id" @change="commitDraftMapping()"><option value="">Profil wählen …</option><template x-for="p in stdProfiles()"><option :value="p.id" x-text="p.name"></option></template></select>
             <span class="draft-hint" title="Wird übernommen, sobald ein Profil gewählt ist" x-html="ic('plus')"></span>
           </div>
         </div>
@@ -983,7 +1440,7 @@
         <div class="grp" style="margin-top:0">Automatisch scannen beim Einlegen</div>
         <label class="switch first"><span><b>Scan starten, sobald Papier im Einzug liegt</b><small>Nutzt den Sensor <code>page-loaded</code> des Scanners</small></span><input type="checkbox" x-model="sw.data.paper_trigger.enabled"></label>
         <div class="grid2" x-show="sw.data.paper_trigger.enabled" style="margin-top:8px">
-          <label class="field"><span>Profil</span><select class="input" x-model="sw.data.paper_trigger.profile_id"><option value="">Profil …</option><template x-for="p in profiles"><option :value="p.id" x-text="p.name" :selected="p.id == sw.data.paper_trigger.profile_id"></option></template></select></label>
+          <label class="field"><span>Profil</span><select class="input" x-model="sw.data.paper_trigger.profile_id"><option value="">Profil …</option><template x-for="p in stdProfiles()"><option :value="p.id" x-text="p.name" :selected="p.id == sw.data.paper_trigger.profile_id"></option></template></select></label>
           <label class="field"><span>Verzögerung (Sekunden)</span><input class="input" type="number" min="1" max="30" x-model.number="sw.data.paper_trigger.delay_s"></label>
         </div>
         <div class="grp with-info">Geräte-Optionen nur für diesen Scanner<button type="button" class="info-btn" aria-label="Info" x-html="ic('info')"></button><span class="tip-body" hidden>Überschreiben die Werte aus dem Profil, z. B. <code>df-action</code>. Unbekannte Optionen werden beim Scannen übersprungen.</span></div>
@@ -1046,6 +1503,23 @@
 
       <!-- 1 Grunddaten -->
       <div x-show="pw.step === 1">
+        <div class="grp with-info" style="margin-top:0">Art des Profils<button type="button" class="info-btn" aria-label="Info" x-html="ic('info')"></button><span class="tip-body" hidden><b>Standard</b> – legt die Dateien in den Speicherzielen ab und lässt sich Scannertasten zuweisen.<br><br><b>Integration</b> – schickt das Dokument über eine deiner Integrationen (z. B. Paperless-ngx). Vor jedem Scan wählst du in der Integrations-Kachel z. B. Korrespondent, Dokumenttyp und Tags. Integrationsprofile lassen sich keiner Taste zuweisen.</span></div>
+        <div class="opt-grid kind-grid">
+          <button type="button" class="pick" :aria-pressed="pw.data.kind !== 'integration'" :disabled="!isAdmin()" @click="pw.data.kind = 'standard'; pw.data.integration_id = null">
+            <span class="box"></span><span><b>Standard</b><small x-text="isAdmin() ? 'Ablage in Speicherzielen, Tasten möglich' : 'nur Admins'"></small></span></button>
+          <button type="button" class="pick" :aria-pressed="pw.data.kind === 'integration'" :disabled="pw.edit && pw.data.kind !== 'integration' && !isAdmin()" @click="pw.data.kind = 'integration'; if (!pw.data.integration_id && integrations.length === 1) pw.data.integration_id = integrations[0].id">
+            <span class="box"></span><span><b>Integration</b><small>z. B. Paperless-ngx, Auswahl vor jedem Scan</small></span></button>
+        </div>
+        <template x-if="pw.data.kind === 'integration'"><div>
+          <template x-if="integrations.length">
+            <label class="field"><span>Integration</span>
+              <select class="input" x-model.number="pw.data.integration_id">
+                <option value="">– bitte wählen –</option>
+                <template x-for="i in integrations" :key="i.id"><option :value="i.id" x-text="i.name + ' (' + i.type_label + (i.meta && i.meta.url ? ' · ' + i.meta.url.replace(/^https?:\/\//, '') : '') + ')'" :selected="i.id === pw.data.integration_id"></option></template>
+              </select></label>
+          </template>
+          <div class="notice small" x-show="!integrations.length">Du hast noch keine Integration. <a href="#integrations" @click="pw = null">Unter „Integrationen“ anlegen</a> – danach hier auswählen.</div>
+        </div></template>
         <label class="field"><span>Name</span><input class="input" x-model="pw.data.name" placeholder="z. B. Briefe S/W"></label>
         <label class="field"><span>Beschreibung <i class="muted">(optional)</i></span><input class="input" x-model="pw.data.description"></label>
         <template x-if="!pw.edit"><div>
@@ -1197,7 +1671,7 @@
         <div class="grp with-info">Variable einfügen<button type="button" class="info-btn" aria-label="Info" x-html="ic('info')"></button><span class="tip-body" hidden><ul><li>Antippen fügt an der Cursorposition ein.</li><li><code>{title:.30}</code> kürzt auf 30 Zeichen.</li><li><code>{seq:05d}</code> füllt mit Nullen auf.</li></ul></span></div>
         <div class="var-box">
           <div class="var-tabs">
-            <template x-for="g in variableGroups()" :key="g.name"><button type="button" class="seg-btn" :aria-pressed="pw.varGroup === g.name" @click="pw.varGroup = g.name" x-text="g.name"></button></template>
+            <template x-for="g in variableGroups()" :key="g.name"><button type="button" class="seg-btn" :aria-pressed="pw.varGroup === g.name" @click="pw.varGroup = g.name; pw.varPicked = true" x-text="g.name"></button></template>
           </div>
           <div class="var-list">
             <template x-for="v in (variableGroups().find(g => g.name === pw.varGroup) || variableGroups()[0] || { vars: [] }).vars" :key="v.name">
@@ -1207,8 +1681,38 @@
         </div>
       </div>
 
+      <!-- 7 Integration (Integrationsprofil) -->
+      <div x-show="pw.step === 7 && pw.data.kind === 'integration'">
+        <template x-if="pwIntegration()"><div>
+          <div class="integ-head"><span class="ico tint" :style="`--tc:${integrationType(pwIntegration().type).color}`" x-html="ic(integrationType(pwIntegration().type).icon)"></span>
+            <div><b x-text="pwIntegration().name"></b><small class="muted" x-text="integrationType(pwIntegration().type).label + (pwIntegration().meta.url ? ' · ' + pwIntegration().meta.url : '')"></small></div></div>
+          <p class="small muted">Das fertige Dokument (PDF bzw. bestes Format) geht an diese Integration. Speicherziele werden nicht verwendet.</p>
+          <div class="grp with-info">Vorauswahl in der Kachel<button type="button" class="info-btn" aria-label="Info" x-html="ic('info')"></button><span class="tip-body" hidden>Optional. Diese Werte sind in der Integrations-Kachel schon ausgewählt und lassen sich vor jedem Scan ändern oder leeren.</span></div>
+          <template x-for="f in integrationType(pwIntegration().type).scan_fields" :key="f.key">
+            <div class="field">
+              <span x-text="f.label"></span>
+                            <template x-if="!f.multi">
+                <select class="input" @change="pwDefault(f.key, $event.target.value ? +$event.target.value : null)">
+                  <option value="">– keine –</option>
+                  <template x-for="o in integrationObjects(pwIntegration(), f.kind)" :key="o.id"><option :value="o.id" x-text="o.name" :selected="pwDefaultIds(f.key).includes(o.id)"></option></template>
+                </select>
+              </template>
+              <template x-if="f.multi">
+                <div class="chip-pick">
+                  <template x-for="o in integrationObjects(pwIntegration(), f.kind)" :key="o.id">
+                    <button type="button" class="tag-chip" :aria-pressed="pwDefaultIds(f.key).includes(o.id)" :style="tagStyle(o)" @click="pwToggleDefault(f.key, o.id)" x-text="o.name"></button>
+                  </template>
+                  <span class="muted small" x-show="!integrationObjects(pwIntegration(), f.kind).length">keine vorhanden</span>
+                </div>
+              </template>
+            </div>
+          </template>
+        </div></template>
+        <div class="notice small err" x-show="!pwIntegration()">Bitte in Schritt 1 eine Integration auswählen.</div>
+      </div>
+
       <!-- 7 Ablage -->
-      <div x-show="pw.step === 7">
+      <div x-show="pw.step === 7 && pw.data.kind !== 'integration'">
         <div class="grp with-info" style="margin-top:0" x-show="targets.length">Speicherziele<button type="button" class="info-btn" aria-label="Info" x-html="ic('info')"></button><span class="tip-body" hidden><ul><li>Antippen zum Auswählen – <b>mehrere Ziele</b> möglich.</li><li>Ohne Auswahl bleibt das Ergebnis nur im Webinterface.</li></ul></span></div>
         <template x-for="g in targetGroups()" :key="g.key">
           <div>

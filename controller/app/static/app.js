@@ -38,6 +38,12 @@ const ICONS = {
   plus: 'M12 5v14M5 12h14', edit: 'M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4', check: 'M5 12l5 5L20 7', x: 'M6 6l12 12M18 6 6 18',
   info: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 16v-5M12 8h.01',
   terminal: 'M4 5h16v14H4zM8 10l2 2-2 2M12 14h4',
+  user: 'M20 21a8 8 0 0 0-16 0M12 13a5 5 0 1 0 0-10 5 5 0 0 0 0 10z',
+  shield: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z',
+  plug: 'M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4',
+  key: 'M15 7a4 4 0 1 1-3.6 5.7L3 21v-3h3v-3h3l2.4-2.4A4 4 0 0 1 15 7zM16 8h.01',
+  lock: 'M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4',
+  tag: 'M3 3h8l10 10-8 8L3 11zM7.5 7.5h.01',
   gauge: 'M12 14l4-4M3.5 18a9 9 0 1 1 17 0M12 14a.5.5 0 1 0 0 .01',
   send: 'M4 12 20 4l-4 16-4-7zM12 13l8-9',
   gripV: 'M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01',
@@ -59,11 +65,48 @@ function ic(name, cls = '') {
 const NAV = [
   { id: 'dashboard', label: 'Übersicht', icon: 'home', tint: '#2c6db5' },
   { id: 'jobs', label: 'Jobs', icon: 'activity', tint: '#237a4b' },
-  { id: 'scanners', label: 'Scanner', icon: 'scanner', tint: '#d0782a' },
+  { id: 'scanners', label: 'Scanner', icon: 'scanner', tint: '#d0782a', admin: true },
   { id: 'profiles', label: 'Profile', icon: 'sliders', tint: '#8a5cc7' },
-  { id: 'targets', label: 'Speicherziele', icon: 'cloud', tint: '#3c8c9a' },
-  { id: 'system', label: 'System', icon: 'gear', tint: '#5a6878' },
+  { id: 'integrations', label: 'Integrationen', icon: 'plug', tint: '#17541f' },
+  { id: 'targets', label: 'Speicherziele', icon: 'cloud', tint: '#3c8c9a', admin: true },
+  { id: 'system', label: 'System', icon: 'gear', tint: '#5a6878', admin: true },
 ];
+// Seiten, die nicht im App-Menü stehen (Benutzermenü)
+const EXTRA_ROUTES = [
+  { id: 'account', label: 'Mein Konto', icon: 'user', tint: '#2c6db5' },
+  { id: 'admin', label: 'Administration', icon: 'shield', tint: '#9f1239', admin: true },
+  { id: 'integration', label: 'Integrationen', icon: 'plug', tint: '#17541f' },
+];
+
+// ------------------------------------------------- WebAuthn (Passkeys)
+function b64uToBuf(s) {
+  const b = atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4));
+  return Uint8Array.from(b, c => c.charCodeAt(0)).buffer;
+}
+function bufToB64u(buf) {
+  let s = ''; for (const b of new Uint8Array(buf)) s += String.fromCharCode(b);
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function waCreationOptions(o) {
+  return { ...o, challenge: b64uToBuf(o.challenge), user: { ...o.user, id: b64uToBuf(o.user.id) },
+           excludeCredentials: (o.excludeCredentials || []).map(c => ({ ...c, id: b64uToBuf(c.id) })) };
+}
+function waRequestOptions(o) {
+  return { ...o, challenge: b64uToBuf(o.challenge), allowCredentials: (o.allowCredentials || []).map(c => ({ ...c, id: b64uToBuf(c.id) })) };
+}
+function waCredentialJSON(c) {
+  const r = c.response, out = { id: c.id, rawId: bufToB64u(c.rawId), type: c.type, clientExtensionResults: c.getClientExtensionResults ? c.getClientExtensionResults() : {},
+    authenticatorAttachment: c.authenticatorAttachment || undefined, response: { clientDataJSON: bufToB64u(r.clientDataJSON) } };
+  if (r.attestationObject) {
+    out.response.attestationObject = bufToB64u(r.attestationObject);
+    if (r.getTransports) out.response.transports = r.getTransports();
+  } else {
+    out.response.authenticatorData = bufToB64u(r.authenticatorData);
+    out.response.signature = bufToB64u(r.signature);
+    out.response.userHandle = r.userHandle ? bufToB64u(r.userHandle) : null;
+  }
+  return out;
+}
 // Einheitliche Farbe für Profil-Buttons (kräftig genug für weiße Schrift, hell wie dunkel)
 const PROFILE_COLOR = '#2c6db5';
 // Auswahl im Kachel-Dialog – alle kräftig genug für weiße Schrift
@@ -149,7 +192,11 @@ function setupInfoTips() {
 function app() {
   return {
     // ------------------------------------------------------------- Zustand
-    ready: false, loggedIn: false, me: {}, login: { username: 'admin', password: '', error: '' },
+    ready: false, loggedIn: false, me: {}, login: { username: '', password: '', error: '', step: 'password', ticket: '', code: '', busy: false },
+    authCfg: { local_login: true, passkeys: true, oidc: { enabled: false } },
+    integrations: [], integrationTypes: [], integ: null, iw: null, integTab: '', integQ: '',
+    account: null, totpSetup: null, recoveryCodes: null, adminTab: 'users', users: [], uf: null, authSet: null,
+    tileInteg: {},
     route: 'dashboard', routeArg: null,
     status: { scanners: [], agents: [], workers: [], queue: {} },
     jobs: [], job: null, profiles: [], targets: [], targetTypes: [], defaults: null, stats: {},
@@ -165,6 +212,7 @@ function app() {
     TILE_TYPES: [
       { type: 'scanprofile', label: 'Scanprofil (1-Klick-Scan)', desc: 'Startet ein Profil auf einem bestimmten Scanner mit einem Klick.', w: 1 },
       { type: 'scanner', label: 'Scanner', desc: 'Ein-/Aus-Status eines Scanners mit Profilauswahl.', w: 1 },
+      { type: 'integration', label: 'Integration (z. B. Paperless)', desc: 'Scan mit einem Integrationsprofil – vorher Korrespondent, Dokumenttyp und Tags wählen.', w: 2 },
       { type: 'progress', label: 'Scan-Fortschritt', desc: 'Laufende und gerade abgeschlossene Scans mit Fortschritt.', w: 2 },
       { type: 'recent_jobs', label: 'Letzte Jobs', desc: 'Die letzten Scans mit Status.', w: 2 },
       { type: 'services', label: 'Dienste', desc: 'Status von Agents und Processoren.', w: 2 },
@@ -180,20 +228,63 @@ function app() {
       window.addEventListener('unauthorized', () => { this.loggedIn = false; });
       window.addEventListener('hashchange', () => this.applyHash());
       setupInfoTips();
+      try { this.authCfg = await api('/api/auth/config'); } catch (e) {}
+      const qs = new URLSearchParams(location.search);
+      if (qs.get('login_error')) { this.login.error = qs.get('login_error'); history.replaceState(null, '', location.pathname + location.hash); }
       try { this.me = await api('/api/me'); this.loggedIn = true; await this.afterLogin(); }
       catch (e) { this.loggedIn = false; }
       this.ready = true;
     },
     async doLogin() {
-      this.login.error = '';
+      this.login.error = ''; this.login.busy = true;
       try {
-        await api('/api/login', { method: 'POST', body: { username: this.login.username, password: this.login.password } });
-        this.me = await api('/api/me'); this.loggedIn = true; await this.afterLogin();
+        if (this.login.step === 'totp') {
+          await api('/api/login/totp', { method: 'POST', body: { ticket: this.login.ticket, code: this.login.code } });
+        } else {
+          const r = await api('/api/login', { method: 'POST', body: { username: this.login.username, password: this.login.password } });
+          if (r.mfa === 'totp') {
+            this.login.step = 'totp'; this.login.ticket = r.ticket; this.login.code = ''; this.login.busy = false;
+            this.$nextTick(() => document.querySelector('.login input[autocomplete="one-time-code"]')?.focus());
+            return;
+          }
+        }
+        await this.enterApp();
       } catch (e) { this.login.error = e.message; }
+      this.login.busy = false;
     },
-    async logout() { await api('/api/logout', { method: 'POST' }); location.reload(); },
+    loginBack() { this.login.step = 'password'; this.login.ticket = ''; this.login.code = ''; this.login.error = ''; },
+    async enterApp() {
+      this.me = await api('/api/me'); this.loggedIn = true; this.login.password = ''; this.loginBack();
+      await this.afterLogin();
+      if (this.me.needs_2fa_setup) { this.toast('Bitte richte die Zwei-Faktor-Anmeldung ein', 'error'); this.go('account'); }
+    },
+    passkeySupported() { return !!(window.PublicKeyCredential && navigator.credentials); },
+    async passkeyLogin() {
+      this.login.error = '';
+      if (!this.passkeySupported()) return (this.login.error = 'Dieser Browser unterstützt keine Passkeys');
+      try {
+        const opts = await api('/api/login/passkey/begin', { method: 'POST' });
+        const cred = await navigator.credentials.get({ publicKey: waRequestOptions(opts) });
+        await api('/api/login/passkey/finish', { method: 'POST', body: { credential: waCredentialJSON(cred) } });
+        await this.enterApp();
+      } catch (e) {
+        if (e && e.name === 'NotAllowedError') this.login.error = 'Passkey-Anmeldung abgebrochen';
+        else if (e && e.name === 'SecurityError') this.login.error = 'Passkeys brauchen HTTPS (oder localhost)';
+        else this.login.error = e.message || String(e);
+      }
+    },
+    oidcLogin() { location.href = '/api/auth/oidc/login'; },
+    isAdmin() { return !!this.me.is_admin; },
+    nav() { return NAV.filter(n => !n.admin || this.isAdmin()); },
+    meName() { return this.me.display_name || this.me.user || ''; },
+    initials() {
+      const n = this.meName().trim();
+      const parts = n.split(/\s+/).filter(Boolean);
+      return ((parts[0] || 'A')[0] + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase();
+    },
     async afterLogin() {
-      await Promise.all([this.loadStatus(), this.loadProfiles(), this.loadTargets(), this.loadJobs(),
+      await Promise.all([this.loadStatus(), this.loadProfiles(), this.isAdmin() ? this.loadTargets() : null, this.loadJobs(),
+        this.loadIntegrations(), api('/api/integration-types').then(t => this.integrationTypes = t),
         api('/api/stats').then(s => this.stats = s),
         api('/api/target-types').then(t => this.targetTypes = t),
         api('/api/profile-defaults').then(d => this.defaults = d)]);
@@ -234,7 +325,7 @@ function app() {
 
     // ------------------------------------------------------------- Routing
     go(route, arg = null) { location.hash = arg ? `${route}/${arg}` : route; },
-    cur() { const id = this.route === 'job' ? 'jobs' : this.route; return NAV.find(n => n.id === id) || NAV[0]; },
+    cur() { const id = this.route === 'job' ? 'jobs' : this.route; return NAV.find(n => n.id === id) || EXTRA_ROUTES.find(n => n.id === id) || NAV[0]; },
     setTheme(t) {
       this.theme = t;
       try { localStorage.setItem('ss_theme', t); } catch (e) {}
@@ -248,6 +339,12 @@ function app() {
       this.route = r; this.routeArg = arg || null;
       if (r === 'job' && arg) this.openJob(arg);
       if (r === 'jobs') this.loadJobs();
+      const def = NAV.find(n => n.id === r) || EXTRA_ROUTES.find(n => n.id === r);
+      if (def && def.admin && !this.isAdmin()) { this.route = 'dashboard'; return; }
+      if (r === 'integrations') this.loadIntegrations();
+      if (r === 'integration' && arg) this.openIntegration(+arg);
+      if (r === 'account') this.loadAccount();
+      if (r === 'admin') this.loadAdmin();
       if (r === 'system') { api('/api/setup-info').then(s => this.setup = s); api('/api/stats').then(s => this.stats = s); }
       if (r === 'dashboard') { api('/api/stats').then(s => this.stats = s); this.$nextTick(() => this.relayout()); }
     },
@@ -300,7 +397,8 @@ function app() {
     mapTile(t, cols) {
       if (t.type === 'heading') return { w: cols, x: 0 };   // Überschrift: immer ganze Zeile
       // Desktop 4 Spalten → Handy 2 Spalten: Breite halbieren, aufrunden (1→1, 2→1, 3→2, 4→2)
-      const w = Math.max(1, Math.min(cols, Math.ceil((t.w || 1) * cols / 4)));
+      // Integrations-Kachel braucht Platz für die Auswahlfelder: auf schmalen Bildschirmen immer ganze Zeile
+      const w = t.type === 'integration' && cols < 4 ? cols : Math.max(1, Math.min(cols, Math.ceil((t.w || 1) * cols / 4)));
       let x = (t.x === undefined || t.x === null) ? null : t.x;
       if (x !== null) x = Math.max(0, Math.min(x, cols - w));
       return { w, x };
@@ -448,9 +546,12 @@ function app() {
     async loadDashboard() {
       const d = await api('/api/dashboard');
       this.tiles = d.tiles || this.defaultTiles();
+      // Einrichtungshilfe (Agent, Scanner, Speicherziele …) betrifft nur Admins
+      if (!this.isAdmin()) this.tiles = this.tiles.filter(t => t.type !== 'welcome');
     },
     defaultTiles() {
       const t = [{ id: this.tileId(), type: 'welcome', w: 4, x: 0, config: {} }, { id: this.tileId(), type: 'progress', w: 2, config: {} }];
+      for (const p of this.integrationProfiles()) t.push({ id: this.tileId(), type: 'integration', w: 2, config: { profile_id: p.id } });
       for (const sc of this.status.scanners) {
         t.push({ id: this.tileId(), type: 'scanner', w: 1, config: { scanner_id: sc.id } });
         for (const b of sc.buttons) t.push({ id: this.tileId(), type: 'scanprofile', w: 1, config: { scanner_id: sc.id, profile_id: b.profile_id } });
@@ -530,6 +631,7 @@ function app() {
     },
     tileDefaultTitle(a) {
       if (a.type === 'scanner') return (this.scannerById(a.scanner_id) || {}).name || 'Scannername';
+      if (a.type === 'integration') return (this.profiles.find(p => p.id === +a.profile_id) || {}).name || 'Profilname';
       return { welcome: 'Willkommen bei smart-scan', progress: 'Scan-Fortschritt', recent_jobs: 'Letzte Jobs', services: 'Dienste',
         stats: '30 Tage', buttons: 'Tastendrücke' }[a.type] || '';
     },
@@ -544,18 +646,29 @@ function app() {
       this.relayout();
     },
     tileTypeInfo(type) { return this.TILE_TYPES.find(x => x.type === type) || { label: type }; },
-    openAddTile() { this.at = { type: 'scanprofile', text: '', w: 0, scanner_id: (this.status.scanners[0] || {}).id || '', profile_id: '', label: '', color: '' }; },
+    openAddTile(type = 'scanprofile', profileId = '') { this.at = { type, text: '', w: 0, scanner_id: type === 'integration' ? '' : (this.status.scanners[0] || {}).id || '', profile_id: profileId, label: '', color: '' }; },
+    async pinIntegrationProfile(p) {
+      // Kachel für ein Integrationsprofil direkt anlegen und speichern
+      if (this.tiles.some(t => t.type === 'integration' && +t.config.profile_id === p.id)) return this.toast('Kachel ist schon auf der Übersicht');
+      this.tiles.push({ id: this.tileId(), type: 'integration', w: 2, config: { profile_id: p.id } });
+      await this.run(() => api('/api/dashboard', { method: 'PUT', body: { tiles: this.tiles } }), 'Kachel auf der Übersicht angelegt');
+    },
     addTile() {
       const a = this.at, info = this.tileTypeInfo(a.type), config = {};
       if (a.type === 'scanprofile' || a.type === 'scanner') {
         if (!a.scanner_id) return this.toast('Bitte einen Scanner wählen', 'error');
         config.scanner_id = +a.scanner_id;
       }
-      if (a.type === 'scanprofile') {
+      if (a.type === 'integration') {
+        if (!a.profile_id) return this.toast('Bitte ein Integrationsprofil wählen', 'error');
+        config.profile_id = +a.profile_id;
+        if (a.scanner_id) config.scanner_id = +a.scanner_id;
+        if ((a.label || '').trim()) config.title = a.label.trim();
+      } else if (a.type === 'scanprofile') {
         if (!a.profile_id) return this.toast('Bitte ein Profil wählen', 'error');
         config.profile_id = +a.profile_id;
         if (a.label) config.label = a.label;
-      } else if (a.type !== 'heading' && (a.label || '').trim()) {
+      } else if (a.type !== 'heading' && a.type !== 'integration' && (a.label || '').trim()) {
         config.title = a.label.trim();
       }
       if (a.type === 'heading') {
@@ -640,12 +753,21 @@ function app() {
         .map(b => b.button + ' ' + this.functionLabel(b.function)).join(', ');
     },
     profileGroups() {
-      const groups = this.status.scanners.map(sc => ({ scanner: sc, profiles: this.profilesFor(sc) }));
+      const std = this.stdProfiles();
+      const groups = this.status.scanners.map(sc => ({ scanner: sc, profiles: this.stdProfilesFor(sc) }));
       const known = new Set(this.status.scanners.map(s => s.id));
-      const orphan = this.profiles.filter(p => p.scanner_ids.length && !p.scanner_ids.some(id => known.has(id)));
-      if (!this.status.scanners.length) return [{ scanner: null, profiles: this.profiles }];
+      const orphan = std.filter(p => p.scanner_ids.length && !p.scanner_ids.some(id => known.has(id)));
+      if (!this.status.scanners.length) return std.length ? [{ scanner: null, profiles: std }] : [];
       if (orphan.length) groups.push({ scanner: null, profiles: orphan, orphan: true });
       return groups;
+    },
+    stdProfiles() { return this.profiles.filter(p => (p.kind || 'standard') !== 'integration'); },
+    stdProfilesFor(sc) { return this.profilesFor(sc).filter(p => (p.kind || 'standard') !== 'integration'); },
+    integrationProfiles() { return this.profiles.filter(p => p.kind === 'integration'); },
+    canEditProfile(p) { return p.kind === 'integration' ? p.owner_id === this.me.id : this.isAdmin(); },
+    openProfile(p) {
+      if (!this.canEditProfile(p)) return this.toast('Standardprofile ändern nur Admins', 'error');
+      this.newProfileWizard(p);
     },
 
     // ------------------------------------------------------------- Helfer
@@ -708,7 +830,7 @@ function app() {
     // ------------------------------------------------------------- Scannen
     async quickScan(sc) {
       if (this.editMode) return;
-      const pid = this.quick[sc.id] || sc.default_profile_id || (this.profilesFor(sc)[0] || {}).id;
+      const pid = this.quick[sc.id] || sc.default_profile_id || (this.stdProfilesFor(sc)[0] || {}).id;
       if (!pid) return this.toast('Bitte zuerst ein Profil anlegen', 'error');
       const r = await this.run(() => api('/api/scan', { method: 'POST', body: { scanner_id: sc.id, profile_id: +pid } }),
         'Scan gestartet – bitte Papier einlegen');
@@ -1067,6 +1189,276 @@ function app() {
       };
       grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', end); grip.addEventListener('pointercancel', end);
     },
+    // ------------------------------------------------------ Integrationen
+    async loadIntegrations() { try { this.integrations = await api('/api/integrations'); } catch (e) {} },
+    integrationType(t) { return this.integrationTypes.find(x => x.type === t) || { label: t, fields: [], object_kinds: [], scan_fields: [], variables: [], icon: 'plug', color: '#5a6878' }; },
+    integrationById(id) { return this.integrations.find(i => i.id === +id); },
+    integrationObjects(integ, kind) { return ((integ && integ.objects) || {})[kind] || []; },
+    tagStyle(o) { return o && o.color ? `--tagc:${o.color}; --tagt:${o.text_color || '#000'}` : ''; },
+    async openIntegration(id) {
+      try { this.integ = await api(`/api/integrations/${id}`); }
+      catch (e) { this.integ = null; this.toast(e.message, 'error'); return this.go('integrations'); }
+      const kinds = this.integrationType(this.integ.type).object_kinds;
+      if (!kinds.some(k => k.key === this.integTab)) this.integTab = (kinds[0] || {}).key || '';
+      this.integQ = '';
+    },
+    integFiltered() {
+      if (!this.integ) return [];
+      const q = this.integQ.trim().toLowerCase();
+      return this.integrationObjects(this.integ, this.integTab).filter(o => !q || o.name.toLowerCase().includes(q));
+    },
+    async syncIntegration(i) {
+      const r = await this.run(() => api(`/api/integrations/${i.id}/sync`, { method: 'POST' }), 'Abgleich abgeschlossen');
+      if (r) { if (this.integ && this.integ.id === r.id) this.integ = r; await this.loadIntegrations(); }
+    },
+    async deleteIntegration(i) {
+      if (!confirm(`Integration „${i.name}“ löschen?`)) return;
+      const r = await this.run(() => api(`/api/integrations/${i.id}`, { method: 'DELETE' }), 'Integration gelöscht');
+      if (r) { await this.loadIntegrations(); this.go('integrations'); }
+    },
+    async addIntegrationObject(integ, kind, name) {
+      name = (name || '').trim();
+      if (!name) return null;
+      try {
+        const o = await api(`/api/integrations/${integ.id}/objects`, { method: 'POST', body: { kind, name } });
+        await this.loadIntegrations();
+        if (this.integ && this.integ.id === integ.id) this.integ = await api(`/api/integrations/${integ.id}`);
+        this.toast(`„${o.name}“ angelegt`);
+        return o;
+      } catch (e) { this.toast(e.message, 'error'); return null; }
+    },
+    async integNewObject() {
+      const kind = this.integrationType(this.integ.type).object_kinds.find(k => k.key === this.integTab) || {};
+      const name = prompt(`Neuer ${kind.label_one || 'Eintrag'} in „${this.integ.name}“:`, this.integQ);
+      if (name) await this.addIntegrationObject(this.integ, this.integTab, name);
+    },
+    fmtNum(n) { return n == null ? '–' : Number(n).toLocaleString('de-DE'); },
+    fmtBytes(n) {
+      if (n == null) return '–';
+      const u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0; n = +n;
+      while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+      return n.toLocaleString('de-DE', { maximumFractionDigits: 1 }) + ' ' + u[i];
+    },
+    integMetaRows(i) {
+      const m = i.meta || {};
+      const rows = [
+        ['Adresse', m.url], ['Paperless-Version', m.version], ['API-Version', m.api_version],
+        ['Benutzer in Paperless', m.user ? m.user + (m.user_name ? ' (' + m.user_name + ')' : '') + (m.is_superuser ? ' · Superuser' : '') : ''],
+        ['Dokumente', m.documents_total != null ? this.fmtNum(m.documents_total) : ''],
+        ['Im Posteingang', m.documents_inbox != null ? this.fmtNum(m.documents_inbox) : ''],
+        ['Erkannte Zeichen', m.character_count != null ? this.fmtNum(m.character_count) : ''],
+        ['Server', m.server_os], ['Speicher frei', m.storage_total ? this.fmtBytes(m.storage_available) + ' von ' + this.fmtBytes(m.storage_total) : ''],
+        ['Letzter Abgleich', this.fmtWhen(i.synced_at)],
+      ];
+      return rows.filter(r => r[1]);
+    },
+    // Wizard: Integration anlegen / bearbeiten
+    newIntegrationWizard(existing = null) {
+      const types = this.integrationTypes;
+      const type = existing ? existing.type : '';
+      const cfg = {};
+      if (type) for (const f of this.integrationType(type).fields) cfg[f.name] = existing.config[f.name];
+      this.iw = { step: existing ? 2 : 1, edit: !!existing, id: existing ? existing.id : null, type, name: existing ? existing.name : '',
+                  config: cfg, test: null, testing: false, saving: false };
+    },
+    iwSteps() { return [{ title: 'Art' }, { title: 'Verbindung' }, { title: 'Prüfen & Import', short: 'Prüfen' }, { title: 'Name' }]; },
+    iwPick(t) {
+      this.iw.type = t.type; this.iw.config = {};
+      for (const f of t.fields) this.iw.config[f.name] = f.default ?? '';
+      this.iw.step = 2;
+    },
+    iwMissing() { return this.integrationType(this.iw.type).fields.filter(f => f.required && !this.iw.config[f.name]).map(f => f.label); },
+    async iwTest() {
+      this.iw.testing = true; this.iw.test = null;
+      try { this.iw.test = { ok: true, ...(await api('/api/integrations/test', { method: 'POST', body: { type: this.iw.type, config: this.iw.config, id: this.iw.id } })) }; }
+      catch (e) { this.iw.test = { ok: false, error: e.message }; }
+      this.iw.testing = false;
+      if (this.iw.test.ok && !this.iw.name) {
+        const host = (this.iw.config.url || '').replace(/^https?:\/\//, '').split(/[/:]/)[0];
+        this.iw.name = this.integrationType(this.iw.type).label + (host ? ' (' + host.split('.')[0] + ')' : '');
+      }
+    },
+    async iwGo(n) {
+      if (n < 1 || n > 4) return;
+      if (n === 1 && this.iw.edit) return;
+      if (n >= 2 && !this.iw.type) return this.toast('Bitte zuerst die Art wählen', 'error');
+      if (n >= 3 && this.iwMissing().length) return this.toast('Bitte ausfüllen: ' + this.iwMissing().join(', '), 'error');
+      if (n === 4 && !(this.iw.test && this.iw.test.ok)) return this.toast('Die Verbindung muss zuerst funktionieren', 'error');
+      this.iw.step = n;
+      if (n === 3) await this.iwTest();
+    },
+    async iwSave() {
+      this.iw.saving = true;
+      const body = { type: this.iw.type, name: this.iw.name, config: this.iw.config };
+      const r = await this.run(() => this.iw.edit ? api(`/api/integrations/${this.iw.id}`, { method: 'PUT', body })
+        : api('/api/integrations', { method: 'POST', body }), this.iw.edit ? 'Integration gespeichert' : 'Integration angelegt');
+      this.iw.saving = false;
+      if (r) {
+        this.iw = null; await this.loadIntegrations();
+        if (this.route === 'integration' && +this.routeArg === r.id) this.openIntegration(r.id); else this.go('integration', r.id);
+      }
+    },
+
+    // ------------------------------------------------------- Mein Konto
+    async loadAccount() {
+      if (this.me.auth_disabled) return;
+      try { this.account = { ...(await api('/api/account')), pw: {} }; } catch (e) { this.account = null; }
+    },
+    async saveAccount() {
+      const r = await this.run(() => api('/api/account', { method: 'PUT', body: { display_name: this.account.display_name, email: this.account.email } }), 'Gespeichert');
+      if (r) this.me = await api('/api/me');
+    },
+    async changePassword() {
+      const f = this.account.pw || {};
+      if ((f.new || '') !== (f.repeat || '')) return this.toast('Die neuen Passwörter stimmen nicht überein', 'error');
+      const r = await this.run(() => api('/api/account/password', { method: 'POST', body: { current: f.current || '', new: f.new || '' } }), 'Passwort geändert – andere Sitzungen wurden abgemeldet');
+      if (r) this.loadAccount();
+    },
+    async startTotp() { this.recoveryCodes = null; this.totpSetup = { ...(await api('/api/account/totp/setup', { method: 'POST' })), code: '' }; },
+    async enableTotp() {
+      try {
+        const r = await api('/api/account/totp/enable', { method: 'POST', body: { ticket: this.totpSetup.ticket, code: this.totpSetup.code } });
+        this.totpSetup = null; this.recoveryCodes = r.recovery_codes; this.toast('Zwei-Faktor-Anmeldung aktiviert');
+        await this.loadAccount(); this.me = await api('/api/me');
+      } catch (e) { this.toast(e.message, 'error'); }
+    },
+    async disableTotp() {
+      const code = prompt('Zum Abschalten einen aktuellen Code aus der App (oder einen Wiederherstellungscode) eingeben:');
+      if (!code) return;
+      const r = await this.run(() => api('/api/account/totp/disable', { method: 'POST', body: { code } }), 'Zwei-Faktor-Anmeldung ausgeschaltet');
+      if (r) { this.recoveryCodes = null; this.loadAccount(); this.me = await api('/api/me'); }
+    },
+    async newRecoveryCodes() {
+      const code = prompt('Aktuellen Code aus der Authenticator-App eingeben:');
+      if (!code) return;
+      try { this.recoveryCodes = (await api('/api/account/totp/recovery', { method: 'POST', body: { code } })).recovery_codes; this.loadAccount(); }
+      catch (e) { this.toast(e.message, 'error'); }
+    },
+    async addPasskey() {
+      if (!this.passkeySupported()) return this.toast('Dieser Browser unterstützt keine Passkeys', 'error');
+      const name = prompt('Name für diesen Passkey (z. B. „iPhone“ oder „YubiKey“):', /iPhone|iPad/.test(navigator.userAgent) ? 'iPhone' : /Android/.test(navigator.userAgent) ? 'Android' : 'Passkey');
+      if (name === null) return;
+      try {
+        const opts = await api('/api/account/passkeys/begin', { method: 'POST' });
+        const cred = await navigator.credentials.create({ publicKey: waCreationOptions(opts) });
+        await api('/api/account/passkeys/finish', { method: 'POST', body: { credential: waCredentialJSON(cred), name } });
+        this.toast('Passkey hinzugefügt'); this.loadAccount();
+      } catch (e) {
+        this.toast(e.name === 'NotAllowedError' ? 'Abgebrochen' : e.name === 'InvalidStateError' ? 'Dieser Passkey ist schon registriert' : (e.message || String(e)), 'error');
+      }
+    },
+    async renamePasskey(pk) {
+      const name = prompt('Neuer Name:', pk.name);
+      if (!name) return;
+      await this.run(() => api(`/api/account/passkeys/${pk.id}`, { method: 'PATCH', body: { name } }), 'Umbenannt');
+      this.loadAccount();
+    },
+    async deletePasskey(pk) {
+      if (!confirm(`Passkey „${pk.name}“ entfernen?`)) return;
+      await this.run(() => api(`/api/account/passkeys/${pk.id}`, { method: 'DELETE' }), 'Passkey entfernt');
+      this.loadAccount();
+    },
+    fmtWhen(iso) { return iso ? new Date(iso + (/Z|[+-]\d\d:\d\d$/.test(iso) ? '' : 'Z')).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) : 'nie'; },
+    LOGIN_METHODS: { password: 'Passwort', 'password+2fa': 'Passwort + 2FA', passkey: 'Passkey', oidc: 'SSO (OIDC)' },
+
+    // --------------------------------------------------- Administration
+    async loadAdmin() {
+      try {
+        const [u, a] = await Promise.all([api('/api/admin/users'), api('/api/admin/auth-settings')]);
+        this.users = u; this.authSet = { ...a, oidcTest: null };
+      } catch (e) { this.toast(e.message, 'error'); }
+    },
+    userForm(u = null) {
+      this.uf = u ? { ...u, password: '', edit: true } : { username: '', display_name: '', email: '', role: 'user', password: '', disabled: false, edit: false };
+    },
+    async saveUser() {
+      const f = this.uf, body = { username: f.username, display_name: f.display_name, email: f.email, role: f.role, password: f.password, disabled: f.disabled };
+      const r = await this.run(() => f.edit ? api(`/api/admin/users/${f.id}`, { method: 'PUT', body }) : api('/api/admin/users', { method: 'POST', body }),
+        f.edit ? 'Benutzer gespeichert' : 'Benutzer angelegt');
+      if (r) { this.uf = null; this.loadAdmin(); if (f.id === this.me.id) this.me = await api('/api/me'); }
+    },
+    async deleteUser(u) {
+      if (!confirm(`Benutzer „${u.username}“ löschen? Seine Integrationen, Integrationsprofile und sein Dashboard werden mit gelöscht.`)) return;
+      const r = await this.run(() => api(`/api/admin/users/${u.id}`, { method: 'DELETE' }), 'Benutzer gelöscht');
+      if (r) { this.uf = null; this.loadAdmin(); }
+    },
+    async reset2fa(u) {
+      if (!confirm(`2FA und alle Passkeys von „${u.username}“ zurücksetzen? Der Benutzer wird abgemeldet.`)) return;
+      const r = await this.run(() => api(`/api/admin/users/${u.id}/reset-2fa`, { method: 'POST' }), 'Zurückgesetzt');
+      if (r) { this.loadAdmin(); this.uf = null; }
+    },
+    async saveAuthSettings() {
+      const a = this.authSet;
+      const r = await this.run(() => api('/api/admin/auth-settings', { method: 'PUT', body: { local_login: a.local_login, passkeys: a.passkeys, require_2fa: a.require_2fa, oidc: a.oidc } }), 'Anmelde-Einstellungen gespeichert');
+      if (r) { this.loadAdmin(); this.authCfg = await api('/api/auth/config'); }
+    },
+    async testOidc() {
+      this.authSet.oidcTest = { busy: true };
+      try { this.authSet.oidcTest = { ok: true, ...(await api('/api/admin/auth-settings/oidc-test', { method: 'POST', body: { issuer: this.authSet.oidc.issuer, verify_tls: this.authSet.oidc.verify_tls } })) }; }
+      catch (e) { this.authSet.oidcTest = { ok: false, error: e.message }; }
+    },
+
+    // ---------------------------------------------- Kachel: Integration
+    tileIntegProfile(t) { return this.profiles.find(p => p.id === +t.config.profile_id && p.kind === 'integration'); },
+    tileIntegration(t) { const p = this.tileIntegProfile(t); return p ? this.integrationById(p.integration_id) : null; },
+    tileState(t) {
+      // Auswahl je Kachel – startet mit der Vorauswahl des Profils
+      if (!this.tileInteg[t.id]) {
+        const p = this.tileIntegProfile(t), d = ((p && p.settings.integration) || {}).defaults || {};
+        const vals = {};
+        const integ = this.tileIntegration(t);
+        for (const f of integ ? this.integrationType(integ.type).scan_fields : []) vals[f.key] = f.multi ? [...(d[f.key] || [])] : (d[f.key] ?? null);
+        this.tileInteg[t.id] = { values: vals, more: false };
+      }
+      return this.tileInteg[t.id];
+    },
+    tileResetValues(t) { const sc = (this.tileInteg[t.id] || {}).sc; delete this.tileInteg[t.id]; this.tileState(t).sc = sc; },
+    tileScanner(t) {
+      const p = this.tileIntegProfile(t);
+      const list = this.tileScanners(t);
+      const sid = t.config.scanner_id || (this.tileInteg[t.id] || {}).sc || (p && p.scanner_ids.length === 1 ? p.scanner_ids[0] : null);
+      return this.scannerById(sid) || list.find(sc => this.scannerReady(sc)) || list[0] || null;
+    },
+    tileScanners(t) {
+      const p = this.tileIntegProfile(t);
+      return this.status.scanners.filter(sc => !p || !p.scanner_ids.length || p.scanner_ids.includes(sc.id));
+    },
+    tileToggleTag(t, key, id) {
+      const v = this.tileState(t).values;
+      v[key] = (v[key] || []).includes(id) ? v[key].filter(x => x !== id) : [...(v[key] || []), id];
+    },
+    async tileNewObject(t, f) {
+      const integ = this.tileIntegration(t);
+      const kind = this.integrationType(integ.type).object_kinds.find(k => k.key === f.kind) || {};
+      const name = prompt(`Neuer ${kind.label_one || f.label} in „${integ.name}“:`);
+      if (!name) return;
+      const o = await this.addIntegrationObject(integ, f.kind, name);
+      if (!o) return;
+      const v = this.tileState(t).values;
+      if (f.multi) v[f.key] = [...new Set([...(v[f.key] || []), o.id])]; else v[f.key] = o.id;
+    },
+    tileIntegReady(t) { return !!(this.tileIntegProfile(t) && this.tileIntegration(t) && this.scannerReady(this.tileScanner(t))); },
+    tileIntegBlocked(t) {
+      if (!this.tileIntegProfile(t)) return 'Profil gibt es nicht mehr';
+      if (!this.tileIntegration(t)) return 'Integration gibt es nicht mehr';
+      const sc = this.tileScanner(t);
+      if (!sc) return 'Kein Scanner eingerichtet';
+      return this.scannerReady(sc) ? '' : 'Scanner nicht bereit: ' + sc.status.label;
+    },
+    async tileIntegScan(t) {
+      if (this.editMode || !this.tileIntegReady(t)) return;
+      const sc = this.tileScanner(t), p = this.tileIntegProfile(t), st = this.tileState(t);
+      const r = await this.run(() => api('/api/scan', { method: 'POST', body: { scanner_id: sc.id, profile_id: p.id, integration_values: st.values } }),
+        'Scan gestartet – bitte Papier einlegen');
+      if (r) { this.tileResetValues(t); await this.loadJobs(); }
+    },
+    jobIntegration(j) {
+      const i = (j.trigger || {}).integration;
+      if (!i) return null;
+      const type = this.integrationType(i.type);
+      return { name: i.name, rows: type.scan_fields.map(f => ({ label: f.label, names: ((i.values || {})[f.key] || {}).names || [] })).filter(r => r.names.length) };
+    },
+
     // ---------------------------------------------------- Performance-Test
     BENCH_STATE: { waiting: 'wartet', running: 'läuft', done: 'fertig', failed: 'fehlgeschlagen', cancelled: 'abgebrochen' },
     benchEligible(w) { return w.online && w.benchmark; },
@@ -1204,8 +1596,10 @@ function app() {
     async discover(agent) { await this.run(() => api(`/api/agents/${encodeURIComponent(agent.id)}/discover`, { method: 'POST' }), 'Suche gestartet'); },
 
     // ------------------------------------------------------ Profil-Wizard
-    newProfileWizard(existing = null, forScanner = null) {
-      const base = existing ? clone(existing) : { name: '', description: '', settings: clone(this.defaults.defaults), scanner_ids: forScanner ? [forScanner] : [] };
+    newProfileWizard(existing = null, forScanner = null, integrationId = null) {
+      const base = existing ? clone(existing) : { name: '', description: '', settings: clone(this.defaults.defaults), scanner_ids: forScanner ? [forScanner] : [],
+        kind: (integrationId || !this.isAdmin()) ? 'integration' : 'standard', integration_id: integrationId || (!this.isAdmin() && this.integrations.length === 1 ? this.integrations[0].id : null) };
+      base.kind = base.kind || 'standard';
       if (!base.settings.output.formats) base.settings.output.formats = ['pdf'];
       this.pw = { step: 1, maxStep: existing ? 8 : 1, edit: !!existing, id: existing ? existing.id : null, data: base, preview: null,
         devKey: '', devVal: '', preset: null, varGroup: 'Datum & Zeit', openAdv: false, newTarget: { target_id: '', path: '{year}' } };
@@ -1227,7 +1621,9 @@ function app() {
         { title: 'Bild verbessern', short: 'Bild', desc: 'Ausrichten, Lochungen und Ränder entfernen, Farbe und Hintergrund.' },
         { title: 'OCR & Formate', short: 'Formate', desc: 'Texterkennung und welche Dateien erzeugt werden.' },
         { title: 'Dateiname', desc: 'Wie die Dateien heißen – mit Variablen wie Datum oder erster Textzeile.' },
-        { title: 'Ablage', desc: 'Wohin die fertigen Dateien geschickt werden.' },
+        this.pw && this.pw.data.kind === 'integration'
+          ? { title: 'Integration', desc: 'Das Dokument geht an die Integration – optional mit Vorauswahl für die Kachel.' }
+          : { title: 'Ablage', desc: 'Wohin die fertigen Dateien geschickt werden.' },
         { title: 'Prüfen & speichern', short: 'Prüfen', desc: 'Alles auf einen Blick – „Ändern“ springt direkt zum Schritt.' },
       ];
     },
@@ -1235,8 +1631,13 @@ function app() {
     pwGo(n) {
       if (n < 1 || n > 8) return;
       if (n > 1 && !this.pw.data.name) return this.toast('Bitte einen Namen eingeben', 'error');
+      if (n > 1 && this.pw.data.kind === 'integration' && !this.pw.data.integration_id) return this.toast('Bitte eine Integration auswählen', 'error');
       this.pw.step = n; this.pw.maxStep = Math.max(this.pw.maxStep, n);
       if (n >= 6) this.refreshPreview();
+      if (n === 6 && !this.pw.varPicked) {   // Integrationsprofil: zuerst die Variablen der Integration zeigen
+        const integ = this.pw.data.kind === 'integration' && this.pwIntegration();
+        this.pw.varGroup = integ ? this.integrationType(integ.type).label : 'Datum & Zeit';
+      }
       this.$nextTick(() => document.querySelector('.sheet-body')?.scrollTo(0, 0));
     },
     pwReview() {
@@ -1245,6 +1646,7 @@ function app() {
         pr.clean && 'unpaper', s.scan.color === 'color' && pr.white_balance && 'Weißabgleich',
         ['color', 'gray'].includes(s.scan.color) && pr.background !== 'aus' && `Hintergrund ${pr.background}`].filter(Boolean);
       return [
+        { step: 1, label: 'Art', value: this.pw.data.kind === 'integration' ? 'Integration: ' + ((this.pwIntegration() || {}).name || '–') : 'Standard' },
         { step: 1, label: 'Name', value: this.pw.data.name + (this.pw.data.description ? ' – ' + this.pw.data.description : '') },
         { step: 1, label: 'Scanner', value: this.pw.data.scanner_ids.length ? this.pw.data.scanner_ids.map(id => (this.scannerById(id) || { name: '#' + id }).name).join(', ') : 'alle' },
         { step: 2, label: 'Scannen', value: this.profileSummary(s) },
@@ -1252,8 +1654,32 @@ function app() {
         { step: 4, label: 'Bild', value: img.join(', ') || 'unverändert' },
         { step: 5, label: 'OCR & Formate', value: (pr.ocr ? 'OCR ' + pr.languages : 'ohne OCR') + ' · ' + s.output.formats.map(f => f.toUpperCase()).join(', ') + (pr.pdfa ? ' · PDF/A' : '') },
         { step: 6, label: 'Dateiname', value: this.pw.preview && this.pw.preview.ok ? this.previewFiles().join(', ') : s.output.filename },
-        { step: 7, label: 'Ablage', value: s.output.targets.map(t => this.targetName(t.target_id) + (t.path ? ' / ' + t.path : '')).join(', ') || 'nur Webinterface' },
+        this.pw.data.kind === 'integration'
+          ? { step: 7, label: 'Integration', value: ((this.pwIntegration() || {}).name || '–') + (this.pwDefaultsSummary() ? ' · Vorauswahl: ' + this.pwDefaultsSummary() : '') }
+          : { step: 7, label: 'Ablage', value: s.output.targets.map(t => this.targetName(t.target_id) + (t.path ? ' / ' + t.path : '')).join(', ') || 'nur Webinterface' },
       ];
+    },
+    // ------------------------------------------- Integrationsprofil (Wizard)
+    pwIntegration() { return this.pw && this.integrations.find(i => i.id === +this.pw.data.integration_id); },
+    pwDefaults() {
+      const st = this.pw.data.settings;
+      st.integration = st.integration || {};
+      st.integration.defaults = st.integration.defaults || {};
+      return st.integration.defaults;
+    },
+    pwDefaultIds(key) { const v = (((this.pw.data.settings.integration || {}).defaults) || {})[key]; return v == null ? [] : (Array.isArray(v) ? v : [v]); },
+    pwDefault(key, val) { this.pwDefaults()[key] = val; },
+    pwToggleDefault(key, id) {
+      const d = this.pwDefaults(), cur = this.pwDefaultIds(key);
+      d[key] = cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id];
+    },
+    pwDefaultsSummary() {
+      const integ = this.pwIntegration();
+      if (!integ) return '';
+      return this.integrationType(integ.type).scan_fields.map(f => {
+        const names = this.pwDefaultIds(f.key).map(id => (this.integrationObjects(integ, f.kind).find(o => o.id === id) || { name: '#' + id }).name);
+        return names.length ? f.label + ' ' + names.join(', ') : '';
+      }).filter(Boolean).join(' · ');
     },
     toggleFormat(id) {
       const f = this.pw.data.settings.output.formats, i = f.indexOf(id);
@@ -1269,6 +1695,11 @@ function app() {
     },
     variableGroups() {
       const g = {};
+      const integ = this.pw && this.pw.data.kind === 'integration' && this.pwIntegration();
+      if (integ) {   // Variablen der Integration zuerst
+        const t = this.integrationType(integ.type);
+        g[t.label] = (t.variables || []).map(v => ({ ...v, group: t.label }));
+      }
       for (const v of (this.defaults.variables || [])) (g[v.group] = g[v.group] || []).push(v);
       return Object.entries(g).map(([name, vars]) => ({ name, vars }));
     },
@@ -1284,7 +1715,8 @@ function app() {
     },
     async refreshPreview() {
       if (!this.pw) return;
-      try { this.pw.preview = await api('/api/naming/preview', { method: 'POST', body: { template: this.pw.data.settings.output.filename, profile: this.pw.data.name } }); }
+      const integ = this.pw.data.kind === 'integration' && this.pwIntegration();
+      try { this.pw.preview = await api('/api/naming/preview', { method: 'POST', body: { template: this.pw.data.settings.output.filename, profile: this.pw.data.name, integration_type: integ ? integ.type : null } }); }
       catch (e) { this.pw.preview = { ok: false, error: e.message }; }
     },
     previewFiles() {

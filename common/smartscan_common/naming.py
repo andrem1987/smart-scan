@@ -56,9 +56,11 @@ def sanitize_component(value: str) -> str:
 
 def context(*, now: datetime, profile: str = "", scanner: str = "", job: str = "", pages: int = 0, n: int = 1,
             page: int | None = None, agent: str = "", source: str = "", button: str = "", function=None,
-            color: str = "", dpi: int = 0, seq: int = 0, title: str = "") -> dict:
+            color: str = "", dpi: int = 0, seq: int = 0, title: str = "", extra: dict | None = None) -> dict:
     iso = now.isocalendar()
-    return {
+    # Variablen aus einer Integration (z. B. {correspondent}) – leer bleibt leer
+    ext = {k: sanitize_component(v) if v not in (None, "") else "" for k, v in (extra or {}).items()}
+    return {**ext,
         "now": now,
         "date": now.strftime("%Y-%m-%d"), "time": now.strftime("%H%M%S"),
         "year": now.strftime("%Y"), "month": now.strftime("%m"), "day": now.strftime("%d"),

@@ -5,14 +5,12 @@ import hashlib
 import hmac
 
 from cryptography.fernet import Fernet, InvalidToken
-from fastapi import Header, HTTPException, Request
-from itsdangerous import BadSignature, URLSafeTimedSerializer
+from fastapi import Header, HTTPException
 
 from smartscan_common import targets as tmod
 
 from . import config
 
-COOKIE = "smartscan_session"
 MASK = "••••••••"
 
 
@@ -59,31 +57,6 @@ def reveal_target_config(ttype: str, cfg: dict) -> dict:
 def mask_target_config(ttype: str, cfg: dict) -> dict:
     secrets = tmod.secret_fields(ttype)
     return {k: (MASK if (k in secrets and v) else v) for k, v in cfg.items()}
-
-
-# ---------------------------------------------------------------- Sessions
-def _serializer():
-    return URLSafeTimedSerializer(config.SECRET_KEY, salt="session")
-
-
-def make_session_cookie(user: str) -> str:
-    return _serializer().dumps({"u": user})
-
-
-def check_login(user: str, password: str) -> bool:
-    return hmac.compare_digest(user, config.ADMIN_USER) and hmac.compare_digest(password, config.ADMIN_PASSWORD)
-
-
-def require_user(request: Request) -> str:
-    if config.AUTH_DISABLED:
-        return "anonymous"
-    raw = request.cookies.get(COOKIE)
-    if raw:
-        try:
-            return _serializer().loads(raw, max_age=14 * 86400)["u"]
-        except BadSignature:
-            pass
-    raise HTTPException(401, "Nicht angemeldet")
 
 
 def require_node(authorization: str = Header(""), x_node_id: str = Header("")) -> str:

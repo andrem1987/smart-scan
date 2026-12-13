@@ -165,7 +165,8 @@ class Pipeline:
         meta = self.job.get("meta") or {}
         base_ctx = dict(now=now, profile=self.job["profile_name"], scanner=self.job["scanner_name"], job=self.jid,
                         agent=meta.get("agent", ""), source=meta.get("source", ""), button=meta.get("button", ""),
-                        function=meta.get("function"), color=color, dpi=dpi, seq=int(meta.get("seq") or 0))
+                        function=meta.get("function"), color=color, dpi=dpi, seq=int(meta.get("seq") or 0),
+                        extra=meta.get("vars") or {})
         for n, doc in enumerate(docs, start=1):
             self.progress("pdf", 100 * (n - 1) / len(docs), f"Dokument {n}/{len(docs)}: Bilder aufbereiten")
             self._fallback_deskew = False

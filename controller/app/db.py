@@ -45,6 +45,55 @@ class Scanner(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
+class User(Base):
+    __tablename__ = "users"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    username: Mapped[str] = mapped_column(String(120), unique=True)
+    display_name: Mapped[str] = mapped_column(String(120), default="")
+    email: Mapped[str] = mapped_column(String(200), default="")
+    role: Mapped[str] = mapped_column(String(10), default="user")          # user | admin
+    password_hash: Mapped[str] = mapped_column(String(255), default="")     # leer = nur OIDC/Passkey
+    totp_secret: Mapped[str] = mapped_column(String(255), default="")       # verschlüsselt
+    totp_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    recovery_codes: Mapped[list] = mapped_column(JSON, default=list)        # Hashes
+    oidc_sub: Mapped[str] = mapped_column(String(255), default="")
+    oidc_issuer: Mapped[str] = mapped_column(String(255), default="")
+    disabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    session_version: Mapped[int] = mapped_column(Integer, default=1)        # erhöhen = alle Sitzungen beenden
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    last_login: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_login_method: Mapped[str] = mapped_column(String(20), default="")
+
+
+class Passkey(Base):
+    __tablename__ = "passkeys"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    credential_id: Mapped[str] = mapped_column(String(512), unique=True)    # base64url
+    public_key: Mapped[str] = mapped_column(Text)                           # base64url
+    sign_count: Mapped[int] = mapped_column(Integer, default=0)
+    name: Mapped[str] = mapped_column(String(120), default="Passkey")
+    transports: Mapped[list] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    last_used: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class Integration(Base):
+    """Verbindung eines Benutzers zu einem anderen System (z. B. Paperless-ngx) – siehe app/integrations."""
+    __tablename__ = "integrations"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    type: Mapped[str] = mapped_column(String(30))
+    name: Mapped[str] = mapped_column(String(120))
+    config: Mapped[dict] = mapped_column(JSON, default=dict)                # Secrets verschlüsselt
+    objects: Mapped[dict] = mapped_column(JSON, default=dict)               # importierte Objekte je Art
+    meta: Mapped[dict] = mapped_column(JSON, default=dict)                  # Infos über das Gegenüber
+    status: Mapped[str] = mapped_column(String(20), default="")             # ok | error
+    error: Mapped[str] = mapped_column(Text, default="")
+    synced_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
 class Profile(Base):
     __tablename__ = "profiles"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -52,6 +101,9 @@ class Profile(Base):
     description: Mapped[str] = mapped_column(Text, default="")
     settings: Mapped[dict] = mapped_column(JSON, default=dict)
     scanner_ids: Mapped[list] = mapped_column(JSON, default=list)      # leer = für alle Scanner
+    kind: Mapped[str] = mapped_column(String(20), default="standard")  # standard | integration
+    integration_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    owner_id: Mapped[int | None] = mapped_column(Integer, nullable=True)   # Integrationsprofile gehören einem Benutzer
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
 
@@ -73,6 +125,7 @@ class Job(Base):
     scanner_name: Mapped[str] = mapped_column(String(120), default="")
     profile_name: Mapped[str] = mapped_column(String(120), default="")
     source: Mapped[str] = mapped_column(String(30), default="web")
+    user_id: Mapped[int | None] = mapped_column(Integer, nullable=True)   # wer den Scan gestartet hat (Tasten: leer)
     trigger: Mapped[dict] = mapped_column(JSON, default=dict)
     settings: Mapped[dict] = mapped_column(JSON, default=dict)
     state: Mapped[str] = mapped_column(String(20), default="pending")
@@ -164,6 +217,31 @@ def init():
             cur.close()
     SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
     Base.metadata.create_all(engine)
+    _add_missing_columns()
+
+
+def _add_missing_columns():
+    """Einfache Migration: neue Spalten bestehender Tabellen anlegen (ALTER TABLE … ADD COLUMN)."""
+    from sqlalchemy import inspect, text
+    insp = inspect(engine)
+    with engine.begin() as conn:
+        for table in Base.metadata.sorted_tables:
+            if not insp.has_table(table.name):
+                continue
+            have = {c["name"] for c in insp.get_columns(table.name)}
+            for col in table.columns:
+                if col.name in have:
+                    continue
+                ddl = f'ALTER TABLE {table.name} ADD COLUMN {col.name} {col.type.compile(engine.dialect)}'
+                d = col.default.arg if col.default is not None and not callable(col.default.arg) else None
+                if isinstance(d, bool):
+                    ddl += f" DEFAULT {int(d)}"
+                elif isinstance(d, (int, float)):
+                    ddl += f" DEFAULT {d}"
+                elif isinstance(d, str):
+                    ddl += " DEFAULT '" + d.replace("'", "''") + "'"
+                conn.execute(text(ddl))
+                print(f"[smart-scan] Datenbank: Spalte {table.name}.{col.name} ergänzt", flush=True)
 
 
 def get_session():

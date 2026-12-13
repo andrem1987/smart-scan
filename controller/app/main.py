@@ -11,7 +11,10 @@ from fastapi.staticfiles import StaticFiles
 
 from . import benchmark, config, db
 from .api_agent import router as agent_router
-from .api_ui import public as public_router
+from .auth import account as account_router
+from .auth import admin as admin_router
+from .auth import public as public_router
+from .api_integrations import router as integrations_router
 from .api_ui import router as ui_router
 from .api_worker import router as worker_router
 from .events import bus
@@ -30,6 +33,8 @@ async def lifespan(app: FastAPI):
     delivery.start()   # Ablage in die Speicherziele übernimmt der Controller
     with db.SessionLocal() as s:
         benchmark.load_last(s)
+        from .users import bootstrap
+        bootstrap(s)               # erster Start: Admin aus ADMIN_USER/ADMIN_PASSWORD
         from .services import backfill_stats
         backfill_stats(s)          # Statistik: vorhandene Jobs einmalig übernehmen   # letztes Ergebnis des Performance-Tests wieder anzeigen
     print(f"[smart-scan] Controller bereit. Admin-Benutzer: {config.ADMIN_USER}", flush=True)
@@ -38,6 +43,9 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="smart-scan", lifespan=lifespan, docs_url="/api/docs", openapi_url="/api/openapi.json")
 app.include_router(public_router)
+app.include_router(account_router)
+app.include_router(admin_router)
+app.include_router(integrations_router)
 app.include_router(ui_router)
 app.include_router(agent_router)
 app.include_router(worker_router)

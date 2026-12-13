@@ -1,0 +1,168 @@
+"""Benutzer, Rechte, 2FA, Integrationen (Paperless) und Integrationsprofile."""
+import os
+import socket
+import sys
+import tempfile
+import threading
+import time
+
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _free_port():
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    return port
+
+
+@pytest.fixture(scope="module")
+def env():
+    os.environ.setdefault("DATA_DIR", tempfile.mkdtemp())
+    os.environ.update(NODE_TOKEN="tok", ADMIN_PASSWORD="pw", AUTH_DISABLED="1")
+    sys.path[:0] = [os.path.join(ROOT, "controller"), os.path.join(ROOT, "common"), ROOT]
+    pytest.importorskip("fastapi")
+    import uvicorn
+    from fastapi.testclient import TestClient
+    from tests import fake_paperless
+    port = _free_port()
+    srv = uvicorn.Server(uvicorn.Config(fake_paperless.app, port=port, log_level="warning"))
+    threading.Thread(target=srv.run, daemon=True).start()
+    for _ in range(50):
+        if srv.started:
+            break
+        time.sleep(0.1)
+    from app import config, db
+    from app.main import app
+    old = config.AUTH_DISABLED
+    config.AUTH_DISABLED = False
+    with TestClient(app) as c:
+        yield c, db, f"http://127.0.0.1:{port}", fake_paperless
+    config.AUTH_DISABLED = old
+    srv.should_exit = True
+
+
+def login(c, user, pw):
+    c.cookies.clear()
+    r = c.post("/api/login", json={"username": user, "password": pw})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_roles_and_admin_endpoints(env):
+    c, db, _, _ = env
+    login(c, "admin", "pw")
+    assert c.get("/api/me").json()["role"] == "admin"
+    assert c.post("/api/admin/users", json={"username": "uli", "password": "ulipass12", "role": "user"}).status_code == 200
+    assert c.post("/api/admin/users", json={"username": "uli", "password": "x" * 9}).status_code == 409
+    login(c, "uli", "ulipass12")
+    assert c.get("/api/admin/users").status_code == 403
+    assert c.get("/api/targets").status_code == 403
+    assert c.post("/api/scanners", json={"name": "x", "agent_id": "a", "device": "d"}).status_code == 403
+    assert c.post("/api/profiles", json={"name": "Std", "kind": "standard"}).status_code == 403
+    assert c.get("/api/status").status_code == 200
+    c.cookies.clear()
+    assert c.get("/api/status").status_code == 401
+
+
+def test_last_admin_protected(env):
+    c, *_ = env
+    login(c, "admin", "pw")
+    me = c.get("/api/me").json()
+    r = c.put(f"/api/admin/users/{me['id']}", json={"username": "admin", "role": "user"})
+    assert r.status_code == 409
+
+
+def test_totp_login(env):
+    c, db, *_ = env
+    from app.db import User
+    from app.users import totp_now, totp_secret
+    login(c, "admin", "pw")
+    c.post("/api/admin/users", json={"username": "tina", "password": "tinapass1"})
+    login(c, "tina", "tinapass1")
+    setup = c.post("/api/account/totp/setup").json()
+    r = c.post("/api/account/totp/enable", json={"ticket": setup["ticket"], "code": totp_now(setup["secret"])})
+    codes = r.json()["recovery_codes"]
+    assert len(codes) == 8
+    c.cookies.clear()
+    step = c.post("/api/login", json={"username": "tina", "password": "tinapass1"}).json()
+    assert step["mfa"] == "totp" and c.get("/api/me").status_code == 401
+    assert c.post("/api/login/totp", json={"ticket": step["ticket"], "code": "000000"}).status_code == 401
+    assert c.post("/api/login/totp", json={"ticket": step["ticket"], "code": codes[0]}).status_code == 200
+    assert c.get("/api/me").json()["user"] == "tina"
+    # Wiederherstellungscode nur einmal
+    c.cookies.clear()
+    step = c.post("/api/login", json={"username": "tina", "password": "tinapass1"}).json()
+    assert c.post("/api/login/totp", json={"ticket": step["ticket"], "code": codes[0]}).status_code == 401
+    with db.SessionLocal() as s:
+        sec = totp_secret(s.query(User).filter_by(username="tina").one())
+    assert c.post("/api/login/totp", json={"ticket": step["ticket"], "code": totp_now(sec)}).status_code == 200
+
+
+def test_integration_profile_flow(env):
+    c, db, url, fp = env
+    login(c, "admin", "pw")
+    c.post("/api/admin/users", json={"username": "ida", "password": "idapass12"})
+    login(c, "ida", "idapass12")
+    cfg = {"url": url, "token": "test-token", "verify_tls": True}
+    assert c.post("/api/integrations/test", json={"type": "paperless", "config": {**cfg, "token": "x"}}).status_code == 400
+    t = c.post("/api/integrations/test", json={"type": "paperless", "config": cfg}).json()
+    assert t["meta"]["version"] == "2.13.5" and t["counts"]["tags"] >= 2
+    i = c.post("/api/integrations", json={"type": "paperless", "name": "PL", "config": cfg}).json()
+    assert i["config"]["token"] != "test-token"            # maskiert
+    o = c.post(f"/api/integrations/{i['id']}/objects", json={"kind": "tags", "name": "Neu-Tag"}).json()
+    again = c.post(f"/api/integrations/{i['id']}/objects", json={"kind": "tags", "name": "neu-tag"}).json()
+    assert o["id"] == again["id"]                            # kein Duplikat
+    p = c.post("/api/profiles", json={"name": "PL-Rechnung", "kind": "integration", "integration_id": i["id"],
+                                      "settings": {"output": {"filename": "{date}_{correspondent}_{tags}",
+                                                              "targets": [{"target_id": 999}]}}})
+    assert p.status_code == 200, p.text
+    prof = next(x for x in c.get("/api/profiles").json() if x["id"] == p.json()["id"])
+    assert prof["kind"] == "integration" and prof["settings"]["output"]["targets"] == []
+    # andere Benutzer sehen das Profil nicht und dürfen die Integration nicht nutzen
+    login(c, "uli", "ulipass12")
+    assert all(x["id"] != prof["id"] for x in c.get("/api/profiles").json())
+    assert c.get(f"/api/integrations/{i['id']}").status_code == 404
+    # Integrationsprofile lassen sich keiner Taste zuweisen
+    login(c, "admin", "pw")
+    r = c.post("/api/scanners", json={"name": "S", "agent_id": "agent:x", "device": "d",
+                                      "buttons": [{"button": "scan", "function": None, "profile_id": prof["id"]}]})
+    assert r.status_code == 400 and "Integrationsprofil" in r.json()["detail"]
+    # Löschen der Integration blockiert, solange ein Profil sie nutzt
+    login(c, "ida", "idapass12")
+    assert c.delete(f"/api/integrations/{i['id']}").status_code == 409
+
+
+def test_integration_delivery(env):
+    c, db, url, fp = env
+    from app import integrations as ireg
+    from app.delivery import _IntegrationUpload
+    from app.services import integration_vars
+    from app.db import Integration, Job
+    with db.SessionLocal() as s:
+        integ = s.query(Integration).filter_by(name="PL").one()
+        values = ireg.resolve_values(integ, {"correspondent": 1, "document_type": None, "tags": [1, 2]})
+    assert values["correspondent"]["names"] == ["Stadtwerke"] and values["document_type"]["ids"] == []
+    job = Job(trigger={"integration": {"id": 1, "type": "paperless", "name": "PL", "values": values}})
+    assert integration_vars(job) == {"correspondent": "Stadtwerke", "document_type": "", "tags": "Steuer 2026, Inbox"}
+    pdf = tempfile.NamedTemporaryFile(suffix=".pdf", delete=False)
+    pdf.write(b"%PDF-1.4 test")
+    pdf.close()
+    before = len(fp.UPLOADS)
+    out = _IntegrationUpload(ireg.get("paperless"), values).upload_many(
+        {"url": url, "token": "test-token", "verify_tls": True}, [(pdf.name, "a.pdf"), (pdf.name, "a.txt")], "")
+    assert out[0]["ok"] and out[0]["file"] == "a.pdf" and len(fp.UPLOADS) == before + 1
+    up = fp.UPLOADS[-1]
+    assert up["correspondent"] == "1" and up["document_type"] is None and up["tags"] == ["1", "2"]
+
+
+def test_naming_extra_vars():
+    sys.path.insert(0, os.path.join(ROOT, "common"))
+    from datetime import datetime
+    from smartscan_common import naming
+    name = naming.render_basename("{date}_{correspondent}_{tags}", now=datetime(2026, 12, 13), profile="p",
+                                  extra={"correspondent": "Stadt/werke", "tags": ""})
+    assert name == "2026-12-13_Stadt_werke_"

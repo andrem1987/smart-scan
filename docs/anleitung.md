@@ -13,6 +13,7 @@ Agent und Processor bauen die Verbindung **zum Controller** auf (HTTP, Port 8080
 - [Teil A – Alles auf einem Gerät](#teil-a--alles-auf-einem-gerät)
 - [Teil B – Verteilt auf drei Geräte](#teil-b--verteilt-auf-drei-geräte)
 - [Ersteinrichtung in der Weboberfläche](#ersteinrichtung-in-der-weboberfläche) (für beide Varianten)
+- [Benutzer, Anmeldung und Integrationen](#benutzer-anmeldung-und-integrationen) (2FA, Passkeys, Keycloak, Paperless)
 - [Updates, Backup, Fehlersuche](#updates-backup-fehlersuche)
 
 ---
@@ -203,6 +204,8 @@ location / {
 
 Agents und Processoren können dann statt `http://192.168.1.10:8080` auch `https://scan.example.de` verwenden.
 
+Hinter dem Proxy zusätzlich `PUBLIC_URL: https://scan.example.de` beim Controller setzen. Passkeys funktionieren nur über HTTPS (oder `localhost`) und sind an diesen Hostnamen gebunden; auch die OIDC-Rücksprungadresse wird daraus gebildet.
+
 Mit `AUTH_DISABLED: "true"` lässt sich die eingebaute Anmeldung abschalten, wenn der Proxy selbst authentifiziert (z. B. oauth2-proxy vor Keycloak). Die Schnittstellen für Agent und Processor bleiben über `NODE_TOKEN` geschützt.
 
 ### B2. Gerät 2 – Processor
@@ -361,6 +364,65 @@ Mit `tiff` muss der Pi die Seiten nicht komprimieren und hält mit dem Einzug de
 6. **Testscan:** Blatt einlegen, Taste drücken oder Kachel antippen. Unter **Jobs** den Fortschritt verfolgen und das Ergebnis prüfen.
 
 Auf dem Handy lässt sich die Weboberfläche über „Zum Startbildschirm hinzufügen“ wie eine App nutzen.
+
+---
+
+## Benutzer, Anmeldung und Integrationen
+
+### Benutzer und Rollen
+
+Beim allerersten Start legt der Controller den Admin aus `ADMIN_USER`/`ADMIN_PASSWORD` an. Alle weiteren Konten verwaltet ein Admin über das **Benutzermenü** (Avatar oben rechts) → **Administration** → *Benutzer*.
+
+| | Benutzer | Admin |
+|---|---|---|
+| Scannen (Kacheln), eigenes Dashboard | ✓ | ✓ |
+| Jobs | eigene + Tastenscans | alle |
+| Standardprofile | nutzen | anlegen, ändern |
+| Integrationen und Integrationsprofile | eigene | eigene |
+| Scanner, Speicherziele, System, Benutzer | – | ✓ |
+
+Unter **Mein Konto** ändert jeder Benutzer Anzeigename und Passwort, richtet die Zwei-Faktor-Anmeldung ein und verwaltet seine Passkeys.
+
+### Zwei-Faktor-Anmeldung und Passkeys
+
+- **2FA (TOTP):** *Mein Konto* → *Einrichten* → QR-Code mit einer Authenticator-App scannen (z. B. Aegis, 2FAS, Google Authenticator) → Code eingeben. Die 8 Wiederherstellungscodes sicher aufbewahren – jeder funktioniert einmal statt eines Codes. Unter *Administration* → *Anmeldung* lässt sich 2FA für alle Passwort-Konten verlangen; ein Admin kann 2FA eines Benutzers zurücksetzen.
+- **Passkeys:** *Mein Konto* → *Passkey hinzufügen*. Danach auf der Anmeldeseite *Mit Passkey anmelden* – ohne Benutzername und Passwort. Voraussetzung ist HTTPS und `PUBLIC_URL` (siehe [Reverse-Proxy](#b1-gerät-1--controller)).
+
+### Single Sign-on mit Keycloak (OIDC)
+
+In Keycloak (Realm z. B. `home`):
+
+1. *Clients* → *Create client* → OpenID Connect, Client-ID `smartscan`.
+2. *Client authentication* **an** (vertraulicher Client), *Standard flow* an.
+3. *Valid redirect URIs*: `https://scan.example.de/api/auth/oidc/callback` (steht in smart-scan zum Kopieren bereit).
+4. Reiter *Credentials* → Client-Secret kopieren.
+5. Für Admins: im Client unter *Roles* die Rolle `smartscan-admin` anlegen und den gewünschten Benutzern bzw. Gruppen zuweisen.
+
+In smart-scan → *Administration* → *Anmeldung* → *OIDC / Single Sign-on*:
+
+| Feld | Wert |
+|---|---|
+| Issuer-URL | `https://keycloak.example.de/realms/home` → *Issuer prüfen* |
+| Client-ID / Client-Secret | `smartscan` / aus Keycloak |
+| Benutzername aus Claim | `preferred_username` |
+| Admin: Claim / Wert | `resource_access.smartscan.roles` / `smartscan-admin` – bei jeder Anmeldung wird die Rolle danach gesetzt. Feld leer lassen, um Rollen in smart-scan zu pflegen |
+| Konten automatisch anlegen | an: unbekannte Benutzer bekommen beim ersten Login ein Konto |
+
+Auf der Anmeldeseite erscheint dann *Anmelden mit Keycloak*. Die Anmeldung mit Passwort lässt sich abschalten; Admins können sich als Notzugang immer mit Passwort anmelden.
+
+### Integrationen (Paperless-ngx)
+
+Integrationen gehören dem jeweiligen Benutzer – mehrere sind möglich, z. B. zwei Paperless-Instanzen oder zwei Konten mit unterschiedlichen API-Tokens.
+
+1. App-Menü → **Integrationen** → *+ Integration* → *Paperless-ngx*.
+2. Adresse (`https://paperless.example.de`) und **API-Token** eingeben (Paperless → Profil → *API-Auth-Token*). Der Wizard prüft die Verbindung und zeigt Version, Benutzer und die gefundenen Objekte.
+3. Nach dem Speichern zeigt die Integration die importierten Korrespondenten, Dokumenttypen und Tags. *Abgleichen* (Pfeil-Symbol) lädt sie neu; über *Neu* lassen sich Objekte direkt in Paperless anlegen.
+
+**Integrationsprofil:** *Profile* → *+ Profil* → im ersten Schritt **Integration** wählen und die gewünschte Integration auswählen. Ein Integrationsprofil braucht keine Speicherziele – es lädt mit der Verbindung der Integration hoch. Im Dateinamen stehen zusätzlich `{correspondent}`, `{document_type}` und `{tags}` zur Verfügung; im letzten Schritt lassen sich Vorgaben für Korrespondent, Dokumenttyp und Tags setzen.
+
+**Kachel:** Integrationsprofil anpinnen (oder *Übersicht* → *Bearbeiten* → Kachel *Integration*). In der Kachel vor dem Scan optional Korrespondent, Dokumenttyp und Tags wählen oder mit *+ Neu* anlegen, dann *Scannen*. Der Pfeil setzt die Auswahl auf die Profilvorgaben zurück.
+
+Integrationsprofile lassen sich bewusst **keiner Scannertaste** zuweisen, weil die Taste nicht weiß, welcher Benutzer scannt. Für Tastenscans nach Paperless weiterhin das Speicherziel *Paperless-ngx* in einem Standardprofil verwenden.
 
 ---
 

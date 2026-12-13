@@ -92,12 +92,19 @@ def job_summary(j: Job) -> dict:
     return {
         "id": j.id, "short": j.id[:8], "scanner_id": j.scanner_id, "profile_id": j.profile_id,
         "scanner_name": j.scanner_name, "profile_name": j.profile_name, "source": j.source, "trigger": j.trigger,
+        "user_id": j.user_id,
         "state": j.state, "step": j.step, "percent": j.percent, "message": j.message, "error": j.error,
         "page_count": j.page_count, "pages_kept": j.pages_kept, "worker": j.worker,
         "documents": j.documents, "deliveries": j.deliveries,
         "created_at": j.created_at.isoformat(), "updated_at": j.updated_at.isoformat(),
         "finished_at": j.finished_at.isoformat() if j.finished_at else None,
     }
+
+
+def integration_vars(job: Job) -> dict:
+    """Dateinamen-Variablen aus der Integration eines Jobs, z. B. {"correspondent": "Stadtwerke", "tags": "A, B"}."""
+    integ = (job.trigger or {}).get("integration") or {}
+    return {k: ", ".join(v.get("names") or []) for k, v in (integ.get("values") or {}).items()}
 
 
 def add_event(s, job: Job, message: str, level: str = "info", step: str | None = None):
@@ -170,7 +177,8 @@ def scan_params(profile: Profile, scanner: Scanner) -> dict:
 
 
 def create_job(s, scanner: Scanner, profile: Profile, source: str, trigger: dict | None = None,
-               job_id: str | None = None, state: str = "pending", created_at: datetime | None = None) -> Job:
+               job_id: str | None = None, state: str = "pending", created_at: datetime | None = None,
+               user_id: int | None = None) -> Job:
     params = scan_params(profile, scanner)
     # fortlaufende Nummer je Profil ({seq} im Dateinamen)
     from .db import KV
@@ -179,7 +187,7 @@ def create_job(s, scanner: Scanner, profile: Profile, source: str, trigger: dict
     s.merge(kv)
     trigger = {**(trigger or {}), "seq": int(kv.value)}
     job = Job(id=job_id or str(uuid.uuid4()), scanner_id=scanner.id, profile_id=profile.id,
-              scanner_name=scanner.name, profile_name=profile.name, source=source, trigger=trigger,
+              scanner_name=scanner.name, profile_name=profile.name, source=source, trigger=trigger, user_id=user_id,
               settings=params["settings"], state=state, created_at=created_at or utcnow())
     s.add(job)
     s.flush()

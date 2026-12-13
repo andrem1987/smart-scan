@@ -17,48 +17,23 @@ from smartscan_common import targets as tmod
 from . import benchmark, config, db, debug_bundle, nodelog
 import json
 
-from .db import KV, Job, Node, Page, Profile, Scanner, Target, utcnow
+from . import integrations as ireg
+from .db import KV, Integration, Job, Node, Page, Profile, Scanner, Target, utcnow
 from .events import bus
 from .profiles import DEFAULT_SETTINGS, PAPER_SIZES, normalize, presets
-from .security import (COOKIE, check_login, make_session_cookie, mask_target_config, require_user,
-                       reveal_target_config, store_target_config)
+from .security import mask_target_config, reveal_target_config, store_target_config
+from .users import Viewer, current_user, require_admin
 from .services import (ACTIVE_STATES, FINAL_STATES, add_event, agent_job_payload, agent_label, create_job, job_dir,
                        job_summary, node_online, push_command, running_per_worker, scanner_status, sorted_workers,
                        update_job)
 
-public = APIRouter(prefix="/api", tags=["auth"])
-router = APIRouter(prefix="/api", tags=["ui"], dependencies=[Depends(require_user)])
-
-
-# ------------------------------------------------------------------ Login
-class LoginIn(BaseModel):
-    username: str
-    password: str
-
-
-@public.post("/login")
-def login(body: LoginIn, response: Response):
-    if not check_login(body.username, body.password):
-        raise HTTPException(401, "Benutzername oder Passwort falsch")
-    response.set_cookie(COOKIE, make_session_cookie(body.username), httponly=True, samesite="lax",
-                        max_age=14 * 86400)
-    return {"ok": True}
-
-
-@public.post("/logout")
-def logout(response: Response):
-    response.delete_cookie(COOKIE)
-    return {"ok": True}
-
-
-@public.get("/me")
-def me(user: str = Depends(require_user)):
-    return {"user": user, "auth_disabled": config.AUTH_DISABLED, "version": VERSION}
+router = APIRouter(prefix="/api", tags=["ui"], dependencies=[Depends(current_user)])
+ADMIN = [Depends(require_admin)]   # für Endpunkte, die nur Admins nutzen dürfen
 
 
 @router.get("/events")
-async def events():
-    return StreamingResponse(bus.stream(), media_type="text/event-stream",
+async def events(viewer: Viewer = Depends(current_user)):
+    return StreamingResponse(bus.stream(viewer), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
@@ -109,21 +84,27 @@ def status(s: Session = Depends(db.get_session)):
 
 
 # -------------------------------------------------------------- Dashboard
-TILE_TYPES = {"heading", "welcome", "scanner", "scanprofile", "progress", "recent_jobs", "services", "stats", "buttons"}
+TILE_TYPES = {"heading", "welcome", "scanner", "scanprofile", "progress", "recent_jobs", "services", "stats", "buttons",
+              "integration"}
 
 
 class DashboardIn(BaseModel):
     tiles: list[dict]
 
 
+def _dash_key(viewer: Viewer) -> str:
+    return f"dashboard:u{viewer.id}" if viewer.id else "dashboard"
+
+
 @router.get("/dashboard")
-def get_dashboard(s: Session = Depends(db.get_session)):
-    kv = s.get(KV, "dashboard")
+def get_dashboard(viewer: Viewer = Depends(current_user), s: Session = Depends(db.get_session)):
+    # Eigenes Dashboard je Benutzer; ohne eigenes: das bisherige gemeinsame als Vorlage
+    kv = s.get(KV, _dash_key(viewer)) or s.get(KV, "dashboard")
     return {"tiles": json.loads(kv.value) if kv and kv.value else None}
 
 
 @router.put("/dashboard")
-def put_dashboard(body: DashboardIn, s: Session = Depends(db.get_session)):
+def put_dashboard(body: DashboardIn, viewer: Viewer = Depends(current_user), s: Session = Depends(db.get_session)):
     tiles = []
     for t in body.tiles[:100]:
         if t.get("type") not in TILE_TYPES:
@@ -137,12 +118,12 @@ def put_dashboard(body: DashboardIn, s: Session = Depends(db.get_session)):
             cfg = {"text": str(cfg.get("text") or "")[:120], **({"color": cfg["color"]} if cfg.get("color") else {})}
         t["config"] = cfg
         tiles.append({"id": str(t.get("id") or ""), "type": t["type"], "w": w, "x": x, "config": t.get("config") or {}})
-    s.merge(KV(key="dashboard", value=json.dumps(tiles)))
+    s.merge(KV(key=_dash_key(viewer), value=json.dumps(tiles)))
     s.commit()
     return {"ok": True}
 
 
-@router.get("/setup-info")
+@router.get("/setup-info", dependencies=ADMIN)
 def setup_info():
     return {"node_token": config.NODE_TOKEN, "version": VERSION}
 
@@ -152,7 +133,7 @@ class NodePatch(BaseModel):
     label: str = ""
 
 
-@router.patch("/nodes/{node_id:path}")
+@router.patch("/nodes/{node_id:path}", dependencies=ADMIN)
 def patch_node(node_id: str, body: NodePatch, s: Session = Depends(db.get_session)):
     """Anzeigename/Standort eines Agents oder Workers (z. B. „Büro“, „Keller“)."""
     n = s.get(Node, node_id) or _404()
@@ -166,7 +147,7 @@ class MoveIn(BaseModel):
     device: str | None = None
 
 
-@router.post("/scanners/{sid}/move")
+@router.post("/scanners/{sid}/move", dependencies=ADMIN)
 def move_scanner(sid: int, body: MoveIn, s: Session = Depends(db.get_session)):
     """Scanner samt Tastenbelegung an einen anderen Agent (anderen Pi) umziehen."""
     sc = s.get(Scanner, sid) or _404()
@@ -186,12 +167,12 @@ class BenchmarkIn(BaseModel):
     mode: str = "schnell"
 
 
-@router.get("/benchmark")
+@router.get("/benchmark", dependencies=ADMIN)
 def get_benchmark():
     return {"benchmark": benchmark.public()}
 
 
-@router.post("/benchmark")
+@router.post("/benchmark", dependencies=ADMIN)
 def start_benchmark(body: BenchmarkIn, s: Session = Depends(db.get_session)):
     workers = {n.id: n for n in s.scalars(select(Node).where(Node.kind == "worker"))}
     ids = [i for i in dict.fromkeys(body.node_ids) if i in workers and node_online(workers[i])
@@ -207,7 +188,7 @@ def start_benchmark(body: BenchmarkIn, s: Session = Depends(db.get_session)):
         raise HTTPException(409, str(exc))
 
 
-@router.delete("/benchmark")
+@router.delete("/benchmark", dependencies=ADMIN)
 def cancel_benchmark(s: Session = Depends(db.get_session)):
     benchmark.cancel(s)
     return {"benchmark": benchmark.public()}
@@ -217,7 +198,7 @@ class OrderIn(BaseModel):
     ids: list[str]
 
 
-@router.put("/workers/order")
+@router.put("/workers/order", dependencies=ADMIN)
 def put_worker_order(body: OrderIn, s: Session = Depends(db.get_session)):
     """Priorität der Processoren: oben in der Liste = bekommt Jobs zuerst."""
     known = {n.id for n in s.scalars(select(Node).where(Node.kind == "worker"))}
@@ -227,7 +208,7 @@ def put_worker_order(body: OrderIn, s: Session = Depends(db.get_session)):
     return {"ok": True}
 
 
-@router.get("/nodes/{node_id:path}/log")
+@router.get("/nodes/{node_id:path}/log", dependencies=ADMIN)
 def node_log(node_id: str, limit: int = 500, format: str = "json"):
     lines = nodelog.tail(node_id, max(1, min(limit, 5000)))
     if format == "text":
@@ -240,13 +221,13 @@ def node_log(node_id: str, limit: int = 500, format: str = "json"):
     return {"lines": lines}
 
 
-@router.delete("/nodes/{node_id:path}/log")
+@router.delete("/nodes/{node_id:path}/log", dependencies=ADMIN)
 def clear_node_log(node_id: str):
     nodelog.clear(node_id)
     return {"ok": True}
 
 
-@router.delete("/nodes/{node_id:path}")
+@router.delete("/nodes/{node_id:path}", dependencies=ADMIN)
 def delete_node(node_id: str, s: Session = Depends(db.get_session)):
     n = s.get(Node, node_id)
     users = [sc.name for sc in s.scalars(select(Scanner).where(Scanner.agent_id == node_id))]
@@ -260,7 +241,7 @@ def delete_node(node_id: str, s: Session = Depends(db.get_session)):
     return {"ok": True}
 
 
-@router.post("/agents/{agent_id:path}/discover")
+@router.post("/agents/{agent_id:path}/discover", dependencies=ADMIN)
 def discover(agent_id: str):
     push_command(agent_id, {"type": "discover"})
     return {"ok": True}
@@ -270,7 +251,7 @@ class DescribeIn(BaseModel):
     device: str
 
 
-@router.post("/agents/{agent_id:path}/describe")
+@router.post("/agents/{agent_id:path}/describe", dependencies=ADMIN)
 def describe(agent_id: str, body: DescribeIn):
     push_command(agent_id, {"type": "describe", "device": body.device})
     return {"ok": True}
@@ -281,14 +262,14 @@ class SimButtonIn(BaseModel):
     function: int | None = None
 
 
-@router.post("/agents/{agent_id:path}/simulate-button")
+@router.post("/agents/{agent_id:path}/simulate-button", dependencies=ADMIN)
 def simulate_button(agent_id: str, body: SimButtonIn):
     """Nur wirksam, wenn der Agent mit SMARTSCAN_SIMULATE=1 läuft."""
     push_command(agent_id, {"type": "sim_button", "button": body.button, "function": body.function})
     return {"ok": True}
 
 
-@router.get("/agents/{agent_id:path}/options")
+@router.get("/agents/{agent_id:path}/options", dependencies=ADMIN)
 def agent_options(agent_id: str, device: str, s: Session = Depends(db.get_session)):
     n = s.get(Node, agent_id)
     if not n:
@@ -315,12 +296,23 @@ def _validate_buttons(s: Session, buttons: list[dict]):
     for b in buttons:
         if not b.get("button") or not b.get("profile_id"):
             raise HTTPException(400, "Jede Tastenbelegung braucht Taste und Profil")
-        if not s.get(Profile, int(b["profile_id"])):
+        bp = s.get(Profile, int(b["profile_id"]))
+        if not bp:
             raise HTTPException(400, f"Profil {b['profile_id']} existiert nicht")
+        if (bp.kind or "standard") == "integration":
+            raise HTTPException(400, f"„{bp.name}“ ist ein Integrationsprofil – das lässt sich keiner Taste zuweisen")
         key = (b["button"], b.get("function"))
         if key in seen:
             raise HTTPException(400, f"Taste {b['button']} / Funktion {b.get('function')} ist doppelt belegt")
         seen.add(key)
+
+
+def _validate_trigger(s: Session, body):
+    for pid in [(body.paper_trigger or {}).get("profile_id"), body.default_profile_id]:
+        if pid:
+            p = s.get(Profile, int(pid))
+            if p and (p.kind or "standard") == "integration":
+                raise HTTPException(400, f"„{p.name}“ ist ein Integrationsprofil – nur über die Kachel nutzbar")
 
 
 @router.get("/scanners")
@@ -329,9 +321,10 @@ def list_scanners(s: Session = Depends(db.get_session)):
     return [_scanner_dict(sc, agents) for sc in s.scalars(select(Scanner).order_by(Scanner.name))]
 
 
-@router.post("/scanners")
+@router.post("/scanners", dependencies=ADMIN)
 def create_scanner(body: ScannerIn, s: Session = Depends(db.get_session)):
     _validate_buttons(s, body.buttons)
+    _validate_trigger(s, body)
     if s.scalars(select(Scanner).where(Scanner.agent_id == body.agent_id, Scanner.device == body.device)).first():
         raise HTTPException(400, "Dieser Scanner ist bereits eingerichtet")
     sc = Scanner(**body.model_dump())
@@ -341,10 +334,11 @@ def create_scanner(body: ScannerIn, s: Session = Depends(db.get_session)):
     return {"id": sc.id}
 
 
-@router.put("/scanners/{sid}")
+@router.put("/scanners/{sid}", dependencies=ADMIN)
 def update_scanner(sid: int, body: ScannerIn, s: Session = Depends(db.get_session)):
     sc = s.get(Scanner, sid) or _404()
     _validate_buttons(s, body.buttons)
+    _validate_trigger(s, body)
     for k, v in body.model_dump().items():
         setattr(sc, k, v)
     db.bump_config_version(s)
@@ -352,7 +346,7 @@ def update_scanner(sid: int, body: ScannerIn, s: Session = Depends(db.get_sessio
     return {"ok": True}
 
 
-@router.delete("/scanners/{sid}")
+@router.delete("/scanners/{sid}", dependencies=ADMIN)
 def delete_scanner(sid: int, s: Session = Depends(db.get_session)):
     sc = s.get(Scanner, sid) or _404()
     s.delete(sc)
@@ -371,11 +365,29 @@ class ProfileIn(BaseModel):
     description: str = ""
     settings: dict = {}
     scanner_ids: list[int] = []
+    kind: str = "standard"            # standard | integration
+    integration_id: int | None = None
 
 
-def _profile_dict(p: Profile) -> dict:
-    return {"id": p.id, "name": p.name, "description": p.description, "settings": normalize(p.settings),
-            "scanner_ids": p.scanner_ids or [], "updated_at": p.updated_at.isoformat()}
+def _profile_dict(p: Profile, integ: Integration | None = None) -> dict:
+    d = {"id": p.id, "name": p.name, "description": p.description, "settings": normalize(p.settings),
+         "scanner_ids": p.scanner_ids or [], "updated_at": p.updated_at.isoformat(),
+         "kind": p.kind or "standard", "integration_id": p.integration_id, "owner_id": p.owner_id}
+    if integ is not None:
+        d["integration"] = {"id": integ.id, "name": integ.name, "type": integ.type}
+    return d
+
+
+def visible_profiles(s: Session, viewer: Viewer) -> list[Profile]:
+    """Standardprofile sieht jeder; Integrationsprofile nur der Besitzer."""
+    return [p for p in s.scalars(select(Profile).order_by(Profile.name))
+            if (p.kind or "standard") != "integration" or (p.owner_id is not None and p.owner_id == viewer.id)]
+
+
+def _can_edit(p: Profile, viewer: Viewer) -> bool:
+    if (p.kind or "standard") == "integration":
+        return p.owner_id == viewer.id
+    return viewer.is_admin
 
 
 @router.get("/profile-defaults")
@@ -385,15 +397,33 @@ def profile_defaults():
 
 
 @router.get("/profiles")
-def list_profiles(s: Session = Depends(db.get_session)):
-    return [_profile_dict(p) for p in s.scalars(select(Profile).order_by(Profile.name))]
+def list_profiles(viewer: Viewer = Depends(current_user), s: Session = Depends(db.get_session)):
+    integ = {i.id: i for i in s.scalars(select(Integration))}
+    return [_profile_dict(p, integ.get(p.integration_id)) for p in visible_profiles(s, viewer)]
 
 
-def _check_profile(s: Session, body: ProfileIn) -> dict:
+def _sample_vars(integ_type: str | None) -> dict:
+    if not integ_type:
+        return {}
+    return {n: "beispiel" for n, _ in ireg.get(integ_type).variables}
+
+
+def _check_profile(s: Session, body: ProfileIn, viewer: Viewer) -> dict:
     try:
         settings = normalize(body.settings)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
+    extra = {}
+    if body.kind == "integration":
+        integ = s.get(Integration, body.integration_id or 0)
+        if not integ or integ.user_id != viewer.id:
+            raise HTTPException(400, "Bitte eine eigene Integration auswählen")
+        extra = _sample_vars(integ.type)
+        settings["output"]["targets"] = []   # Ablage übernimmt die Integration
+    elif body.kind != "standard":
+        raise HTTPException(400, "Unbekannte Profilart")
+    else:
+        settings.pop("integration", None)
     for t in settings["output"]["targets"]:
         if not s.get(Target, int(t.get("target_id") or 0)):
             raise HTTPException(400, f"Speicherziel {t.get('target_id')} existiert nicht")
@@ -402,16 +432,22 @@ def _check_profile(s: Session, body: ProfileIn) -> dict:
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
     try:
-        naming.render_basename(settings["output"]["filename"], now=utcnow(), profile="x", scanner="y", job="z")
+        naming.render_basename(settings["output"]["filename"], now=utcnow(), profile="x", scanner="y", job="z",
+                               extra=extra)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     return settings
 
 
 @router.post("/profiles")
-def create_profile(body: ProfileIn, s: Session = Depends(db.get_session)):
-    settings = _check_profile(s, body)
-    p = Profile(name=body.name, description=body.description, settings=settings, scanner_ids=body.scanner_ids)
+def create_profile(body: ProfileIn, viewer: Viewer = Depends(current_user), s: Session = Depends(db.get_session)):
+    if body.kind != "integration" and not viewer.is_admin:
+        raise HTTPException(403, "Standardprofile legen nur Admins an – du kannst Integrationsprofile anlegen")
+    settings = _check_profile(s, body, viewer)
+    integ = body.kind == "integration"
+    p = Profile(name=body.name, description=body.description, settings=settings, scanner_ids=body.scanner_ids,
+                kind=body.kind, integration_id=body.integration_id if integ else None,
+                owner_id=viewer.id if integ else None)
     s.add(p)
     db.bump_config_version(s)
     s.commit()
@@ -419,20 +455,37 @@ def create_profile(body: ProfileIn, s: Session = Depends(db.get_session)):
 
 
 @router.put("/profiles/{pid}")
-def update_profile(pid: int, body: ProfileIn, s: Session = Depends(db.get_session)):
+def update_profile(pid: int, body: ProfileIn, viewer: Viewer = Depends(current_user),
+                   s: Session = Depends(db.get_session)):
     p = s.get(Profile, pid) or _404()
-    p.settings = _check_profile(s, body)
+    if not _can_edit(p, viewer):
+        raise HTTPException(403, "Keine Berechtigung für dieses Profil")
+    if (p.kind or "standard") == "standard" and body.kind == "integration":
+        # Standard → Integration: nur, wenn das Profil keiner Taste zugeordnet ist
+        for sc in s.scalars(select(Scanner)):
+            if any(int(b.get("profile_id") or 0) == p.id for b in sc.buttons or []) or \
+                    int((sc.paper_trigger or {}).get("profile_id") or 0) == p.id:
+                raise HTTPException(409, f"Das Profil ist am Scanner „{sc.name}“ einer Taste zugeordnet")
+    if body.kind == "standard" and not viewer.is_admin:
+        raise HTTPException(403, "Standardprofile bearbeiten nur Admins")
+    p.settings = _check_profile(s, body, viewer)
     p.name, p.description, p.scanner_ids = body.name, body.description, body.scanner_ids
+    p.kind = body.kind
+    p.integration_id = body.integration_id if body.kind == "integration" else None
+    p.owner_id = viewer.id if body.kind == "integration" else None
     db.bump_config_version(s)
     s.commit()
     return {"ok": True}
 
 
 @router.post("/profiles/{pid}/duplicate")
-def duplicate_profile(pid: int, s: Session = Depends(db.get_session)):
+def duplicate_profile(pid: int, viewer: Viewer = Depends(current_user), s: Session = Depends(db.get_session)):
     p = s.get(Profile, pid) or _404()
+    if not _can_edit(p, viewer):
+        raise HTTPException(403, "Keine Berechtigung für dieses Profil")
     st = {k: v for k, v in (p.settings or {}).items() if k != "preset"}   # Kopie ist keine Vorlage mehr
-    c = Profile(name=f"{p.name} (Kopie)", description=p.description, settings=st, scanner_ids=p.scanner_ids)
+    c = Profile(name=f"{p.name} (Kopie)", description=p.description, settings=st, scanner_ids=p.scanner_ids,
+                kind=p.kind or "standard", integration_id=p.integration_id, owner_id=p.owner_id)
     s.add(c)
     s.commit()
     return {"id": c.id}
@@ -451,7 +504,7 @@ def _unique_name(s: Session, name: str, suffix: str) -> str:
         i += 1
 
 
-@router.post("/presets/{key}")
+@router.post("/presets/{key}", dependencies=ADMIN)
 def add_preset(key: str, s: Session = Depends(db.get_session)):
     pr = next((x for x in presets() if x["key"] == key), None) or _404()
     p = Profile(name=_unique_name(s, pr["name"], "Vorlage"), description=pr["description"],
@@ -466,7 +519,7 @@ def add_preset(key: str, s: Session = Depends(db.get_session)):
 EXPORT_FORMAT = "smart-scan-profiles"
 
 
-@router.get("/profiles/export")
+@router.get("/profiles/export", dependencies=ADMIN)
 def export_profiles(ids: str = "", s: Session = Depends(db.get_session)):
     """Profile als portable JSON-Datei. Speicherziele und Scanner werden über ihren Namen
     referenziert (keine IDs, keine Zugangsdaten), damit der Import auf einer anderen Installation passt."""
@@ -475,8 +528,8 @@ def export_profiles(ids: str = "", s: Session = Depends(db.get_session)):
     scanners = {sc.id: sc for sc in s.scalars(select(Scanner))}
     out = []
     for p in s.scalars(select(Profile).order_by(Profile.name)):
-        if sel and p.id not in sel:
-            continue
+        if (sel and p.id not in sel) or (p.kind or "standard") == "integration":
+            continue   # Integrationsprofile hängen an der Verbindung eines Benutzers – nicht exportierbar
         st = normalize(p.settings)
         st["output"]["targets"] = [
             {"target": {"name": targets[int(t["target_id"])].name, "type": targets[int(t["target_id"])].type}, "path": t.get("path", "")}
@@ -496,7 +549,7 @@ class ImportIn(BaseModel):
     conflict: str = "copy"              # copy = als Kopie anlegen | replace = gleichnamiges überschreiben | skip
 
 
-@router.post("/profiles/import")
+@router.post("/profiles/import", dependencies=ADMIN)
 def import_profiles(body: ImportIn, s: Session = Depends(db.get_session)):
     d = body.data
     if d.get("format") != EXPORT_FORMAT or not isinstance(d.get("profiles"), list):
@@ -558,8 +611,10 @@ def import_profiles(body: ImportIn, s: Session = Depends(db.get_session)):
 
 
 @router.delete("/profiles/{pid}")
-def delete_profile(pid: int, s: Session = Depends(db.get_session)):
+def delete_profile(pid: int, viewer: Viewer = Depends(current_user), s: Session = Depends(db.get_session)):
     p = s.get(Profile, pid) or _404()
+    if not _can_edit(p, viewer):
+        raise HTTPException(403, "Keine Berechtigung für dieses Profil")
     users = [sc.name for sc in s.scalars(select(Scanner))
              if any(int(b.get("profile_id") or 0) == pid for b in sc.buttons or [])
              or (sc.paper_trigger or {}).get("profile_id") == pid]
@@ -589,13 +644,13 @@ def target_types():
     return tmod.schema()
 
 
-@router.get("/targets")
+@router.get("/targets", dependencies=ADMIN)
 def list_targets(s: Session = Depends(db.get_session)):
     return [{"id": t.id, "name": t.name, "type": t.type, "config": mask_target_config(t.type, t.config)}
             for t in s.scalars(select(Target).order_by(Target.name))]
 
 
-@router.post("/targets")
+@router.post("/targets", dependencies=ADMIN)
 def create_target(body: TargetIn, s: Session = Depends(db.get_session)):
     tmod.get(body.type)
     t = Target(name=body.name, type=body.type, config=store_target_config(body.type, body.config))
@@ -604,7 +659,7 @@ def create_target(body: TargetIn, s: Session = Depends(db.get_session)):
     return {"id": t.id}
 
 
-@router.put("/targets/{tid}")
+@router.put("/targets/{tid}", dependencies=ADMIN)
 def update_target(tid: int, body: TargetIn, s: Session = Depends(db.get_session)):
     t = s.get(Target, tid) or _404()
     old = t.config if t.type == body.type else {}
@@ -613,7 +668,7 @@ def update_target(tid: int, body: TargetIn, s: Session = Depends(db.get_session)
     return {"ok": True}
 
 
-@router.delete("/targets/{tid}")
+@router.delete("/targets/{tid}", dependencies=ADMIN)
 def delete_target(tid: int, s: Session = Depends(db.get_session)):
     t = s.get(Target, tid) or _404()
     users = [p.name for p in s.scalars(select(Profile))
@@ -625,7 +680,7 @@ def delete_target(tid: int, s: Session = Depends(db.get_session)):
     return {"ok": True}
 
 
-@router.post("/targets/test")
+@router.post("/targets/test", dependencies=ADMIN)
 def test_target(body: TargetTestIn, s: Session = Depends(db.get_session)):
     old = {}
     if body.id:
@@ -640,10 +695,19 @@ def test_target(body: TargetTestIn, s: Session = Depends(db.get_session)):
 
 
 # ------------------------------------------------------------------ Jobs
+def _visible_job(s: Session, job_id: str, viewer: Viewer) -> Job:
+    j = s.get(Job, job_id)
+    if not j or not viewer.can_see_job(j.user_id):
+        _404()
+    return j
+
+
 @router.get("/jobs")
 def list_jobs(limit: int = 50, state: str | None = None, scanner_id: int | None = None,
-              s: Session = Depends(db.get_session)):
+              viewer: Viewer = Depends(current_user), s: Session = Depends(db.get_session)):
     q = select(Job).order_by(Job.created_at.desc()).limit(min(limit, 500))
+    if not viewer.is_admin:
+        q = q.where((Job.user_id.is_(None)) | (Job.user_id == viewer.id))
     if state == "active":
         q = q.where(Job.state.in_(ACTIVE_STATES + ("delivering",)))
     elif state:
@@ -654,8 +718,8 @@ def list_jobs(limit: int = 50, state: str | None = None, scanner_id: int | None 
 
 
 @router.get("/jobs/{job_id}")
-def get_job(job_id: str, s: Session = Depends(db.get_session)):
-    j = s.get(Job, job_id) or _404()
+def get_job(job_id: str, viewer: Viewer = Depends(current_user), s: Session = Depends(db.get_session)):
+    j = _visible_job(s, job_id, viewer)
     d = job_summary(j)
     d.update({
         "settings": j.settings, "scan_info": j.scan_info, "analysis": j.analysis, "files_purged": j.files_purged,
@@ -673,27 +737,43 @@ def get_job(job_id: str, s: Session = Depends(db.get_session)):
 class ScanIn(BaseModel):
     scanner_id: int
     profile_id: int
+    integration_values: dict = {}   # Integrationsprofil: Auswahl aus der Kachel, z. B. {"correspondent": 3, "tags": [1, 5]}
 
 
 @router.post("/scan")
-def start_scan(body: ScanIn, s: Session = Depends(db.get_session)):
+def start_scan(body: ScanIn, viewer: Viewer = Depends(current_user), s: Session = Depends(db.get_session)):
     sc = s.get(Scanner, body.scanner_id) or _404()
     p = s.get(Profile, body.profile_id) or _404()
+    trigger = {}
+    if (p.kind or "standard") == "integration":
+        if p.owner_id != viewer.id:
+            raise HTTPException(403, "Dieses Integrationsprofil gehört einem anderen Benutzer")
+        integ = s.get(Integration, p.integration_id or 0)
+        if not integ or integ.user_id != viewer.id:
+            raise HTTPException(409, "Die Integration des Profils gibt es nicht mehr")
+        values = ireg.resolve_values(integ, body.integration_values or {})
+        trigger["integration"] = {"id": integ.id, "type": integ.type, "name": integ.name, "values": values}
     agent = s.get(Node, sc.agent_id)
     st = scanner_status(sc, agent)
     if st["state"] in ("off", "unknown", "moved"):
         raise HTTPException(409, f"Scanner nicht bereit: {st['label']}")
     if st["state"] == "busy":
         raise HTTPException(409, "Scanner scannt gerade")
-    job = create_job(s, sc, p, source="web")
+    job = create_job(s, sc, p, source="web", trigger=trigger, user_id=viewer.id)
+    if trigger.get("integration"):
+        v = trigger["integration"]["values"]
+        chosen = [f"{k}: {', '.join(x['names'])}" for k, x in v.items() if x["names"]]
+        add_event(s, job, f"Integration „{trigger['integration']['name']}“" + (" – " + "; ".join(chosen) if chosen else ""),
+                  step="create")
+        s.commit()
     push_command(sc.agent_id, {"type": "scan", "job": agent_job_payload(job, sc, p)})
     update_job(s, job, message="Scan-Auftrag an Agent gesendet – bitte Papier einlegen", step="pending")
     return {"id": job.id}
 
 
 @router.post("/jobs/{job_id}/cancel")
-def cancel_job(job_id: str, s: Session = Depends(db.get_session)):
-    j = s.get(Job, job_id) or _404()
+def cancel_job(job_id: str, viewer: Viewer = Depends(current_user), s: Session = Depends(db.get_session)):
+    j = _visible_job(s, job_id, viewer)
     if j.state in FINAL_STATES:
         return {"ok": True}
     sc = s.get(Scanner, j.scanner_id) if j.scanner_id else None
@@ -704,8 +784,8 @@ def cancel_job(job_id: str, s: Session = Depends(db.get_session)):
 
 
 @router.post("/jobs/{job_id}/reprocess")
-def reprocess(job_id: str, s: Session = Depends(db.get_session)):
-    j = s.get(Job, job_id) or _404()
+def reprocess(job_id: str, viewer: Viewer = Depends(current_user), s: Session = Depends(db.get_session)):
+    j = _visible_job(s, job_id, viewer)
     if j.files_purged:
         raise HTTPException(410, "Rohdaten wurden bereits gelöscht")
     if j.state in ("pending", "scanning", "uploading", "processing", "delivering"):
@@ -722,11 +802,11 @@ def reprocess(job_id: str, s: Session = Depends(db.get_session)):
 
 
 @router.post("/jobs/{job_id}/redeliver")
-def redeliver(job_id: str, s: Session = Depends(db.get_session)):
+def redeliver(job_id: str, viewer: Viewer = Depends(current_user), s: Session = Depends(db.get_session)):
     """Ablage wiederholen, ohne neu zu verarbeiten. Bereits erfolgreich abgelegte Dateien werden
     übersprungen – es werden nur die Fehlschläge (und neu hinzugefügte Ziele) nachgeholt."""
     from . import delivery
-    j = s.get(Job, job_id) or _404()
+    j = _visible_job(s, job_id, viewer)
     if j.state in ("pending", "scanning", "uploading", "queued", "processing", "delivering"):
         raise HTTPException(409, "Job läuft noch")
     if not j.documents:
@@ -741,8 +821,8 @@ def redeliver(job_id: str, s: Session = Depends(db.get_session)):
 
 
 @router.delete("/jobs/{job_id}")
-def delete_job(job_id: str, s: Session = Depends(db.get_session)):
-    j = s.get(Job, job_id) or _404()
+def delete_job(job_id: str, viewer: Viewer = Depends(current_user), s: Session = Depends(db.get_session)):
+    j = _visible_job(s, job_id, viewer)
     if j.state in ("scanning", "uploading", "processing", "delivering"):
         raise HTTPException(409, "Job läuft noch – zuerst abbrechen")
     s.delete(j)
@@ -759,7 +839,8 @@ class PagePatch(BaseModel):
 
 
 @router.patch("/jobs/{job_id}/pages/{index}")
-def patch_page(job_id: str, index: int, body: PagePatch, s: Session = Depends(db.get_session)):
+def patch_page(job_id: str, index: int, body: PagePatch, viewer: Viewer = Depends(current_user), s: Session = Depends(db.get_session)):
+    _visible_job(s, job_id, viewer)
     p = s.scalars(select(Page).where(Page.job_id == job_id, Page.index == index)).first() or _404()
     if body.override != "unchanged":
         if body.override not in (None, "keep", "remove"):
@@ -783,7 +864,8 @@ def _file(path: str, media: str):
 
 
 @router.get("/jobs/{job_id}/pages/{index}/{kind}")
-def page_image(job_id: str, index: int, kind: str, s: Session = Depends(db.get_session)):
+def page_image(job_id: str, index: int, kind: str, viewer: Viewer = Depends(current_user), s: Session = Depends(db.get_session)):
+    _visible_job(s, job_id, viewer)
     if kind in ("thumb", "overlay"):
         return _file(os.path.join(job_dir(job_id), "preview", f"{kind}_{index}.jpg"), "image/jpeg")
     if kind == "raw":
@@ -803,9 +885,9 @@ def page_image(job_id: str, index: int, kind: str, s: Session = Depends(db.get_s
 
 
 @router.get("/jobs/{job_id}/documents/{n}")
-def document(job_id: str, n: int, s: Session = Depends(db.get_session)):
+def document(job_id: str, n: int, viewer: Viewer = Depends(current_user), s: Session = Depends(db.get_session)):
     """Hauptdatei eines Dokuments (PDF, sonst erste Datei)."""
-    j = s.get(Job, job_id) or _404()
+    j = _visible_job(s, job_id, viewer)
     doc = next((d for d in j.documents or [] if d.get("n") == n), None) or _404()
     files = doc.get("files") or []
     f = next((x for x in files if x.get("format") == "pdf"), files[0] if files else None)
@@ -818,7 +900,7 @@ def document(job_id: str, n: int, s: Session = Depends(db.get_session)):
 
 
 @router.get("/jobs/{job_id}/files/{name}")
-def job_file(job_id: str, name: str, s: Session = Depends(db.get_session)):
+def job_file(job_id: str, name: str, viewer: Viewer = Depends(current_user), s: Session = Depends(db.get_session)):
     name = os.path.basename(name)
     path = os.path.join(job_dir(job_id), "documents", name)
     if not os.path.exists(path):
@@ -829,6 +911,7 @@ def job_file(job_id: str, name: str, s: Session = Depends(db.get_session)):
 class NamingPreviewIn(BaseModel):
     template: str
     profile: str = "Profil"
+    integration_type: str | None = None   # Integrationsprofil: deren Variablen mit Beispielwerten
 
 
 @router.post("/naming/preview")
@@ -837,6 +920,12 @@ def naming_preview(body: NamingPreviewIn):
     sample = dict(now=datetime.now(), profile=body.profile or "Profil", scanner="Fujitsu Büro", job="1a2b3c4d",
                   pages=3, n=1, agent="Büro", source="button", button="scan", function=1, color="bw", dpi=300,
                   seq=42, title="Rechnung Nr 4711")
+    if body.integration_type:
+        examples = {"correspondent": "Stadtwerke", "document_type": "Rechnung", "tags": "Steuer 2026, Strom"}
+        try:
+            sample["extra"] = {n: examples.get(n, n) for n, _ in ireg.get(body.integration_type).variables}
+        except ireg.IntegrationError:
+            pass
     try:
         return {"ok": True, "basename": naming.render_basename(body.template, **sample),
                 "page_example": naming.render_basename(body.template, **dict(sample, page=2))
@@ -853,9 +942,9 @@ def _options_lookup(s: Session):
     return f
 
 
-@router.get("/jobs/{job_id}/debug-bundle")
+@router.get("/jobs/{job_id}/debug-bundle", dependencies=ADMIN)
 def job_debug_bundle(job_id: str, images: str = "pixelated", s: Session = Depends(db.get_session)):
-    j = s.get(Job, job_id) or _404()
+    j = s.get(Job, job_id) or _404()   # nur Admins
     if images not in ("full", "pixelated", "none"):
         raise HTTPException(400)
     data = debug_bundle.build([j], images=images, options_lookup=_options_lookup(s))
@@ -863,7 +952,7 @@ def job_debug_bundle(job_id: str, images: str = "pixelated", s: Session = Depend
                     headers={"Content-Disposition": f'attachment; filename="smartscan-debug-{j.id[:8]}.zip"'})
 
 
-@router.get("/debug-bundle")
+@router.get("/debug-bundle", dependencies=ADMIN)
 def feedback_debug_bundle(days: int = 30, images: str = "pixelated", s: Session = Depends(db.get_session)):
     since = utcnow() - timedelta(days=days)
     job_ids = {p.job_id for p in s.scalars(select(Page).join(Job).where(Job.created_at >= since))

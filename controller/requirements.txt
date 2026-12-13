@@ -6,6 +6,9 @@ itsdangerous>=2.1
 python-multipart>=0.0.9
 pillow>=10
 requests>=2.31
+# Anmeldung: Passkeys (WebAuthn) und QR-Code für 2FA
+webauthn>=2.0,<4
+segno>=1.6
 # für "Verbindung testen" der Speicherziele
 paramiko>=3.4
 smbprotocol>=1.13

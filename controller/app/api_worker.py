@@ -15,7 +15,7 @@ from . import db
 from .db import Job, Node, Page, Scanner, utcnow
 from . import benchmark, delivery, nodelog
 from .security import require_node
-from .services import agent_label, higher_priority_free, job_dir, running_per_worker, update_job
+from .services import agent_label, integration_vars, higher_priority_free, job_dir, running_per_worker, update_job
 
 router = APIRouter(prefix="/api/worker", tags=["worker"])
 _claim_lock = threading.Lock()
@@ -81,7 +81,8 @@ def claim(body: HeartbeatIn, node_id: str = Depends(require_node), s: Session = 
     sc = s.get(Scanner, job.scanner_id) if job.scanner_id else None
     meta = {"source": job.source, "button": (job.trigger or {}).get("button") or "",
             "function": (job.trigger or {}).get("function"), "seq": (job.trigger or {}).get("seq") or 0,
-            "agent": agent_label(s.get(Node, sc.agent_id)) if sc else ""}
+            "agent": agent_label(s.get(Node, sc.agent_id)) if sc else "",
+            "vars": integration_vars(job)}
     return {"job": {
         "id": job.id, "created_at": job.created_at.isoformat(), "scanner_name": job.scanner_name, "meta": meta,
         "profile_name": job.profile_name, "settings": job.settings,
@@ -211,7 +212,8 @@ def complete(job_id: str, body: CompleteIn, node_id: str = Depends(require_node)
         job.pages_kept = body.pages_kept
     job.deliveries = []
     msg = f"Verarbeitung fertig: {body.documents} Dokument(e) in {body.duration_s:.0f}s"
-    if (job.settings or {}).get("output", {}).get("targets") and job.documents:
+    has_sink = (job.settings or {}).get("output", {}).get("targets") or (job.trigger or {}).get("integration")
+    if has_sink and job.documents:
         update_job(s, job, state="delivering", step="delivery", percent=0, message=msg + " – Ablage startet")
         delivery.enqueue(job.id)
     else:

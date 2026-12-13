@@ -112,18 +112,34 @@ def deliver(job_id: str) -> None:
         results = list(previous)
         total = max(1, len(entries) * max(1, len(docs)))
         step_no = 0
+        integ_entry = (job.trigger or {}).get("integration")
+        if integ_entry:
+            entries = [*entries, {"integration": integ_entry}]
+            total = max(1, len(entries) * max(1, len(docs)))
         for entry in entries:
-            tid = int(entry.get("target_id") or 0)
-            tgt = s.get(Target, tid)
-            if not tgt:
-                for doc in docs:
-                    for f in doc.get("files", []):
-                        results.append({"target_id": tid, "target": f"#{tid}", "document": f["name"], "ok": False,
-                                        "error": "Speicherziel wurde gelöscht"})
-                step_no += len(docs)
-                continue
-            impl = tmod.get(tgt.type)
-            cfg = reveal_target_config(tgt.type, tgt.config)
+            if entry.get("integration"):
+                sink = _integration_sink(s, entry["integration"])
+                if isinstance(sink, str):   # Fehlertext
+                    for doc in docs:
+                        for f in doc.get("files", []):
+                            results.append({"target_id": f"i{entry['integration'].get('id')}",
+                                            "target": entry["integration"].get("name") or "Integration",
+                                            "document": f["name"], "ok": False, "error": sink})
+                    step_no += len(docs)
+                    continue
+                tid, tgt, impl, cfg = sink
+            else:
+                tid = int(entry.get("target_id") or 0)
+                tgt = s.get(Target, tid)
+                if not tgt:
+                    for doc in docs:
+                        for f in doc.get("files", []):
+                            results.append({"target_id": tid, "target": f"#{tid}", "document": f["name"], "ok": False,
+                                            "error": "Speicherziel wurde gelöscht"})
+                    step_no += len(docs)
+                    continue
+                impl = tmod.get(tgt.type)
+                cfg = reveal_target_config(tgt.type, tgt.config)
             for doc in docs:
                 s.refresh(job)
                 if job.state != "delivering":
@@ -172,6 +188,47 @@ def deliver(job_id: str) -> None:
         _finish(s, job, results)
     finally:
         s.close()
+
+
+class _Named:
+    def __init__(self, name):
+        self.name = name
+
+
+class _IntegrationUpload:
+    """Integration wie ein Speicherziel benutzen: ein Dokument (PDF bevorzugt) mit den gewählten Werten."""
+    RANK = {".pdf": 0, ".tif": 1, ".tiff": 1, ".png": 2, ".jpg": 2, ".jpeg": 2}
+
+    def __init__(self, impl, values):
+        self.impl, self.values = impl, values
+
+    def upload_many(self, cfg, files, folder):
+        usable = sorted([f for f in files if os.path.splitext(f[1])[1].lower() in self.RANK],
+                        key=lambda f: self.RANK[os.path.splitext(f[1])[1].lower()])
+        out = [{"file": n, "ok": True, "location": "nicht gesendet (anderes Format verwendet)"}
+               for _, n in files if not usable or n != usable[0][1]]
+        if usable:
+            local, name = usable[0]
+            try:
+                out.insert(0, {"file": name, "ok": True, "location": self.impl.upload(cfg, local, name, self.values)})
+            except Exception as exc:  # noqa: BLE001
+                out.insert(0, {"file": name, "ok": False, "error": str(exc)[:300]})
+        return out
+
+
+def _integration_sink(s, entry: dict):
+    from . import integrations as ireg
+    from .api_integrations import reveal_cfg
+    from .db import Integration
+    integ = s.get(Integration, int(entry.get("id") or 0))
+    if not integ:
+        return "Integration wurde gelöscht"
+    try:
+        impl = ireg.get(integ.type)
+    except ireg.IntegrationError as exc:
+        return str(exc)
+    return (f"i{integ.id}", _Named(integ.name), _IntegrationUpload(impl, entry.get("values") or {}),
+            reveal_cfg(impl, integ.config))
 
 
 def _finish(s, job: Job, results: list[dict]) -> None:
