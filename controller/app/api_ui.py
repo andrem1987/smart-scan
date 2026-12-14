@@ -723,7 +723,9 @@ def get_job(job_id: str, viewer: Viewer = Depends(current_user), s: Session = De
     d = job_summary(j)
     d.update({
         "settings": j.settings, "scan_info": j.scan_info, "analysis": j.analysis, "files_purged": j.files_purged,
+        "layout_dirty": bool((j.trigger or {}).get("layout_dirty")),
         "pages": [{"index": p.index, "side": p.side, "sheet": p.sheet, "override": p.override,
+                   "rotate": p.rotate or 0, "position": p.position, "split_before": p.split_before,
                    "feedback": p.feedback, "analysis": p.analysis,
                    "has_overlay": os.path.exists(os.path.join(job_dir(j.id), "preview", f"overlay_{p.index}.jpg")),
                    "has_thumb": os.path.exists(os.path.join(job_dir(j.id), "preview", f"thumb_{p.index}.jpg"))}
@@ -799,6 +801,68 @@ def reprocess(job_id: str, viewer: Viewer = Depends(current_user), s: Session = 
     j.deliveries, j.error = [], ""
     update_job(s, j, state="queued", step="queued", percent=0, message="Neu eingereiht (erneute Verarbeitung)")
     return {"ok": True}
+
+
+class LayoutPage(BaseModel):
+    index: int
+    rotate: int = 0
+    position: int | None = None
+    split_before: bool | None = None
+    override: str | None = None
+
+
+class LayoutIn(BaseModel):
+    pages: list[LayoutPage]
+
+
+@router.put("/jobs/{job_id}/layout")
+def set_layout(job_id: str, body: LayoutIn, viewer: Viewer = Depends(current_user), s: Session = Depends(db.get_session)):
+    """Prüfen vor dem Ablegen: Drehung, Reihenfolge, Dokumentgrenzen und behalten/entfernen je Seite."""
+    j = _visible_job(s, job_id, viewer)
+    if j.state != "review":
+        raise HTTPException(409, "Der Job wartet nicht auf eine Prüfung")
+    by_index = {p.index: p for p in j.pages}
+    for lp in body.pages:
+        p = by_index.get(lp.index)
+        if not p:
+            continue
+        if lp.rotate % 90:
+            raise HTTPException(400, "Drehung nur in 90°-Schritten")
+        if lp.override not in (None, "keep", "remove"):
+            raise HTTPException(400, "override muss keep, remove oder null sein")
+        p.rotate, p.position, p.split_before, p.override = lp.rotate % 360, lp.position, lp.split_before, lp.override
+    j.trigger = dict(j.trigger or {}, layout_dirty=True)
+    s.commit()
+    return {"ok": True}
+
+
+@router.post("/jobs/{job_id}/approve")
+def approve(job_id: str, viewer: Viewer = Depends(current_user), s: Session = Depends(db.get_session)):
+    """Prüfung abschließen: ohne Änderungen sofort ablegen, sonst mit den Änderungen neu verarbeiten
+    (danach wird ohne erneute Prüfung abgelegt)."""
+    from . import delivery
+    j = _visible_job(s, job_id, viewer)
+    if j.state != "review":
+        raise HTTPException(409, "Der Job wartet nicht auf eine Prüfung")
+    trig = dict(j.trigger or {}, review_ok=True)
+    if trig.get("layout_dirty"):
+        if j.files_purged:
+            raise HTTPException(410, "Rohdaten wurden bereits gelöscht")
+        j.trigger = trig
+        j.deliveries, j.error = [], ""
+        update_job(s, j, state="queued", step="queued", percent=0,
+                   message=f"Geprüft von {viewer.username or 'Benutzer'} – Änderungen werden übernommen")
+        return {"ok": True, "reprocess": True}
+    trig.pop("review_ok", None)
+    j.trigger = trig
+    has_sink = (j.settings or {}).get("output", {}).get("targets") or trig.get("integration")
+    who = viewer.username or "Benutzer"
+    if has_sink and j.documents:
+        update_job(s, j, state="delivering", step="delivery", percent=0, message=f"Freigegeben von {who} – Ablage startet")
+        delivery.enqueue(j.id)
+    else:
+        update_job(s, j, state="done", step="done", percent=100, message=f"Freigegeben von {who}")
+    return {"ok": True, "reprocess": False}
 
 
 @router.post("/jobs/{job_id}/redeliver")

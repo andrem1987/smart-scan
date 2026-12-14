@@ -387,6 +387,17 @@ Unter *OCR & Formate* → **Dateigröße**:
 
 S/W-Seiten bleiben in jeder Stufe verlustfrei – bewusst ohne „verlustbehaftetes JBIG2“, das ähnlich aussehende Ziffern vertauschen kann.
 
+### Prüfen vor dem Ablegen
+
+Im Profil-Wizard unter *OCR & Formate* → *Ablauf* → **Vor dem Ablegen prüfen**. Nach der Verarbeitung wartet der Job dann mit dem Status *Wartet auf Prüfung* (auch in der Kachel *Scan-Fortschritt* sichtbar). In der Job-Ansicht:
+
+- **Drehen** (↺ ↻), **Entfernen** bzw. **Wiederherstellen** (auch als leer erkannte Seiten), **Verschieben** (‹ ›),
+- **Schere** zwischen zwei Seiten: ab hier beginnt ein neues Dokument; erneut antippen führt wieder zusammen.
+
+**Freigeben & ablegen** legt ohne Änderungen sofort ab. Mit Änderungen heißt der Knopf **Übernehmen & ablegen**: Der Job wird mit den Änderungen neu verarbeitet und danach ohne zweite Prüfung abgelegt. Von Hand gedrehte Seiten werden dabei nicht mehr automatisch gedreht. **Verwerfen** bricht den Job ab, es wird nichts abgelegt.
+
+Das funktioniert auch für Tastenscans – prüfen kann dann jeder, der den Job sieht.
+
 ## Benutzer, Anmeldung und Integrationen
 
 ### Benutzer und Rollen

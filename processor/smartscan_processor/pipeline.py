@@ -149,6 +149,8 @@ class Pipeline:
 
         # 3) In Dokumente aufteilen
         docs = self._split(pages, split, duplex)
+        self._manual_layout = any(p.get("position") is not None or p.get("split_before") is not None for p in pages)
+        docs = self._apply_layout(pages, docs)   # beim Prüfen von Hand umsortiert/geteilt
         docs = [d for d in docs if d]
         if not docs:
             raise RuntimeError("Nach dem Entfernen leerer Seiten ist nichts übrig geblieben")
@@ -193,6 +195,7 @@ class Pipeline:
                 self._ocrmypdf(raw_pdf, final, proc, sidecar)
             else:
                 shutil.move(raw_pdf, final)
+            rotations = pdf_rotations(final, len(doc))   # automatische Drehung je Seite (für die Prüfansicht)
             text = ""
             if sidecar and os.path.exists(sidecar):
                 with open(sidecar, encoding="utf-8", errors="replace") as fh:
@@ -210,7 +213,8 @@ class Pipeline:
                     folders[str(t["id"])] = naming.render(t.get("path") or "", **ctx)
                 except ValueError as exc:
                     self.progress("ocr", 100 * n / len(docs), f"Unterordner-Vorlage ungültig: {exc}", "warning")
-            results.append({"n": n, "pages": len(doc), "filename": files[0]["name"], "files": files, "folders": folders})
+            results.append({"n": n, "pages": len(doc), "filename": files[0]["name"], "files": files, "folders": folders,
+                            "page_indices": [p["index"] for p in doc], "page_rotations": rotations})
         self.progress("ocr", 100, f"{sum(len(d['files']) for d in results)} Datei(en) erstellt")
 
         # 5) Ergebnis an Controller (Archiv/Download)
@@ -218,7 +222,8 @@ class Pipeline:
         try:
             meta_docs = []
             for d in results:
-                entry = {"n": d["n"], "pages": d["pages"], "filename": d["filename"], "files": [], "folders": d["folders"]}
+                entry = {"n": d["n"], "pages": d["pages"], "filename": d["filename"], "files": [], "folders": d["folders"],
+                         "page_indices": d["page_indices"], "page_rotations": d["page_rotations"]}
                 for i, f in enumerate(d["files"]):
                     fh = open(f["path"], "rb")
                     handles.append(fh)
@@ -313,6 +318,30 @@ class Pipeline:
             docs.append(cur)
         return docs
 
+    @staticmethod
+    def _apply_layout(pages, docs):
+        """Von Hand festgelegte Reihenfolge und Dokumentgrenzen (Prüfen vor dem Ablegen).
+
+        Sobald eine Seite eine Position oder eine Grenze trägt, gilt die Vorgabe des Benutzers:
+        behaltene Seiten in der Reihenfolge ``position``, neues Dokument vor jeder Seite mit
+        ``split_before``. Eine Grenze auf einer entfernten Seite wandert zur nächsten behaltenen."""
+        if not any(p.get("position") is not None or p.get("split_before") is not None for p in pages):
+            return docs
+        ordered = sorted(pages, key=lambda p: (p.get("position") if p.get("position") is not None else p["index"], p["index"]))
+        out, cur, pending_split = [], [], False
+        for p in ordered:
+            pending_split = pending_split or bool(p.get("split_before"))
+            if not p["keep"]:
+                continue
+            if pending_split and cur:
+                out.append(cur)
+                cur = []
+            pending_split = False
+            cur.append(p)
+        if cur:
+            out.append(cur)
+        return out
+
     # ------------------------------------------------- Bildaufbereitung
     def _prepare_image(self, p, color, dpi, proc) -> str:
         img = cv2.imread(p["file"], cv2.IMREAD_UNCHANGED)
@@ -354,6 +383,9 @@ class Pipeline:
                 self._fallback_deskew = True
         if scan.get("paper") in PAPER_HEIGHT_MM and scan.get("fit_format", True):
             img = trim_bottom(img, dpi, PAPER_HEIGHT_MM[scan["paper"]], max_pad_mm=8 + edge.get("bottom_mm", 0))
+        rot = int(p.get("rotate") or 0) % 360
+        if rot:   # beim Prüfen von Hand gedreht (im Uhrzeigersinn) – nach Begradigen und Zuschnitt
+            img = cv2.rotate(img, {90: cv2.ROTATE_90_CLOCKWISE, 180: cv2.ROTATE_180, 270: cv2.ROTATE_90_COUNTERCLOCKWISE}[rot])
         out_base = os.path.join(self.work, f"page_{p['index']:04d}")
         comp = compression(proc)
         q = comp["jpeg_quality"]
@@ -393,7 +425,8 @@ class Pipeline:
             cmd += ["--tesseract-timeout", "0"]  # nur Vorverarbeitung, kein Text
         if proc.get("deskew", True) and getattr(self, "_fallback_deskew", False):
             cmd.append("--deskew")   # Rückfallebene nur, wenn eine Seite nicht sicher erkannt wurde
-        if proc.get("rotate", True):
+        if proc.get("rotate", True) and not getattr(self, "_manual_layout", False):
+            # nach dem Prüfen gilt die Drehung des Benutzers – keine erneute automatische Drehung
             cmd += ["--rotate-pages", "--rotate-pages-threshold", "5"]
         if proc.get("clean"):
             cmd.append("--clean")
@@ -425,6 +458,17 @@ def compression(proc: dict) -> dict:
     return {"level": proc["compression"], "optimize": c["optimize"], "jpeg_quality": min(q, c["jpeg_quality"]),
             "max_dpi": c["max_dpi"]}
 PAPER_HEIGHT_MM = {"A4": 297, "A5": 210, "A6": 148, "Letter": 279.4, "Legal": 355.6}
+
+
+def pdf_rotations(path: str, n: int) -> list[int]:
+    """/Rotate je Seite (im Uhrzeigersinn) – ocrmypdf --rotate-pages dreht über diesen Eintrag."""
+    try:
+        import pikepdf
+        with pikepdf.open(path) as pdf:
+            rot = [int(pg.obj.get("/Rotate", 0)) % 360 for pg in pdf.pages]
+        return rot if len(rot) == n else [0] * n
+    except Exception:  # noqa: BLE001
+        return [0] * n
 
 
 def trim_bottom(img: np.ndarray, dpi: int, nominal_mm: float, max_pad_mm: float = 8) -> np.ndarray:

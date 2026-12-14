@@ -3,12 +3,12 @@
 const STATE_LABELS = {
   pending: 'Wartet auf Scanner', scanning: 'Scannt', uploading: 'Überträgt', queued: 'In Warteschlange',
   processing: 'Verarbeitung', delivering: 'Ablage', done: 'Fertig', partial: 'Teilweise abgelegt',
-  failed: 'Fehler', cancelled: 'Abgebrochen',
+  failed: 'Fehler', cancelled: 'Abgebrochen', review: 'Wartet auf Prüfung',
 };
 const STEP_LABELS = {
   create: 'Angelegt', pending: 'Auftrag gesendet', scanning: 'Scannen', uploading: 'Übertragen', queued: 'Warteschlange',
   download: 'Seiten laden', analyse: 'Leerseiten-Erkennung', pdf: 'PDF erstellen', ocr: 'OCR',
-  delivery: 'Ablage', done: 'Abgeschlossen', retention: 'Aufbewahrung',
+  delivery: 'Ablage', done: 'Abgeschlossen', retention: 'Aufbewahrung', review: 'Prüfen',
 };
 const COLOR_LABELS = { auto: 'Automatisch (je Seite)', bw: 'Schwarz/Weiß (empfohlen für Text)', gray: 'Graustufen', color: 'Farbe',
   lineart: 'Hardware-Lineart (Scanner binarisiert)', halftone: 'Halbton (Raster)' };
@@ -62,7 +62,9 @@ const ICONS = {
   sun: 'M12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5',
   moon: 'M20 14A8 8 0 0 1 10 4a8 8 0 1 0 10 10z', auto: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 3v18', download: 'M12 4v11M7 10l5 5 5-5M5 20h14', upload: 'M12 20V9M7 14l5-5 5 5M5 4h14',
   refresh: 'M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7', doc: 'M7 3h7l5 5v13H7zM14 3v5h5', power: 'M12 3v8M6.3 7.5a8 8 0 1 0 11.4 0',
-  undo: 'M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3', layout: 'M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z',
+  undo: 'M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3',
+  rotL: 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5', rotR: 'M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5',
+  scissors: 'M6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12', layout: 'M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z',
   bolt: 'M13 2 4 14h7l-1 8 9-12h-7z', bug: 'M8 9h8v6a4 4 0 0 1-8 0zM12 9V6M9 5l1.5 1.5M15 5l-1.5 1.5M4 12h4M16 12h4M5 18l3-1.5M19 18l-3-1.5',
   key: 'M14 10a4 4 0 1 1-1.2-2.8L21 15v3h-3v-2h-2v-2h-2z', server: 'M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01',
   stop: 'M7 7h10v10H7z', eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 1 0 6 3 3 0 0 1 0-6z',
@@ -156,7 +158,7 @@ const EXPORT_FORMATS = [
   { id: 'txt', label: 'TXT', desc: 'erkannter Text (OCR) als Textdatei' },
 ];
 const STATE_TINT = { pending: '#5a6878', scanning: '#2c6db5', uploading: '#2c6db5', queued: '#5a6878', processing: '#8a5cc7',
-  delivering: '#3c8c9a', done: '#237a4b', partial: '#d0782a', failed: '#b93a26', cancelled: '#5a6878' };
+  delivering: '#3c8c9a', done: '#237a4b', partial: '#d0782a', failed: '#b93a26', cancelled: '#5a6878', review: '#c98a1a' };
 
 async function api(path, opts = {}) {
   const o = { headers: {}, ...opts };
@@ -240,7 +242,7 @@ function app() {
     sw: null, pw: null, tf: null,   // Wizards: Scanner, Profil, Speicherziel
     es: null,
     // Dashboard
-    swipeOpen: null, wkDrag: null, logView: null, bench: null, collapsed: {}, presetsOpen: false, busyPreset: null, exp: null, imp: null,
+    swipeOpen: null, rv: null, wkDrag: null, logView: null, bench: null, collapsed: {}, presetsOpen: false, busyPreset: null, exp: null, imp: null,
     tiles: [], editMode: false, resizeId: null, _pos: {}, tilesBackup: null, at: null, _drag: null, _grid: null, _scheduleLayout: null,
     TILE_TYPES: [
       { type: 'scanprofile', label: 'Scanprofil (1-Klick-Scan)', desc: 'Startet ein Profil auf einem bestimmten Scanner mit einem Klick.', w: 1 },
@@ -402,8 +404,88 @@ function app() {
       this.jobs = await api(`/api/jobs?limit=100${q}`);
     },
     async openJob(id, silent = false) {
-      try { this.job = await api(`/api/jobs/${id}`); }
+      try {
+        this.job = await api(`/api/jobs/${id}`);
+        // Prüfansicht nur neu aufbauen, wenn keine ungespeicherten Änderungen verloren gehen
+        if (this.job.state === 'review') { if (!this.rv || this.rv.jobId !== id || !this.rv.dirty) this.rvInit(); }
+        else this.rv = null;
+      }
       catch (e) { if (!silent) this.toast(e.message, 'error'); }
+    },
+
+    // ---------------------------------------- Prüfen vor dem Ablegen (Editor)
+    rvInit() {
+      const j = this.job, docs = j.documents || [];
+      const auto = {}, firstOfDoc = new Set();
+      docs.forEach((d, k) => {
+        (d.page_indices || []).forEach((idx, i) => { auto[idx] = (d.page_rotations || [])[i] || 0; });
+        if (k > 0 && (d.page_indices || []).length) firstOfDoc.add(d.page_indices[0]);
+      });
+      const explicit = j.pages.some(p => p.position != null || p.split_before != null);
+      const pages = [...j.pages].sort((a, b) => ((a.position ?? a.index) - (b.position ?? b.index)) || a.index - b.index);
+      this.rv = {
+        jobId: j.id, dirty: false, busy: false,
+        items: pages.map(p => ({
+          index: p.index, side: p.side, has_thumb: p.has_thumb,
+          // Anzeige = von Hand gedreht + automatisch von der OCR gedreht
+          rotate: ((p.rotate || 0) + (auto[p.index] || 0)) % 360,
+          keep: p.override === 'remove' ? false : (p.override === 'keep' ? true : !(p.analysis && p.analysis.keep === false)),
+          autoRemoved: !!(p.analysis && p.analysis.keep === false),
+          split: explicit ? !!p.split_before : firstOfDoc.has(p.index),
+        })),
+      };
+    },
+    rvDocs() {   // behaltene Seiten in Dokumente gruppiert (für die Kopfzeilen)
+      const out = []; let cur = null, pending = false;
+      for (const it of this.rv.items) {
+        pending = pending || it.split;
+        if (!it.keep) continue;
+        if (!cur || pending) { cur = []; out.push(cur); }
+        pending = false; cur.push(it);
+      }
+      return out;
+    },
+    rvDocNo(it) { const d = this.rvDocs(); const k = d.findIndex(x => x[0] === it); return k >= 0 ? k + 1 : 0; },
+    rvDocLen(no) { return (this.rvDocs()[no - 1] || []).length; },
+    rvIsFirstKept(it) { return this.rv.items.find(x => x.keep) === it; },
+    rvChange() { this.rv.dirty = true; },
+    rvRotate(it, d) { it.rotate = (it.rotate + d + 360) % 360; this.rvChange(); },
+    rvToggleKeep(it) { it.keep = !it.keep; this.rvChange(); },
+    rvToggleSplit(it) { it.split = !it.split; this.rvChange(); },
+    rvMove(it, d) {
+      const a = this.rv.items, i = a.indexOf(it), j = i + d;
+      if (j < 0 || j >= a.length) return;
+      [a[i], a[j]] = [a[j], a[i]];
+      this.rvChange();
+    },
+    rvThumbStyle(it) { return `transform: rotate(${it.rotate}deg)${it.rotate % 180 ? ' scale(.707)' : ''}`; },
+    async rvSave() {
+      const r = this.rv;
+      const pages = r.items.map((it, i) => ({
+        index: it.index, rotate: it.rotate, position: i, split_before: it.keep ? it.split : false,
+        override: it.keep ? (it.autoRemoved ? 'keep' : null) : 'remove',
+      }));
+      await api(`/api/jobs/${r.jobId}/layout`, { method: 'PUT', body: { pages } });
+      r.dirty = false;
+    },
+    async rvApprove() {
+      if (!this.rv || this.rv.busy) return;
+      if (!this.rv.items.some(it => it.keep)) return this.toast('Mindestens eine Seite muss erhalten bleiben', 'error');
+      this.rv.busy = true;
+      try {
+        if (this.rv.dirty) await this.rvSave();
+        const res = await api(`/api/jobs/${this.rv.jobId}/approve`, { method: 'POST' });
+        this.toast(res.reprocess ? 'Änderungen werden übernommen – danach wird abgelegt' : 'Freigegeben – wird abgelegt');
+        this.rv = null;
+        await this.openJob(this.job.id, true);
+      } catch (e) { this.toast(e.message, 'error'); if (this.rv) this.rv.busy = false; }
+    },
+    rvReset() { this.rvInit(); },
+    async rvDiscard() {
+      if (!confirm('Scan verwerfen? Es wird nichts abgelegt.')) return;
+      await this.run(() => api(`/api/jobs/${this.job.id}/cancel`, { method: 'POST' }), 'Verworfen');
+      this.rv = null;
+      await this.openJob(this.job.id, true);
     },
 
     // ----------------------------------------------------------- Dashboard
@@ -786,7 +868,7 @@ function app() {
     },
     progressJobs() {
       const recent = Date.now() - 10 * 60 * 1000;
-      return this.jobs.filter(j => this.active(j) || (j.finished_at && new Date(j.finished_at + 'Z').getTime() > recent)).slice(0, 8);
+      return this.jobs.filter(j => this.active(j) || j.state === 'review' || (j.finished_at && new Date(j.finished_at + 'Z').getTime() > recent)).slice(0, 8);
     },
     jobPercent(j) {
       if (['done', 'partial'].includes(j.state)) return 100;
@@ -1797,7 +1879,7 @@ function app() {
         { step: 2, label: 'Scannen', value: this.profileSummary(s) },
         { step: 3, label: 'Leerseiten', value: (this.pwNeedsBlank() ? 'Empfindlichkeit ' + s.blank.sensitivity : 'keine Erkennung') + (pr.split === 'blank_sheet' ? ' · Stapel aufteilen' : '') },
         { step: 4, label: 'Bild', value: img.join(', ') || 'unverändert' },
-        { step: 5, label: 'OCR & Formate', value: (pr.ocr ? 'OCR ' + pr.languages : 'ohne OCR') + ' · ' + s.output.formats.map(f => f.toUpperCase()).join(', ') + (pr.pdfa ? ' · PDF/A' : '') + ' · Dateigröße ' + (COMPRESSION_LABELS[pr.compression || 'normal'] || pr.compression) },
+        { step: 5, label: 'OCR & Formate', value: (pr.ocr ? 'OCR ' + pr.languages : 'ohne OCR') + ' · ' + s.output.formats.map(f => f.toUpperCase()).join(', ') + (pr.pdfa ? ' · PDF/A' : '') + (s.output.review ? ' · vor dem Ablegen prüfen' : '') + ' · Dateigröße ' + (COMPRESSION_LABELS[pr.compression || 'normal'] || pr.compression) },
         { step: 6, label: 'Dateiname', value: this.pw.preview && this.pw.preview.ok ? this.previewFiles().join(', ') : s.output.filename },
         this.pw.data.kind === 'integration'
           ? { step: 7, label: 'Integration', value: ((this.pwIntegration() || {}).name || '–') + (this.pwDefaultsSummary() ? ' · Vorauswahl: ' + this.pwDefaultsSummary() : '') }

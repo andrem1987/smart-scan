@@ -426,6 +426,46 @@
         </dl>
       </div>
 
+      <template x-if="job.state === 'review' && rv">
+        <div class="card review-card">
+          <div class="section-head" style="margin:0 0 4px"><h2>Prüfen vor dem Ablegen</h2>
+            <span class="badge" x-show="rv.dirty || job.layout_dirty">geändert</span></div>
+          <p class="small muted" style="margin:0 0 12px">Seiten drehen, entfernen, verschieben oder mit der Schere ein neues Dokument beginnen. Danach freigeben – erst dann wird abgelegt.</p>
+          <div class="rv-pages">
+            <template x-for="(it, i) in rv.items" :key="it.index">
+              <div class="rv-cell" :class="{ removed: !it.keep }">
+                <template x-if="it.keep && (rvIsFirstKept(it) || rvDocNo(it))">
+                  <div class="rv-doc"><span x-html="ic('doc')" style="display:contents"></span><span x-text="'Dokument ' + rvDocNo(it) + ' · ' + rvDocLen(rvDocNo(it)) + (rvDocLen(rvDocNo(it)) === 1 ? ' Seite' : ' Seiten')"></span></div>
+                </template>
+                <div class="rv-page">
+                  <button type="button" class="rv-split" x-show="it.keep && !rvIsFirstKept(it)" :class="{ on: it.split }" @click="rvToggleSplit(it)"
+                          :title="it.split ? 'Dokumente hier wieder zusammenführen' : 'Neues Dokument ab dieser Seite'" :aria-label="it.split ? 'Zusammenführen' : 'Hier teilen'" x-html="ic('scissors')"></button>
+                  <span class="rv-flag" x-show="!it.keep" x-text="it.autoRemoved ? 'Leerseite' : 'Entfernt'"></span>
+                  <div class="rv-thumb" @click="zoomSrc = `/api/jobs/${job.id}/pages/${it.index}/${job.files_purged ? 'thumb' : 'raw'}`">
+                    <img x-show="it.has_thumb" loading="lazy" alt="" :src="`/api/jobs/${job.id}/pages/${it.index}/thumb`" :style="rvThumbStyle(it)">
+                  </div>
+                  <div class="rv-meta"><b x-text="'S. ' + it.index"></b><span class="muted" x-text="it.side === 'back' ? 'Rückseite' : 'Vorderseite'"></span></div>
+                  <div class="rv-tools">
+                    <button type="button" class="iconbtn ghost sm" @click="rvMove(it, -1)" :disabled="i === 0" aria-label="Nach vorn" title="Nach vorn" x-html="ic('chevronLeft')"></button>
+                    <button type="button" class="iconbtn ghost sm" @click="rvRotate(it, -90)" aria-label="Nach links drehen" title="Nach links drehen" x-html="ic('rotL')"></button>
+                    <button type="button" class="iconbtn ghost sm" @click="rvToggleKeep(it)" :class="{ danger: it.keep }" :aria-label="it.keep ? 'Entfernen' : 'Wiederherstellen'" :title="it.keep ? 'Entfernen' : 'Wiederherstellen'" x-html="ic(it.keep ? 'trash' : 'undo')"></button>
+                    <button type="button" class="iconbtn ghost sm" @click="rvRotate(it, 90)" aria-label="Nach rechts drehen" title="Nach rechts drehen" x-html="ic('rotR')"></button>
+                    <button type="button" class="iconbtn ghost sm" @click="rvMove(it, 1)" :disabled="i === rv.items.length - 1" aria-label="Nach hinten" title="Nach hinten" x-html="ic('chevronRight')"></button>
+                  </div>
+                </div>
+              </div>
+            </template>
+          </div>
+          <div class="rv-actions">
+            <button type="button" class="btn ghost danger" @click="rvDiscard()" :disabled="rv.busy">Verwerfen</button>
+            <button type="button" class="btn ghost" x-show="rv.dirty" @click="rvReset()" :disabled="rv.busy">Änderungen zurücknehmen</button>
+            <span class="spacer"></span>
+            <button type="button" class="btn primary" @click="rvApprove()" :disabled="rv.busy">
+              <span x-html="ic('check')" style="display:contents"></span><span x-text="rv.dirty || job.layout_dirty ? 'Übernehmen & ablegen' : 'Freigeben & ablegen'"></span></button>
+          </div>
+        </div>
+      </template>
+
       <div class="grp">Dokumente &amp; Ablage</div>
       <div class="list">
         <template x-for="d in job.documents" :key="d.n">
@@ -1716,6 +1756,8 @@
             <option value="0">Aus</option><option value="1">Verlustfrei (empfohlen)</option><option value="2">Stärker</option><option value="3">Maximal</option></select></label>
           <label class="field"><span>JPEG-Qualität</span><input class="input" type="number" min="30" max="100" x-model="pw.data.settings.processing.jpeg_quality"></label>
         </div>
+        <div class="grp">Ablauf</div>
+        <label class="switch first"><span><b>Vor dem Ablegen prüfen</b><small>Der Job wartet nach der Verarbeitung: Seiten drehen, entfernen, umsortieren oder das Dokument teilen – erst nach dem Freigeben wird abgelegt</small></span><input type="checkbox" x-model="pw.data.settings.output.review"></label>
       </div>
 
       <!-- 6 Dateiname -->

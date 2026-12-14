@@ -70,6 +70,7 @@ DEFAULT_SETTINGS = {
         "filename": "{date}_{time}_{profile}",
         "formats": ["pdf"],         # pdf | tiff | jpg | png | txt
         "zip_pages": False,         # Einzelseiten (jpg/png) als ZIP bündeln
+        "review": False,            # vor dem Ablegen prüfen (Seiten drehen/entfernen/umsortieren/teilen, dann freigeben)
         "targets": [],              # [{target_id, path}]
     },
 }
@@ -114,6 +115,7 @@ def normalize(settings: dict) -> dict:
     out = s["output"]
     out["formats"] = [f for f in dict.fromkeys(out.get("formats") or []) if f in EXPORT_FORMATS] or ["pdf"]
     out["zip_pages"] = bool(out.get("zip_pages"))
+    out["review"] = bool(out.get("review"))
     return s
 
 

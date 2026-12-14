@@ -87,7 +87,8 @@ def claim(body: HeartbeatIn, node_id: str = Depends(require_node), s: Session = 
         "id": job.id, "created_at": job.created_at.isoformat(), "scanner_name": job.scanner_name, "meta": meta,
         "profile_name": job.profile_name, "settings": job.settings,
         "dpi": job.settings.get("scan", {}).get("resolution", 300),
-        "pages": [{"index": p.index, "side": p.side, "sheet": p.sheet, "override": p.override} for p in job.pages],
+        "pages": [{"index": p.index, "side": p.side, "sheet": p.sheet, "override": p.override,
+                   "rotate": p.rotate or 0, "position": p.position, "split_before": p.split_before} for p in job.pages],
         "targets": targets,
     }}
 
@@ -213,6 +214,17 @@ def complete(job_id: str, body: CompleteIn, node_id: str = Depends(require_node)
     job.deliveries = []
     msg = f"Verarbeitung fertig: {body.documents} Dokument(e) in {body.duration_s:.0f}s"
     has_sink = (job.settings or {}).get("output", {}).get("targets") or (job.trigger or {}).get("integration")
+    trig = dict(job.trigger or {})
+    if (job.settings or {}).get("output", {}).get("review") and job.documents and not trig.get("review_ok"):
+        # Prüfen vor dem Ablegen: Job wartet, bis jemand die Seiten ansieht und freigibt
+        trig["layout_dirty"] = False
+        job.trigger = trig
+        update_job(s, job, state="review", step="review", percent=100,
+                   message=msg + " – bitte prüfen und freigeben")
+        return {"ok": True}
+    trig.pop("review_ok", None)
+    trig["layout_dirty"] = False
+    job.trigger = trig
     if has_sink and job.documents:
         update_job(s, job, state="delivering", step="delivery", percent=0, message=msg + " – Ablage startet")
         delivery.enqueue(job.id)
