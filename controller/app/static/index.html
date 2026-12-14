@@ -941,29 +941,6 @@
       <div class="row no-ico" x-show="!status.agents.length"><span class="main muted small">Noch kein Agent verbunden – siehe „Dienste verbinden“ unten.</span><span></span></div>
     </div>
 
-    <!-- Eingebauter Scanner-Simulator -->
-    <div class="grp sys-grp"><span class="with-info">Scanner-Simulator<button type="button" class="info-btn" aria-label="Info" x-html="ic('info')"></button><span class="tip-body" hidden>Ein simulierter Fujitsu fi-6130 direkt im Controller – zum Testen von Profilen, Tasten, Jobs, Prüfen und Integrationen <b>ohne echten Scanner</b>. Er erscheint als Agent „Simulator“ und als Scanner „Simulator“ und liefert realistische Testseiten (leicht schief, Lochung, Rauschen). Verarbeitet wird ganz normal von deinen Processoren.</span></span></div>
-    <template x-if="sim"><div class="card sim-card">
-      <label class="switch first"><span><b>Simulator</b><small x-text="!sim.available ? 'Nicht verfügbar: ' + sim.reason : (sim.running ? 'läuft – Agent und Scanner „Simulator“' : 'aus')"></small></span>
-        <input type="checkbox" :checked="sim.enabled" :disabled="!sim.available || simBusy" @change="saveSim({ enabled: $event.target.checked })"></label>
-      <template x-if="sim.enabled"><div>
-        <div class="grid2" style="margin-top:10px">
-          <label class="field"><span>Testvorlage (Stapel im Einzug)</span>
-            <select class="input" @change="saveSim({ stack: $event.target.value })">
-              <template x-for="(d, k) in sim.stacks" :key="k"><option :value="k" :selected="sim.stack === k" x-text="{ gemischt: 'Gemischter Stapel', trennblatt: 'Zwei Dokumente mit leerem Trennblatt', text: 'Nur Textseiten', leer: 'Leeres Blatt' }[k] || k"></option></template>
-            </select>
-            <small x-text="sim.stacks[sim.stack] || ''"></small></label>
-          <label class="field" x-show="sim.stack === 'text'"><span>Anzahl Blätter</span>
-            <input class="input" type="number" min="1" max="200" :value="sim.sheets" @change="saveSim({ sheets: +$event.target.value })"></label>
-        </div>
-        <div class="actions-row" style="margin-top:12px">
-          <button type="button" class="btn" :disabled="!sim.running" @click="simPress('scan')"><span x-html="ic('play')" style="display:contents"></span>Scan-Taste drücken</button>
-          <a class="btn ghost" x-show="sim.scanner_id" :href="'#scanners'"><span x-html="ic('scanner')" style="display:contents"></span>Scanner „Simulator“</a>
-        </div>
-        <p class="small muted" style="margin:8px 0 0">Die Scan-Taste startet das Profil, das am Scanner „Simulator“ der Taste zugeordnet ist. Auf der Übersicht kannst du wie gewohnt Scan-Kacheln für den Simulator anlegen.</p>
-      </div></template>
-    </div></template>
-
     <!-- Processoren -->
     <div class="grp sys-grp"><span class="with-info">Processoren<button type="button" class="info-btn" aria-label="Info" x-html="ic('info')"></button><span class="tip-body" hidden><b>Reihenfolge = Priorität</b><ul><li>Ein neuer Job geht an den <b>obersten freien</b> Processor.</li><li>Ist er offline oder belegt, übernimmt sofort der nächste.</li><li>Zum Ändern die Zeile am Griff <b>⋮⋮</b> ziehen.</li></ul></span></span><small x-text="onlineCount(status.workers)"></small><span class="spacer"></span><button type="button" class="btn small bench-btn" x-show="status.workers.length" @click="openBench()" title="Performance-Test"><span x-html="ic('gauge')" style="display:contents"></span><span class="bl">Performance-Test</span></button></div>
     <div class="list wk-list" x-ref="wklist">
@@ -1009,13 +986,36 @@
       <div class="actions-row"><a class="btn primary" :href="feedbackDebugUrl()"><span x-html="ic('download')" style="display:contents"></span>Debug-Paket herunterladen</a>
         <span class="small muted" x-text="stats.feedback_pages ? `${stats.feedback_pages} Seiten mit Feedback (30 Tage)` : 'Noch keine Seiten markiert'"></span></div>
     </div>
-    <div class="grp">Letzte Tastendrücke</div>
-    <div class="list">
-      <template x-for="e in buttonEvents"><div class="row"><span class="ico" x-html="ic('power')"></span>
-        <span class="main"><strong x-text="e.button + (e.function != null ? ' / Funktion ' + e.function : '')"></strong><span x-text="fmtDate(e.at) + ' · ' + e.device"></span></span>
-        <span class="end small muted" x-text="e.action"></span></div></template>
-      <div class="row no-ico" x-show="!buttonEvents.length"><span class="main muted small">Seit dem Öffnen der Seite wurde keine Taste gedrückt.</span><span></span></div>
-    </div>
+    <!-- Eingebauter Scanner-Simulator (einklappbar) -->
+    <div class="grp sys-grp"><span>Testen</span></div>
+    <template x-if="sim"><div class="agent-card sim-card" :class="{ closed: isCollapsed('c', 'sim', true) }">
+      <div class="agent-bar" @click="toggleCollapse('c', 'sim', true)" role="button" tabindex="0" @keydown.enter.prevent="toggleCollapse('c', 'sim', true)" :aria-expanded="!isCollapsed('c', 'sim', true)">
+        <span class="chev" x-html="ic('chevronDown')"></span>
+        <span class="ico tint" style="--tc:#7a5bd0" x-html="ic('scanner')"></span>
+        <div class="t"><h2 class="with-info"><span>Scanner-Simulator</span><button type="button" class="info-btn" aria-label="Info" x-html="ic('info')" @click.stop></button><span class="tip-body" hidden>Ein simulierter Fujitsu fi-6130 direkt im Controller – zum Testen von Profilen, Tasten, Jobs, Prüfen und Integrationen <b>ohne echten Scanner</b>. Er erscheint als Agent und Scanner „Simulator“ und liefert realistische Testseiten (leicht schief, Lochung, Rauschen). Verarbeitet wird ganz normal von deinen Processoren.</span></h2>
+          <small x-text="sim.running ? 'läuft' : 'aus'"></small></div>
+      </div>
+      <div class="agent-body sim-body">
+      <label class="switch first"><span><b>Simulator</b><small x-text="!sim.available ? 'Nicht verfügbar: ' + sim.reason : (sim.running ? 'läuft – Agent und Scanner „Simulator“' : 'aus')"></small></span>
+        <input type="checkbox" :checked="sim.enabled" :disabled="!sim.available || simBusy" @change="saveSim({ enabled: $event.target.checked })"></label>
+      <template x-if="sim.enabled"><div>
+        <div class="grid2" style="margin-top:10px">
+          <label class="field"><span>Testvorlage (Stapel im Einzug)</span>
+            <select class="input" @change="saveSim({ stack: $event.target.value })">
+              <template x-for="(d, k) in sim.stacks" :key="k"><option :value="k" :selected="sim.stack === k" x-text="{ gemischt: 'Gemischter Stapel', trennblatt: 'Zwei Dokumente mit leerem Trennblatt', text: 'Nur Textseiten', leer: 'Leeres Blatt' }[k] || k"></option></template>
+            </select>
+            <small x-text="sim.stacks[sim.stack] || ''"></small></label>
+          <label class="field" x-show="sim.stack === 'text'"><span>Anzahl Blätter</span>
+            <input class="input" type="number" min="1" max="200" :value="sim.sheets" @change="saveSim({ sheets: +$event.target.value })"></label>
+        </div>
+        <div class="actions-row" style="margin-top:12px">
+          <button type="button" class="btn" :disabled="!sim.running" @click="simPress('scan')"><span x-html="ic('play')" style="display:contents"></span>Scan-Taste drücken</button>
+          <a class="btn ghost" x-show="sim.scanner_id" :href="'#scanners'"><span x-html="ic('scanner')" style="display:contents"></span>Scanner „Simulator“</a>
+        </div>
+        <p class="small muted" style="margin:8px 0 0">Die Scan-Taste startet das Profil, das am Scanner „Simulator“ der Taste zugeordnet ist. Auf der Übersicht kannst du wie gewohnt Scan-Kacheln für den Simulator anlegen.</p>
+      </div></template>
+          </div>
+    </div></template>
   </section>
   </main></div>
 </div>
