@@ -56,9 +56,16 @@ def _scanner_dict(sc: Scanner, agents: dict[str, Node]) -> dict:
             "fn_display": (((agent.info or {}).get("states") or {}).get(sc.device) or {}).get("function") if agent else None}
 
 
+def _sim_hidden(s) -> str | None:
+    """Node-ID des eingebauten Simulators, solange er ausgeschaltet ist (dann ausgeblendet)."""
+    from . import simulator
+    return simulator.NODE_ID if simulator.hidden(s) else None
+
+
 @router.get("/status")
 def status(s: Session = Depends(db.get_session)):
-    nodes = s.scalars(select(Node)).all()
+    hide = _sim_hidden(s)
+    nodes = [n for n in s.scalars(select(Node)).all() if n.id != hide]
     agents = {n.id: n for n in nodes if n.kind == "agent"}
     counts = dict(s.execute(select(Job.state, func.count()).where(Job.state.in_(ACTIVE_STATES)).group_by(Job.state)).all())
     agent_dicts = [_node_dict(n) for n in nodes if n.kind == "agent"]
@@ -78,7 +85,9 @@ def status(s: Session = Depends(db.get_session)):
         "version": VERSION,
         "agents": agent_dicts,
         "workers": workers,
-        "scanners": [_scanner_dict(sc, agents) for sc in s.scalars(select(Scanner).order_by(Scanner.name))],
+        "scanners": [_scanner_dict(sc, agents) for sc in s.scalars(select(Scanner).order_by(Scanner.name))
+                     if sc.agent_id != hide],
+        "hidden_scanners": [sc.id for sc in s.scalars(select(Scanner).where(Scanner.agent_id == hide))] if hide else [],
         "queue": counts,
     }
 
@@ -307,7 +316,22 @@ def put_simulator(body: SimulatorIn, request: Request, s: Session = Depends(db.g
             s.commit()
     elif body.enabled is False:
         simulator.stop()
+    if body.enabled is not None:
+        from .events import bus
+        bus.publish("status", {"simulator": body.enabled})   # Agent/Scanner/Kacheln ein- bzw. ausblenden
     return get_simulator(s)
+
+
+@router.delete("/simulator/scanner", dependencies=ADMIN)
+def delete_simulator_scanner(s: Session = Depends(db.get_session)):
+    """Scanner „Simulator“ samt Kacheln löschen (der Agent bleibt, nur ausgeblendet)."""
+    from . import simulator
+    if simulator.running():
+        raise HTTPException(409, "Erst den Simulator ausschalten")
+    n = simulator.delete_scanner(s)
+    from .events import bus
+    bus.publish("status", {"simulator": "deleted"})
+    return get_simulator(s) | {"deleted": n}
 
 
 class SimButtonIn(BaseModel):
@@ -371,7 +395,8 @@ def _validate_trigger(s: Session, body):
 @router.get("/scanners")
 def list_scanners(s: Session = Depends(db.get_session)):
     agents = {n.id: n for n in s.scalars(select(Node).where(Node.kind == "agent"))}
-    return [_scanner_dict(sc, agents) for sc in s.scalars(select(Scanner).order_by(Scanner.name))]
+    hide = _sim_hidden(s)
+    return [_scanner_dict(sc, agents) for sc in s.scalars(select(Scanner).order_by(Scanner.name)) if sc.agent_id != hide]
 
 
 @router.post("/scanners", dependencies=ADMIN)

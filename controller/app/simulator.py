@@ -52,6 +52,40 @@ def save(s, data: dict) -> dict:
     return cur
 
 
+def hidden(s) -> bool:
+    """Simulator aus → Agent und Scanner „Simulator“ ausblenden (nicht löschen, Einstellungen bleiben)."""
+    return not load(s).get("enabled")
+
+
+def hidden_scanner_ids(s) -> list[int]:
+    if not hidden(s):
+        return []
+    return [sc.id for sc in s.query(Scanner).filter_by(agent_id=NODE_ID)]
+
+
+def delete_scanner(s) -> int:
+    """Scanner „Simulator“ endgültig löschen – samt Kacheln auf allen Übersichten und Profil-Freigaben."""
+    from .db import Profile
+    ids = {sc.id for sc in s.query(Scanner).filter_by(agent_id=NODE_ID)}
+    if not ids:
+        return 0
+    for kv in s.query(KV).filter(KV.key.like("dashboard%")):
+        try:
+            tiles = json.loads(kv.value or "[]")
+        except ValueError:
+            continue
+        keep = [t for t in tiles if int((t.get("config") or {}).get("scanner_id") or 0) not in ids]
+        if len(keep) != len(tiles):
+            kv.value = json.dumps(keep)
+    for p in s.query(Profile):
+        if any(int(x) in ids for x in (p.scanner_ids or [])):
+            p.scanner_ids = [x for x in p.scanner_ids if int(x) not in ids]
+    s.query(Scanner).filter(Scanner.id.in_(ids)).delete(synchronize_session=False)
+    db.bump_config_version(s)
+    s.commit()
+    return len(ids)
+
+
 def running() -> bool:
     return _agent is not None
 

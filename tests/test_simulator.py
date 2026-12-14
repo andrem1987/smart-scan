@@ -41,3 +41,41 @@ def test_agent_env_does_not_need_environment(tmp_path):
     assert a.node_id == "agent:sim" and a.backend.name == "sim"
     a.stop()
     assert a.stopped.is_set()
+
+
+def test_hide_and_delete_simulator_scanner(tmp_path, monkeypatch):
+    import json
+    import pytest
+    pytest.importorskip("fastapi")
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("NODE_TOKEN", "tok")
+    monkeypatch.setenv("AUTH_DISABLED", "1")
+    sys.path.insert(0, os.path.join(ROOT, "controller"))
+    from fastapi.testclient import TestClient
+    from app import db, simulator
+    from app.db import KV, Node, Profile, Scanner
+    from app.main import app
+    with TestClient(app) as c:
+        with db.SessionLocal() as s:
+            s.query(Scanner).filter_by(agent_id=simulator.NODE_ID).delete()
+            s.merge(Node(id=simulator.NODE_ID, kind="agent", name="Simulator"))
+            sc = simulator.ensure_scanner(s)
+            p = Profile(name="nur-sim", settings={}, scanner_ids=[sc.id])
+            s.add(p)
+            s.merge(KV(key="dashboard", value=json.dumps([{"id": "a", "type": "scanner", "config": {"scanner_id": sc.id}},
+                                                          {"id": "b", "type": "progress", "config": {}}])))
+            simulator.save(s, {"enabled": True})
+            sid, pid = sc.id, p.id
+        assert any(x["id"] == sid for x in c.get("/api/status").json()["scanners"])
+        with db.SessionLocal() as s:
+            simulator.save(s, {"enabled": False})
+        st = c.get("/api/status").json()
+        assert all(x["id"] != sid for x in st["scanners"]) and sid in st["hidden_scanners"]
+        assert all(a["id"] != simulator.NODE_ID for a in st["agents"])
+        assert all(x["id"] != sid for x in c.get("/api/scanners").json())
+        r = c.delete("/api/simulator/scanner")
+        assert r.status_code == 200 and r.json()["deleted"] == 1
+        with db.SessionLocal() as s:
+            assert s.get(Scanner, sid) is None and s.get(Node, simulator.NODE_ID) is not None   # Agent bleibt
+            assert [t["id"] for t in json.loads(s.get(KV, "dashboard").value)] == ["b"]
+            assert s.get(Profile, pid).scanner_ids == []

@@ -396,7 +396,14 @@ function app() {
     },
 
     // --------------------------------------------------------------- Laden
-    async loadStatus() { try { this.status = await api('/api/status'); } catch (e) {} },
+    async loadStatus() {
+      try {
+        const prev = JSON.stringify(this.status.hidden_scanners || []);
+        this.status = await api('/api/status');
+        // Simulator ein/aus: Kacheln seines Scanners ein- bzw. ausblenden → Raster neu berechnen
+        if (JSON.stringify(this.status.hidden_scanners || []) !== prev) this.relayout();
+      } catch (e) {}
+    },
     async loadProfiles() { this.profiles = await api('/api/profiles'); },
     async loadTargets() { this.targets = await api('/api/targets'); },
     async loadJobs() {
@@ -424,6 +431,17 @@ function app() {
           setTimeout(() => { this.loadStatus(); this.loadSim(); }, 2500);
         }
       } catch (e) { this.toast(e.message, 'error'); await this.loadSim(); }
+      finally { this.simBusy = false; }
+    },
+    async simDeleteScanner() {
+      if (!confirm('Scanner „Simulator“ endgültig löschen? Seine Kacheln auf allen Übersichten und die Tastenbelegung gehen verloren. Jobs bleiben erhalten.')) return;
+      this.simBusy = true;
+      try {
+        this.sim = await api('/api/simulator/scanner', { method: 'DELETE' });
+        this.toast('Scanner „Simulator“ gelöscht');
+        await this.loadStatus(); await this.loadDashboard();
+      }
+      catch (e) { this.toast(e.message, 'error'); }
       finally { this.simBusy = false; }
     },
     async simPress(button) {
@@ -600,12 +618,17 @@ function app() {
         el.style.gridRow = `${p.top + 1} / span ${Math.max(1, p.h)}`;
       }
     },
+    // Kachel eines ausgeblendeten Scanners (Simulator aus) – bleibt gespeichert, wird nur nicht gezeigt
+    tileHidden(t) {
+      const sid = t.config && t.config.scanner_id;
+      return sid != null && (this.status.hidden_scanners || []).includes(+sid);
+    },
     layoutTiles() {
       // Nicht rechnen, solange die Übersicht ausgeblendet ist (anderer Bereich geöffnet) –
       // beim Zurückkehren wird neu berechnet
       if (!this._grid || !this._grid.offsetParent || !this._grid.clientWidth) return;
       const cols = this.gridCols();
-      this._pos = this.computeLayout(this.tiles, cols, this.measureTiles());
+      this._pos = this.computeLayout(this.tiles.filter(t => !this.tileHidden(t)), cols, this.measureTiles());
       this.applyLayout(this._pos);
     },
 

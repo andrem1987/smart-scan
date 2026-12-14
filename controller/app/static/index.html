@@ -189,7 +189,7 @@
       <div id="tileghost" class="tile-drop"></div>
       <template x-for="t in tiles" :key="t.id">
         <div class="tile" :data-id="t.id" :data-w="t.w" @pointerdown="startDrag($event, t)" x-effect="$el.style.setProperty('--acc', t.config.color || '')"
-             :class="{ acc: !!t.config.color && t.type !== 'scanprofile' && t.type !== 'integration', resizing: resizeId === t.id, hd: t.type === 'heading', sp: t.type === 'scanprofile', ig: t.type === 'integration' && !!(tileIntegProfile(t) && tileIntegration(t)), missing: t.type === 'scanprofile' && (!scannerById(t.config.scanner_id) || !profileById(t.config.profile_id)) }">
+             :class="{ gone: tileHidden(t), acc: !!t.config.color && t.type !== 'scanprofile' && t.type !== 'integration', resizing: resizeId === t.id, hd: t.type === 'heading', sp: t.type === 'scanprofile', ig: t.type === 'integration' && !!(tileIntegProfile(t) && tileIntegration(t)), missing: t.type === 'scanprofile' && (!scannerById(t.config.scanner_id) || !profileById(t.config.profile_id)) }">
           <template x-if="editMode"><span class="tile-grip" x-html="ic('grip')"></span></template>
           <template x-if="editMode && t.type !== 'heading'">
             <span class="tile-resize" @pointerdown.stop.prevent="startResize($event, t)" title="Breite ziehen"><span x-text="tileWidthLabel(t)"></span></span>
@@ -1013,6 +1013,10 @@
           <a class="btn ghost" x-show="sim.scanner_id" :href="'#scanners'"><span x-html="ic('scanner')" style="display:contents"></span>Scanner „Simulator“</a>
         </div>
         <p class="small muted" style="margin:8px 0 0">Die Scan-Taste startet das Profil, das am Scanner „Simulator“ der Taste zugeordnet ist. Auf der Übersicht kannst du wie gewohnt Scan-Kacheln für den Simulator anlegen.</p>
+      </div></template>
+      <template x-if="!sim.enabled && sim.scanner_id"><div class="sim-off">
+        <p class="small muted" style="margin:10px 0 8px">Agent und Scanner „Simulator“ sind ausgeblendet – samt Kacheln und Tastenbelegung. Beim Einschalten sind sie mit allen Einstellungen wieder da.</p>
+        <button type="button" class="btn ghost danger" :disabled="simBusy" @click="simDeleteScanner()"><span x-html="ic('trash')" style="display:contents"></span>Scanner „Simulator“ samt Kacheln löschen</button>
       </div></template>
           </div>
     </div></template>

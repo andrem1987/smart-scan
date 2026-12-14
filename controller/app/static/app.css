@@ -986,3 +986,4 @@ html.sheet-open, html.sheet-open body { overscroll-behavior: none; }
 @media (max-width: 600px) { .rv-pages { grid-template-columns: repeat(2, minmax(0, 1fr)); } .rv-actions .btn.primary { flex: 1 1 100%; order: -1; } .rv-actions .btn.ghost { flex: 1 1 0; padding-inline: 8px; } .rv-actions .spacer { display: none; } }
 .sim-body { padding: 4px 16px 16px; }
 .sim-body > .switch.first { margin-top: 0; }
+.tile.gone { display: none !important; }

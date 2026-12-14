@@ -400,7 +400,7 @@ Das funktioniert auch für Tastenscans – prüfen kann dann jeder, der den Job 
 
 ### Ohne Scanner testen: Scanner-Simulator
 
-*System* → **Scanner-Simulator** einschalten (nur Admins). Nach wenigen Sekunden gibt es den Agent und den Scanner „Simulator“; bei einer frischen Installation zusätzlich das Profil „Simulator-Test“ auf der Scan-Taste. Damit lassen sich Profile, Kacheln, Tastenscans, Prüfen vor dem Ablegen, Speicherziele und Integrationen durchspielen. Die **Testvorlage** bestimmt, welcher Stapel „im Einzug liegt“; **Scan-Taste drücken** löst einen Tastenscan aus. Abschalten stoppt den Simulator; Scanner und Jobs bleiben erhalten und lassen sich wie gewohnt löschen.
+*System* → **Scanner-Simulator** einschalten (nur Admins). Nach wenigen Sekunden gibt es den Agent und den Scanner „Simulator“; bei einer frischen Installation zusätzlich das Profil „Simulator-Test“ auf der Scan-Taste. Damit lassen sich Profile, Kacheln, Tastenscans, Prüfen vor dem Ablegen, Speicherziele und Integrationen durchspielen. Die **Testvorlage** bestimmt, welcher Stapel „im Einzug liegt“; **Scan-Taste drücken** löst einen Tastenscan aus. Abschalten stoppt den Simulator und blendet Agent und Scanner „Simulator“ samt Kacheln aus – Einstellungen, Tastenbelegung und Kacheln bleiben gespeichert und sind beim Wiedereinschalten zurück. Wer sie nicht mehr braucht, löscht bei ausgeschaltetem Simulator über **Scanner „Simulator“ samt Kacheln löschen** den Scanner, seine Kacheln auf allen Übersichten und seine Profil-Freigaben. Der Agent bleibt dabei nur ausgeblendet. Jobs bleiben in jedem Fall erhalten.
 
 ## Benutzer, Anmeldung und Integrationen
 
