@@ -85,14 +85,19 @@ class SimHandle:
 
 
 class SimBackend:
-    """Simuliert einen fi-6130 inkl. Tasten. Erzeugt Testseiten (Text vorn, gelochte leere Rückseite)."""
+    """Simuliert einen fi-6130 inkl. Tasten und liefert realistische Testseiten.
+
+    Die Testvorlage (Stapel) kommt aus ``settings()`` – im Controller-Simulator aus der Oberfläche,
+    sonst aus SIM_STACK/SIM_SHEETS. Seiten werden mit Pillow gezeichnet (kein OpenCV nötig)."""
     name = "sim"
 
-    def __init__(self):
+    def __init__(self, settings=None):
         self.lock = threading.Lock()
         self.pressed = None
         self.pressed_at = 0.0
         self.function = 1
+        self.settings = settings or (lambda: {"stack": os.environ.get("SIM_STACK", "gemischt"),
+                                              "sheets": int(os.environ.get("SIM_SHEETS", "3"))})
 
     def press(self, button: str, function: int | None):
         with self.lock:
@@ -122,44 +127,28 @@ class SimBackend:
         return SimHandle(self)
 
     def run_scan(self, worker, cmd, out_dir, job_id):
-        import cv2
-        import numpy as np
+        from . import simpages
         args = dict(zip(cmd, cmd[1:]))
         # Wie der echte Fujitsu-Treiber: ht-* nur im Halbton-Modus und nur mit Diffusions-Hardware aktiv
         for opt in ("--ht-type", "--ht-pattern"):
             if opt in cmd and (args.get("--mode") != "Halftone" or os.environ.get("SIM_HT_INACTIVE")):
                 return [], 1, f"scanimage: attempted to set inactive option {opt[2:]}\n"
-        dpi = int(args.get("--resolution", 300))
+        st = self.settings() or {}
+        dpi = int(float(args.get("--resolution", 300)))
         duplex = "Duplex" in args.get("--source", "")
-        color = args.get("--mode", "Gray")
-        sheets = int(os.environ.get("SIM_SHEETS", "3"))
-        w, h = int(210 / 25.4 * dpi), int(297 / 25.4 * dpi)
-        mm = dpi / 25.4
+        width = float(args.get("--page-width", 210))
+        height = float(args.get("--page-height", 307))
+        auto_len = "--ald=yes" in cmd
+        ext = "tif" if "--format=tiff" in cmd else "png"
         idx = 0
-        for sheet in range(1, sheets + 1):
-            sides = ["front", "back"] if duplex else ["front"]
-            for side in sides:
+        for sheet in simpages.stack(st.get("stack") or "gemischt", int(st.get("sheets") or 3)):
+            for side, draw in (("front", sheet[0]), ("back", sheet[1])):
+                if side == "back" and not duplex:
+                    continue
                 idx += 1
-                img = np.full((h, w), 245 if color != "Lineart" else 255, np.uint8)
-                if side == "front":
-                    for i in range(30):
-                        cv2.putText(img, f"Seite {sheet} - Zeile {i + 1}: Lorem ipsum dolor sit amet",
-                                    (int(25 * mm), int((30 + i * 8) * mm)), cv2.FONT_HERSHEY_SIMPLEX,
-                                    dpi / 220, 20, max(1, dpi // 120), cv2.LINE_AA)
-                    x = int(12 * mm)
-                else:
-                    x = w - int(12 * mm)
-                    if sheet == 2:  # eine Rückseite mit Notiz
-                        cv2.putText(img, "Notiz: bitte bezahlen", (int(60 * mm), int(200 * mm)),
-                                    cv2.FONT_HERSHEY_SCRIPT_SIMPLEX, dpi / 150, 30, max(1, dpi // 100), cv2.LINE_AA)
-                for y in (h // 2 - int(40 * mm), h // 2 + int(40 * mm)):
-                    cv2.circle(img, (x, y), int(3 * mm), 0 if color == "Lineart" else 255, -1)
-                noise = np.random.default_rng(idx).random((h, w)) < 0.0005
-                img[noise] = 60
-                if color == "Color":
-                    img = cv2.cvtColor(img, cv2.COLOR_GRAY2BGR)
-                ext = "tif" if "--format=tiff" in cmd else "png"
-                cv2.imwrite(os.path.join(out_dir, f"page_{idx:04d}.{ext}"), img)
+                img = simpages.render(draw, dpi=dpi, width_mm=width, height_mm=height, auto_length=auto_len,
+                                      mode=args.get("--mode", "Gray"), seed=idx, side=side)
+                img.save(os.path.join(out_dir, f"page_{idx:04d}.{ext}"), dpi=(dpi, dpi))
                 worker._report(job_id, "scanning", f"{idx} Seiten gescannt", pages=idx)
-                time.sleep(0.3 + random.random() * 0.3)
+                time.sleep(0.15 + random.random() * 0.2)
         return idx, 7, "scanimage: sane_start: Document feeder out of documents\n"

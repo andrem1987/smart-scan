@@ -39,6 +39,8 @@ async def lifespan(app: FastAPI):
         bootstrap(s)               # erster Start: Admin aus ADMIN_USER/ADMIN_PASSWORD
         from .services import backfill_stats
         backfill_stats(s)          # Statistik: vorhandene Jobs einmalig übernehmen   # letztes Ergebnis des Performance-Tests wieder anzeigen
+    from . import simulator
+    simulator.boot()               # eingebauter Scanner-Simulator, falls eingeschaltet
     print(f"[smart-scan] Controller bereit. Admin-Benutzer: {config.ADMIN_USER}", flush=True)
     yield
 

@@ -398,6 +398,10 @@ Im Profil-Wizard unter *OCR & Formate* → *Ablauf* → **Vor dem Ablegen prüfe
 
 Das funktioniert auch für Tastenscans – prüfen kann dann jeder, der den Job sieht.
 
+### Ohne Scanner testen: Scanner-Simulator
+
+*System* → **Scanner-Simulator** einschalten (nur Admins). Nach wenigen Sekunden gibt es den Agent und den Scanner „Simulator“; bei einer frischen Installation zusätzlich das Profil „Simulator-Test“ auf der Scan-Taste. Damit lassen sich Profile, Kacheln, Tastenscans, Prüfen vor dem Ablegen, Speicherziele und Integrationen durchspielen. Die **Testvorlage** bestimmt, welcher Stapel „im Einzug liegt“; **Scan-Taste drücken** löst einen Tastenscan aus. Abschalten stoppt den Simulator; Scanner und Jobs bleiben erhalten und lassen sich wie gewohnt löschen.
+
 ## Benutzer, Anmeldung und Integrationen
 
 ### Benutzer und Rollen

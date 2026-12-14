@@ -242,7 +242,7 @@ function app() {
     sw: null, pw: null, tf: null,   // Wizards: Scanner, Profil, Speicherziel
     es: null,
     // Dashboard
-    swipeOpen: null, rv: null, wkDrag: null, logView: null, bench: null, collapsed: {}, presetsOpen: false, busyPreset: null, exp: null, imp: null,
+    swipeOpen: null, rv: null, sim: null, simBusy: false, wkDrag: null, logView: null, bench: null, collapsed: {}, presetsOpen: false, busyPreset: null, exp: null, imp: null,
     tiles: [], editMode: false, resizeId: null, _pos: {}, tilesBackup: null, at: null, _drag: null, _grid: null, _scheduleLayout: null,
     TILE_TYPES: [
       { type: 'scanprofile', label: 'Scanprofil (1-Klick-Scan)', desc: 'Startet ein Profil auf einem bestimmten Scanner mit einem Klick.', w: 1 },
@@ -384,7 +384,7 @@ function app() {
       if (r === 'integration' && arg) this.openIntegration(+arg);
       if (r === 'account') this.loadAccount();
       if (r === 'admin') this.loadAdmin();
-      if (r === 'system') { api('/api/setup-info').then(s => this.setup = s); api('/api/stats').then(s => this.stats = s); }
+      if (r === 'system') { api('/api/setup-info').then(s => this.setup = s); api('/api/stats').then(s => this.stats = s); this.loadSim(); }
       if (r === 'dashboard') { api('/api/stats').then(s => this.stats = s); this.$nextTick(() => this.relayout()); this.refreshIntegrations(); }
     },
     // Übersicht geöffnet: Integrationen abgleichen, wenn der letzte Abgleich älter als 5 Minuten ist
@@ -411,6 +411,23 @@ function app() {
         else this.rv = null;
       }
       catch (e) { if (!silent) this.toast(e.message, 'error'); }
+    },
+
+    // ---------------------------------------- Eingebauter Scanner-Simulator
+    async loadSim() { try { this.sim = await api('/api/simulator'); } catch (e) { this.sim = null; } },
+    async saveSim(patch) {
+      this.simBusy = true;
+      try {
+        this.sim = await api('/api/simulator', { method: 'PUT', body: patch });
+        if ('enabled' in patch) {
+          this.toast(patch.enabled ? 'Simulator gestartet – Scanner „Simulator“ ist gleich bereit' : 'Simulator gestoppt');
+          setTimeout(() => { this.loadStatus(); this.loadSim(); }, 2500);
+        }
+      } catch (e) { this.toast(e.message, 'error'); await this.loadSim(); }
+      finally { this.simBusy = false; }
+    },
+    async simPress(button) {
+      await this.run(() => api(`/api/agents/${encodeURIComponent(this.sim.agent_id)}/simulate-button`, { method: 'POST', body: { button } }), 'Taste gedrückt – Scan startet');
     },
 
     // ---------------------------------------- Prüfen vor dem Ablegen (Editor)

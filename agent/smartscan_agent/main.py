@@ -6,7 +6,6 @@ import logging
 import os
 import socket
 import threading
-import time
 from datetime import datetime, timezone
 
 from smartscan_common import VERSION
@@ -22,27 +21,35 @@ log = logging.getLogger("smartscan.agent")
 
 
 class Agent:
-    def __init__(self):
+    def __init__(self, env: dict | None = None, backend=None):
+        """env: Einstellungen statt Umgebungsvariablen (eingebauter Simulator im Controller);
+        backend: fertiges Backend statt SANE/Simulator nach SMARTSCAN_SIMULATE."""
+        env = os.environ if env is None else env
         self.version = VERSION
-        self.name = os.environ.get("AGENT_NAME") or socket.gethostname()
-        spool_dir = os.environ.get("SPOOL_DIR", "/spool")
+        self.stopped = threading.Event()
+        self.name = env.get("AGENT_NAME") or socket.gethostname()
+        spool_dir = env.get("SPOOL_DIR", "/spool")
         # Stabile, eindeutige Kennung – auch wenn mehrere Pis denselben Hostnamen
         # (z. B. „raspberrypi“) oder AGENT_NAME haben. Wird im Spool-Volume gespeichert.
-        self.agent_id = os.environ.get("AGENT_ID") or self._persistent_id(spool_dir)
+        self.agent_id = env.get("AGENT_ID") or self._persistent_id(spool_dir)
         self.node_id = f"agent:{self.agent_id}"
-        self.client = ControllerClient(os.environ.get("CONTROLLER_URL", "http://controller:8080"),
-                                       os.environ["NODE_TOKEN"], self.node_id, timeout=20)
-        logging.getLogger().addHandler(LogShipper(self.client))   # Log unter System → Agents
+        self.client = ControllerClient(env.get("CONTROLLER_URL", "http://controller:8080"),
+                                       env["NODE_TOKEN"], self.node_id, timeout=20)
+        if env is os.environ:
+            logging.getLogger().addHandler(LogShipper(self.client))   # Log unter System → Agents
         self.spool = Spool(spool_dir, self.client)
-        self.button_interval = float(os.environ.get("BUTTON_POLL_INTERVAL", "0.25"))
+        self.spool.stopped = self.stopped
+        self.button_interval = float(env.get("BUTTON_POLL_INTERVAL", "0.25"))
         # png: kleiner Upload, braucht CPU zum Komprimieren; tiff: unkomprimiert, ideal für schwache Pis (Pi 2/Zero 2)
-        self.scan_format = "tiff" if os.environ.get("SCAN_FORMAT", "png").lower() in ("tif", "tiff") else "png"
-        self.poll_interval = float(os.environ.get("POLL_INTERVAL", "2"))
-        self.discovery_interval = float(os.environ.get("DISCOVERY_INTERVAL", "20"))
+        self.scan_format = "tiff" if env.get("SCAN_FORMAT", "png").lower() in ("tif", "tiff") else "png"
+        self.poll_interval = float(env.get("POLL_INTERVAL", "2"))
+        self.discovery_interval = float(env.get("DISCOVERY_INTERVAL", "20"))
         # So lange nach einem Verbindungsabbruch „wird geprüft“ statt „Fehler“ (Erkennung dauert einige Sekunden)
-        self.error_grace = float(os.environ.get("ERROR_GRACE", "30"))
-        self.ignore = [x.strip() for x in os.environ.get("IGNORE_DEVICES", "").split(",") if x.strip()]
-        if os.environ.get("SMARTSCAN_SIMULATE", "").lower() in ("1", "true", "yes"):
+        self.error_grace = float(env.get("ERROR_GRACE", "30"))
+        self.ignore = [x.strip() for x in env.get("IGNORE_DEVICES", "").split(",") if x.strip()]
+        if backend is not None:
+            self.backend = backend
+        elif env.get("SMARTSCAN_SIMULATE", "").lower() in ("1", "true", "yes"):
             from .backends import SimBackend
             self.backend = SimBackend()
         else:
@@ -73,7 +80,7 @@ class Agent:
 
     # ------------------------------------------------------------ Geräte
     def discovery_loop(self):
-        while True:
+        while not self.stopped.is_set():
             try:
                 found = [d for d in self.backend.list_devices()
                          if not any(d["name"].startswith(p) for p in self.ignore)]
@@ -141,7 +148,7 @@ class Agent:
 
     # --------------------------------------------------------- Hauptloop
     def poll_loop(self):
-        while True:
+        while not self.stopped.is_set():
             try:
                 r = self.client.post_json("/api/agent/poll", {
                     "name": self.name, "version": self.version, "hostname": socket.gethostname(),
@@ -159,7 +166,7 @@ class Agent:
             except Exception as exc:  # noqa: BLE001
                 # Verbindungsprobleme meldet client.watch (einmal, dann nur alle 5 min) – sonst Warnung
                 (log.debug if self.client.offline else log.warning)("Abfrage beim Controller fehlgeschlagen: %s", exc)
-            time.sleep(max(self.poll_interval, 5) if self.client.offline else self.poll_interval)
+            self.stopped.wait(max(self.poll_interval, 5) if self.client.offline else self.poll_interval)
 
     def handle(self, cmd: dict):
         t = cmd.get("type")
@@ -186,6 +193,14 @@ class Agent:
                                                              "error": "Gerät nicht gefunden"})
         elif t == "sim_button" and hasattr(self.backend, "press"):
             self.backend.press(cmd.get("button", "scan"), cmd.get("function"))
+
+    def stop(self):
+        """Beenden (eingebauter Simulator abgeschaltet): Schleifen und Geräte-Threads laufen aus."""
+        self.stopped.set()
+        self.discover_now.set()
+        self.spool.wake.set()
+        for w in self.devices.values():
+            w.stop = True
 
     def run(self):
         if self.backend.name == "sane":

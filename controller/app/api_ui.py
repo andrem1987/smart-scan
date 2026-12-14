@@ -5,7 +5,7 @@ import os
 import shutil
 from datetime import datetime, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy import func, select, true
@@ -257,6 +257,59 @@ def describe(agent_id: str, body: DescribeIn):
     return {"ok": True}
 
 
+class SimulatorIn(BaseModel):
+    enabled: bool | None = None
+    stack: str | None = None
+    sheets: int | None = None
+
+
+@router.get("/simulator", dependencies=ADMIN)
+def get_simulator(s: Session = Depends(db.get_session)):
+    from . import simulator
+    ok, why = simulator.available()
+    data = simulator.load(s)
+    stacks = {}
+    if ok:
+        from smartscan_agent.simpages import STACKS
+        stacks = STACKS
+    sc = s.query(Scanner).filter_by(agent_id=simulator.NODE_ID).first()
+    return {**data, "running": simulator.running(), "available": ok, "reason": why, "stacks": stacks,
+            "agent_id": simulator.NODE_ID, "scanner_id": sc.id if sc else None}
+
+
+@router.put("/simulator", dependencies=ADMIN)
+def put_simulator(body: SimulatorIn, request: Request, s: Session = Depends(db.get_session)):
+    from . import simulator
+    ok, why = simulator.available()
+    if body.enabled and not ok:
+        raise HTTPException(400, f"Simulator nicht verfügbar: {why}")
+    patch = {k: v for k, v in body.model_dump().items() if v is not None}
+    if "sheets" in patch:
+        patch["sheets"] = max(1, min(200, int(patch["sheets"])))
+    if body.enabled:
+        server = request.scope.get("server") or ("127.0.0.1", 8080)
+        patch["port"] = int(server[1] or 8080)   # eigener Port – der Simulator spricht den Controller direkt an
+    data = simulator.save(s, patch)
+    if body.enabled is True:
+        simulator.start(data["port"])
+        first = s.query(Profile).filter(Profile.kind != "integration").order_by(Profile.id).first()
+        if not first:   # frische Installation: ein Testprofil, damit sofort gescannt werden kann
+            from .profiles import normalize
+            first = Profile(name="Simulator-Test", description="Vom Scanner-Simulator angelegt – frei änderbar",
+                            settings=normalize({"scan": {"color": "auto", "duplex": "auto"},
+                                                "output": {"filename": "{date}_{time}_{n}"}}))
+            s.add(first)
+            s.flush()
+        sc = simulator.ensure_scanner(s, first.id)
+        if not sc.buttons:   # Scan-Taste → Profil, damit auch Tastenscans getestet werden können
+            sc.buttons = [{"button": "scan", "function": None, "profile_id": sc.default_profile_id or first.id}]
+            db.bump_config_version(s)
+            s.commit()
+    elif body.enabled is False:
+        simulator.stop()
+    return get_simulator(s)
+
+
 class SimButtonIn(BaseModel):
     button: str = "scan"
     function: int | None = None
@@ -264,7 +317,7 @@ class SimButtonIn(BaseModel):
 
 @router.post("/agents/{agent_id:path}/simulate-button", dependencies=ADMIN)
 def simulate_button(agent_id: str, body: SimButtonIn):
-    """Nur wirksam, wenn der Agent mit SMARTSCAN_SIMULATE=1 läuft."""
+    """Nur wirksam beim Simulator (eingebaut oder Agent mit SMARTSCAN_SIMULATE=1)."""
     push_command(agent_id, {"type": "sim_button", "button": body.button, "function": body.function})
     return {"ok": True}
 

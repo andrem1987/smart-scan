@@ -110,21 +110,25 @@ Formatangaben wie in Python: `{title:.30}` kürzt auf 30 Zeichen, `{seq:05d}` f�
 
 ## Ohne Scanner ausprobieren
 
-```bash
-docker compose build --build-arg WITH_SIMULATOR=true agent
-SMARTSCAN_SIMULATE=1 docker compose up -d
-```
+Unter **System → Scanner-Simulator** lässt sich ein simulierter Fujitsu fi-6130 einschalten – er läuft direkt im Controller, ein Agent-Container ist nicht nötig. Er erscheint als Agent und Scanner „Simulator“ (mit Scan-Taste, bei frischer Installation samt Testprofil) und liefert realistische Testseiten: leicht schief eingezogen, mit Lochung, Rauschen und Zugabe-Streifen. Verarbeitet wird ganz normal von den Processoren.
 
-Der Simulator meldet einen „fi-6130 (Simulator)“ mit Scan- und Send-to-Taste und liefert Testseiten (Text vorne, gelochte leere Rückseiten, eine Rückseite mit Notiz). Im Scanner-Wizard gibt es dann Knöpfe zum Auslösen der Tasten.
+| Testvorlage | Inhalt |
+|---|---|
+| Gemischter Stapel | Brief mit Farblogo und blauer Unterschrift, Rechnung mit grauer Tabelle, Seite auf dem Kopf, Fotoseite; Rückseiten leer bzw. mit Notiz |
+| Zwei Dokumente mit leerem Trennblatt | zum Testen von „Stapel aufteilen“ |
+| Nur Textseiten | Anzahl einstellbar (1–200), z. B. für Leistungstests |
+| Leeres Blatt | Leerseitenerkennung |
+
+Ein Agent mit `SMARTSCAN_SIMULATE=1` meldet statt echter Scanner denselben Simulator (z. B. um den Agent selbst zu testen).
 
 ## Entwicklung
 
 ```bash
 # Controller
-cd controller && pip install -r requirements.txt && DATA_DIR=/tmp/ss ADMIN_PASSWORD=test NODE_TOKEN=dev PYTHONPATH=../common uvicorn app.main:app --reload --port 8080
+cd controller && pip install -r requirements.txt && DATA_DIR=/tmp/ss ADMIN_PASSWORD=test NODE_TOKEN=dev PYTHONPATH=../common:../agent uvicorn app.main:app --reload --port 8080
 # Processor
 cd processor && pip install -r requirements.txt && CONTROLLER_URL=http://localhost:8080 NODE_TOKEN=dev WORK_DIR=/tmp/work PYTHONPATH=../common:. python -m smartscan_processor.main
-# Agent (Simulator)
+# Agent mit Simulator statt SANE (alternativ: System → Scanner-Simulator im Controller)
 cd agent && CONTROLLER_URL=http://localhost:8080 NODE_TOKEN=dev SPOOL_DIR=/tmp/spool SMARTSCAN_SIMULATE=1 PYTHONPATH=../common:. python -m smartscan_agent.main
 # Tests
 PYTHONPATH=processor pytest tests/

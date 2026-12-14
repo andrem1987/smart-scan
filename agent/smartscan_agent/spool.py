@@ -54,7 +54,7 @@ class Spool:
 
     # Uploader -------------------------------------------------------------
     def loop(self):
-        while True:
+        while not (getattr(self, "stopped", None) and self.stopped.is_set()):
             self.wake.wait(timeout=10)
             self.wake.clear()
             jobs_root = os.path.join(self.root, "jobs")
