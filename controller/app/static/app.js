@@ -290,6 +290,13 @@ function app() {
       } catch (e) { this.login.error = e.message; }
       this.login.busy = false;
     },
+    async logout() {
+      this.userMenu = false;
+      try { await api('/api/logout', { method: 'POST' }); } catch (e) {}
+      if (this.es) { this.es.close(); this.es = null; }
+      // Neu laden: kein Zustand des abgemeldeten Benutzers bleibt im Speicher (Jobs, Integrationen, Dashboard)
+      location.replace(location.pathname);
+    },
     loginBack() { this.login.step = 'password'; this.login.ticket = ''; this.login.code = ''; this.login.error = ''; },
     async enterApp() {
       this.me = await api('/api/me'); this.loggedIn = true; this.login.password = ''; this.loginBack();
