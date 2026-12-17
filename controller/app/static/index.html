@@ -1766,8 +1766,7 @@
         <label class="switch first"><span><b>Gerade ausrichten</b><small>Schief eingezogene Seiten korrigieren (bis ±20°)</small></span><input type="checkbox" x-model="pw.data.settings.processing.deskew"></label>
         <label class="switch"><span><b>Automatisch drehen</b><small>Auf dem Kopf stehende oder quer liegende Seiten</small></span><input type="checkbox" x-model="pw.data.settings.processing.rotate"></label>
         <div class="grp">Aufräumen</div>
-        <label class="switch first"><span><b>Lochungen entfernen</b><small>Abheftlöcher (2-/4-fach, auch doppelt gelocht) mit Papier auffüllen, Linien laufen weiter</small></span><input type="checkbox" x-model="pw.data.settings.processing.holes"></label>
-        <label class="switch"><span><b>Ränder bereinigen</b><small>Scannerhintergrund hinter dem Blattende und an schrägen Kanten entfernen</small></span><input type="checkbox" x-model="pw.data.settings.processing.edges"></label>
+        <label class="switch first"><span><b>Ränder bereinigen</b><small>Scannerhintergrund hinter dem Blattende und an schrägen Kanten entfernen</small></span><input type="checkbox" x-model="pw.data.settings.processing.edges"></label>
         <label class="switch"><span><b>Bild säubern (unpaper)</b><small>Zusätzliche Bereinigung vor der OCR – verändert den Bildinhalt</small></span><input type="checkbox" x-model="pw.data.settings.processing.clean"></label>
         <template x-if="['color', 'gray', 'auto'].includes(pw.data.settings.scan.color)"><div>
           <div class="grp">Farbe &amp; Hintergrund</div>

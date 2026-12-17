@@ -20,7 +20,6 @@ from smartscan_common.client import ControllerClient
 from smartscan_common.logship import job_context
 
 from . import colormode, deskew
-from .holes import remove_holes
 from .blank import ALGO_VERSION, BlankParams, analyze, ocr_has_text
 
 log = logging.getLogger("smartscan.pipeline")
@@ -180,9 +179,6 @@ class Pipeline:
                      for i, p in enumerate(doc, start=1) if p.get("skew", {}).get("applied")]
             if skews:
                 self.progress("pdf", 100 * (n - 1) / len(docs), "Gerade ausgerichtet – " + ", ".join(skews))
-            holes = sum(p.get("holes_removed", 0) for p in doc)
-            if holes:
-                self.progress("pdf", 100 * (n - 1) / len(docs), f"{holes} Lochung{'en' if holes != 1 else ''} entfernt")
             raw_pdf = os.path.join(self.work, f"doc{n}_raw.pdf")
             with open(raw_pdf, "wb") as fh:
                 fh.write(img2pdf.convert(imgs, layout_fun=img2pdf.default_layout_fun))
@@ -351,12 +347,6 @@ class Pipeline:
         edge = {}
         if proc.get("edges", True):
             img = clean_edges(img, dpi, edge)   # Scannerhintergrund hinter dem Blattende / an den Seitenkanten entfernen
-        if proc.get("holes", True):
-            img, found = remove_holes(img, dpi)
-            if found:
-                p["holes_removed"] = len(found)
-                log.info("Job %s, Seite %s: %d Lochung(en) entfernt %s", self.jid[:8], p["index"], len(found),
-                         [(h["edge_mm"], h["circles"]) for h in found])
         if img.ndim == 3 and color in ("color", "auto") and proc.get("white_balance", True):
             img, paper_rgb = white_balance(img)
             if paper_rgb:

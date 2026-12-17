@@ -53,7 +53,6 @@ DEFAULT_SETTINGS = {
         "ocr": True,
         "languages": "deu+eng",
         "edges": True,
-        "holes": True,              # Lochungen (2-/4-fach, doppelt gelocht) entfernen
         "white_balance": True,
         "background": "normal",     # Hintergrund aufhellen / Durchscheinen ausblenden: aus | leicht | normal | stark      # Farbstich (z. B. blau) bei Farbscans automatisch entfernen              # Scannerhintergrund an den Blatträndern entfernen
         "deskew": True,
@@ -97,6 +96,7 @@ def normalize(settings: dict) -> dict:
     sc["extra_length_mm"] = max(0.0, min(50.0, float(sc.get("extra_length_mm") if sc.get("extra_length_mm") not in (None, "") else 10)))
     sc["auto_length"] = bool(sc.get("auto_length", True))
     sc["fit_format"] = bool(sc.get("fit_format", True))
+    s["processing"].pop("holes", None)   # „Lochungen entfernen“ gibt es nicht mehr (zu viele Fehltreffer)
     if s["processing"].get("compression") not in ("normal", "klein", "minimal"):
         s["processing"]["compression"] = "normal"
     s["processing"]["auto_gray"] = bool(s["processing"].get("auto_gray", True))

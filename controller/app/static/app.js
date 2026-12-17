@@ -1954,7 +1954,7 @@ function app() {
         { title: 'Grunddaten', desc: 'Name, optionale Vorlage und für welche Scanner das Profil gilt.' },
         { title: 'Scannen', desc: 'Was der Scanner liefert: Farbe, Seiten, Auflösung und Format.' },
         { title: 'Leerseiten & Stapel', short: 'Leerseiten', desc: 'Leere Rückseiten entfernen und Stapel in mehrere Dokumente aufteilen.' },
-        { title: 'Bild verbessern', short: 'Bild', desc: 'Ausrichten, Lochungen und Ränder entfernen, Farbe und Hintergrund.' },
+        { title: 'Bild verbessern', short: 'Bild', desc: 'Ausrichten, Ränder entfernen, Farbe und Hintergrund.' },
         { title: 'OCR & Formate', short: 'Formate', desc: 'Texterkennung und welche Dateien erzeugt werden.' },
         { title: 'Dateiname', desc: 'Wie die Dateien heißen – mit Variablen wie Datum oder erster Textzeile.' },
         this.pw && this.pw.data.kind === 'integration'
@@ -1978,7 +1978,7 @@ function app() {
     },
     pwReview() {
       const s = this.pw.data.settings, pr = s.processing;
-      const img = [pr.deskew && 'ausrichten', pr.rotate && 'drehen', pr.holes && 'Lochungen entfernen', pr.edges && 'Ränder',
+      const img = [pr.deskew && 'ausrichten', pr.rotate && 'drehen', pr.edges && 'Ränder',
         pr.clean && 'unpaper', ['color', 'auto'].includes(s.scan.color) && pr.white_balance && 'Weißabgleich',
         ['color', 'gray', 'auto'].includes(s.scan.color) && pr.background !== 'aus' && `Hintergrund ${pr.background}`].filter(Boolean);
       return [

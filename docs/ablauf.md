@@ -66,12 +66,11 @@ Jede Seite durchläuft diese Kette, jeder Schritt abhängig vom Profil:
 | # | Schritt | Wirkung |
 |---|---|---|
 | 1 | Ränder bereinigen | Scannerhintergrund hinter dem Blattende und an schrägen Kanten entfernen |
-| 2 | Lochungen entfernen | 2-/4-fach, auch doppelt gelocht; Linien laufen weiter |
-| 3 | Weißabgleich | Farbstich entfernen (nur Farbe) |
-| 4 | Hintergrund aufhellen | Papier reinweiß, Durchscheinen ausblenden (Farbe, Graustufen) |
-| 5 | Gerade ausrichten | Schräglage bis ±20°, an den Textzeilen gemessen |
-| 6 | Auf Format bringen | Zugabe wieder entfernen, exakt A4 usw. |
-| 7 | S/W-Umwandlung | nur Modus „Schwarz/Weiß“: aus dem Graustufen-Scan |
+| 2 | Weißabgleich | Farbstich entfernen (nur Farbe) |
+| 3 | Hintergrund aufhellen | Papier reinweiß, Durchscheinen ausblenden (Farbe, Graustufen) |
+| 4 | Gerade ausrichten | Schräglage bis ±20°, an den Textzeilen gemessen |
+| 5 | Auf Format bringen | Zugabe wieder entfernen, exakt A4 usw. |
+| 6 | S/W-Umwandlung | nur Modus „Schwarz/Weiß“: aus dem Graustufen-Scan |
 
 Danach wird das PDF erzeugt. `ocrmypdf` dreht quer liegende oder auf dem Kopf stehende Seiten, legt die Textebene an und erzeugt PDF/A. Zum Schluss entstehen die weiteren Formate (TIFF, JPG/PNG, TXT), und Dateiname sowie Unterordner je Speicherziel werden aus den Vorlagen berechnet, z. B. `{date}_{title:.50}` – hier ist die erste Textzeile bekannt.
 
