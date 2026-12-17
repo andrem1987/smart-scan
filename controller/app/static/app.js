@@ -477,7 +477,8 @@ function app() {
           // Anzeige = von Hand gedreht + automatisch von der OCR gedreht
           rotate: ((p.rotate || 0) + (auto[p.index] || 0)) % 360,
           keep: p.override === 'remove' ? false : (p.override === 'keep' ? true : !(p.analysis && p.analysis.keep === false)),
-          autoRemoved: !!(p.analysis && p.analysis.keep === false),
+          // Erkennung selbst hielt die Seite für leer (unabhängig davon, ob sie von Hand entfernt wurde)
+          detectedBlank: !!(p.analysis && p.analysis.analysed && p.analysis.blank),
           split: explicit ? !!p.split_before : firstOfDoc.has(p.index),
         })),
       };
@@ -571,7 +572,7 @@ function app() {
       const r = this.rv;
       const pages = r.items.map((it, i) => ({
         index: it.index, rotate: it.rotate, position: i, split_before: it.keep ? it.split : false,
-        override: it.keep ? (it.autoRemoved ? 'keep' : null) : 'remove',
+        override: it.keep ? (it.detectedBlank ? 'keep' : null) : 'remove',
       }));
       await api(`/api/jobs/${r.jobId}/layout`, { method: 'PUT', body: { pages } });
       r.dirty = false;

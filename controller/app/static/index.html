@@ -467,13 +467,13 @@
               <button type="button" class="rv-removed-head" @click="rv.showRemoved = !rv.showRemoved" :aria-expanded="rv.showRemoved">
                 <span class="chev" :class="{ open: rv.showRemoved }" x-html="ic('chevronDown')"></span>
                 <span x-text="'Entfernte Seiten (' + rvRemoved().length + ')'"></span>
-                <small class="muted" x-text="rvRemoved().some(it => it.autoRemoved) ? 'u. a. als leer erkannt' : ''"></small>
+                <small class="muted" x-text="rvRemoved().some(it => it.detectedBlank) ? 'u. a. als leer erkannt' : ''"></small>
               </button>
               <div class="rv-removed-list" x-show="rv.showRemoved">
                 <template x-for="it in rvRemoved()" :key="it.index">
                   <div class="rv-rm">
                     <div class="rv-rm-thumb"><img x-show="it.has_thumb" loading="lazy" alt="" :src="`/api/jobs/${job.id}/pages/${it.index}/thumb`" :style="rvThumbStyle(it)"></div>
-                    <div class="rv-rm-t"><b x-text="'S. ' + it.index"></b><small class="muted" x-text="it.autoRemoved ? 'als leer erkannt' : 'entfernt'"></small></div>
+                    <div class="rv-rm-t"><b x-text="'S. ' + it.index"></b><small class="muted" x-text="it.detectedBlank ? 'als leer erkannt' : 'von Hand entfernt'"></small></div>
                     <button type="button" class="btn small" @click="rvRestore(it)"><span x-html="ic('undo')" style="display:contents"></span>Wieder aufnehmen</button>
                   </div>
                 </template>
