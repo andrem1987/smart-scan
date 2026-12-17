@@ -64,6 +64,7 @@ const ICONS = {
   refresh: 'M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7', doc: 'M7 3h7l5 5v13H7zM14 3v5h5', power: 'M12 3v8M6.3 7.5a8 8 0 1 0 11.4 0',
   undo: 'M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3',
   rotL: 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5', rotR: 'M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5',
+  grip: 'M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01',
   scissors: 'M6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12', layout: 'M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z',
   bolt: 'M13 2 4 14h7l-1 8 9-12h-7z', bug: 'M8 9h8v6a4 4 0 0 1-8 0zM12 9V6M9 5l1.5 1.5M15 5l-1.5 1.5M4 12h4M16 12h4M5 18l3-1.5M19 18l-3-1.5',
   key: 'M14 10a4 4 0 1 1-1.2-2.8L21 15v3h-3v-2h-2v-2h-2z', server: 'M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01',
@@ -242,7 +243,7 @@ function app() {
     sw: null, pw: null, tf: null,   // Wizards: Scanner, Profil, Speicherziel
     es: null,
     // Dashboard
-    swipeOpen: null, rv: null, sim: null, simBusy: false, wkDrag: null, logView: null, bench: null, collapsed: {}, presetsOpen: false, busyPreset: null, exp: null, imp: null,
+    swipeOpen: null, rv: null, rvDrag: null, rvJustDragged: false, sim: null, simBusy: false, wkDrag: null, logView: null, bench: null, collapsed: {}, presetsOpen: false, busyPreset: null, exp: null, imp: null,
     tiles: [], editMode: false, resizeId: null, _pos: {}, tilesBackup: null, at: null, _drag: null, _grid: null, _scheduleLayout: null,
     TILE_TYPES: [
       { type: 'scanprofile', label: 'Scanprofil (1-Klick-Scan)', desc: 'Startet ein Profil auf einem bestimmten Scanner mit einem Klick.', w: 1 },
@@ -466,7 +467,7 @@ function app() {
       const explicit = j.pages.some(p => p.position != null || p.split_before != null);
       const pages = [...j.pages].sort((a, b) => ((a.position ?? a.index) - (b.position ?? b.index)) || a.index - b.index);
       this.rv = {
-        jobId: j.id, dirty: false, busy: false,
+        jobId: j.id, dirty: false, busy: false, showRemoved: false,
         items: pages.map(p => ({
           index: p.index, side: p.side, has_thumb: p.has_thumb,
           // Anzeige = von Hand gedreht + automatisch von der OCR gedreht
@@ -477,28 +478,89 @@ function app() {
         })),
       };
     },
-    rvDocs() {   // behaltene Seiten in Dokumente gruppiert (für die Kopfzeilen)
-      const out = []; let cur = null, pending = false;
+    // Ansicht: Dokument-Kopfzeilen (ganze Zeile) und die behaltenen Seiten
+    rvView() {
+      const out = []; let no = 0, cur = null, pending = false;
       for (const it of this.rv.items) {
         pending = pending || it.split;
         if (!it.keep) continue;
-        if (!cur || pending) { cur = []; out.push(cur); }
-        pending = false; cur.push(it);
+        if (!cur || pending) { no++; cur = { type: 'doc', key: 'd' + no, no, len: 0 }; out.push(cur); }
+        out.push({ type: 'page', key: 'p' + it.index, it, first: no === 1 && cur.len === 0 });
+        cur.len++; pending = false;
       }
       return out;
     },
-    rvDocNo(it) { const d = this.rvDocs(); const k = d.findIndex(x => x[0] === it); return k >= 0 ? k + 1 : 0; },
-    rvDocLen(no) { return (this.rvDocs()[no - 1] || []).length; },
-    rvIsFirstKept(it) { return this.rv.items.find(x => x.keep) === it; },
+    rvRemoved() { return this.rv.items.filter(it => !it.keep); },
     rvChange() { this.rv.dirty = true; },
     rvRotate(it, d) { it.rotate = (it.rotate + d + 360) % 360; this.rvChange(); },
     rvToggleKeep(it) { it.keep = !it.keep; this.rvChange(); },
+    rvRestore(it) { it.keep = true; it.split = false; this.rvChange(); },
     rvToggleSplit(it) { it.split = !it.split; this.rvChange(); },
-    rvMove(it, d) {
-      const a = this.rv.items, i = a.indexOf(it), j = i + d;
-      if (j < 0 || j >= a.length) return;
-      [a[i], a[j]] = [a[j], a[i]];
-      this.rvChange();
+    // Drag & Drop (Maus sofort, Touch nach kurzem Halten) – Dokumentgrenzen bleiben an ihrer Stelle
+    rvDragStart(ev, it) {
+      if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+      const st = { it, x0: ev.clientX, y0: ev.clientY, started: false, touch: ev.pointerType !== 'mouse', el: ev.currentTarget };
+      const begin = () => {
+        if (st.started) return;
+        st.started = true;
+        const kept = this.rv.items.filter(x => x.keep);
+        st.bounds = kept.map((x, i) => i > 0 && x.split);     // Grenzen nach Position merken
+        this.rvDrag = { index: it.index };
+        const r = st.el.getBoundingClientRect();
+        st.dx = st.x0 - r.left; st.dy = st.y0 - r.top;
+        // Ghost nur aus dem Bild bauen – ein Klon mit Alpine-Attributen würde außerhalb von x-for ausgewertet
+        const g = document.createElement('div');
+        const img = st.el.querySelector('img');
+        if (img) { const c = document.createElement('img'); c.src = img.src; c.style.transform = img.style.transform; g.appendChild(c); }
+        g.className = 'rv-ghost'; g.style.width = r.width + 'px'; g.style.height = r.height + 'px';
+        document.body.appendChild(g); st.ghost = g;
+        move(st.x0, st.y0);
+        if (navigator.vibrate) try { navigator.vibrate(15); } catch (e) {}
+      };
+      const move = (x, y) => {
+        st.ghost.style.transform = `translate(${x - st.dx}px, ${y - st.dy}px) rotate(2deg) scale(1.04)`;
+        const cell = document.elementFromPoint(x, y)?.closest('.rv-cell[data-idx]');
+        const tIdx = cell ? +cell.dataset.idx : null;
+        if (tIdx != null && tIdx !== it.index) {
+          const a = this.rv.items, from = a.indexOf(it), to = a.findIndex(x => x.index === tIdx);
+          const rc = cell.getBoundingClientRect(), after = x > rc.left + rc.width / 2;
+          a.splice(from, 1);
+          const t = a.findIndex(x => x.index === tIdx) + (after ? 1 : 0);
+          a.splice(t, 0, it);
+          if (from !== t || to !== t) this.rvChange();
+          // Grenzen wieder an dieselben Positionen setzen
+          const kept = a.filter(x => x.keep);
+          kept.forEach((x, i) => { x.split = !!st.bounds[i]; });
+        }
+        // am Rand automatisch scrollen
+        const edge = 70;
+        st.scroll = y < edge ? -12 : (y > window.innerHeight - edge ? 12 : 0);
+      };
+      let timer = st.touch ? setTimeout(begin, 280) : null, raf = null;
+      const tick = () => { if (st.started && st.scroll) window.scrollBy(0, st.scroll); raf = requestAnimationFrame(tick); };
+      raf = requestAnimationFrame(tick);
+      const onMove = e => {
+        if (!st.started) {
+          const d = Math.hypot(e.clientX - st.x0, e.clientY - st.y0);
+          if (st.touch) { if (d > 8) cleanup(); return; }   // Finger bewegt sich vor dem Halten → normales Scrollen
+          if (d > 6) begin(); else return;
+        }
+        e.preventDefault();
+        st.lx = e.clientX; st.ly = e.clientY;
+        move(e.clientX, e.clientY);
+      };
+      const cleanup = () => {
+        clearTimeout(timer); cancelAnimationFrame(raf);
+        window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', cleanup);
+        if (st.ghost) st.ghost.remove();
+        if (st.started) { this.rvJustDragged = true; setTimeout(() => { this.rvJustDragged = false; }, 50); }
+        this.rvDrag = null;
+      };
+      const onUp = () => cleanup();
+      window.addEventListener('pointermove', onMove, { passive: false });
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', cleanup);
     },
     rvThumbStyle(it) { return `transform: rotate(${it.rotate}deg)${it.rotate % 180 ? ' scale(.707)' : ''}`; },
     async rvSave() {

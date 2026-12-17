@@ -432,30 +432,51 @@
             <span class="badge" x-show="rv.dirty || job.layout_dirty">geändert</span></div>
           <p class="small muted" style="margin:0 0 12px">Seiten drehen, entfernen, verschieben oder mit der Schere ein neues Dokument beginnen. Danach freigeben – erst dann wird abgelegt.</p>
           <div class="rv-pages">
-            <template x-for="(it, i) in rv.items" :key="it.index">
-              <div class="rv-cell" :class="{ removed: !it.keep }">
-                <template x-if="it.keep && (rvIsFirstKept(it) || rvDocNo(it))">
-                  <div class="rv-doc"><span x-html="ic('doc')" style="display:contents"></span><span x-text="'Dokument ' + rvDocNo(it) + ' · ' + rvDocLen(rvDocNo(it)) + (rvDocLen(rvDocNo(it)) === 1 ? ' Seite' : ' Seiten')"></span></div>
+            <template x-for="e in rvView()" :key="e.key">
+              <div :class="e.type === 'doc' ? 'rv-doc' : ('rv-cell' + (rvDrag && rvDrag.index === e.it.index ? ' dragging' : ''))"
+                   :data-idx="e.type === 'page' ? e.it.index : null">
+                <template x-if="e.type === 'doc'">
+                  <span class="rv-doc-in"><span x-html="ic('doc')" style="display:contents"></span><span x-text="'Dokument ' + e.no + ' · ' + e.len + (e.len === 1 ? ' Seite' : ' Seiten')"></span></span>
                 </template>
-                <div class="rv-page">
-                  <button type="button" class="rv-split" x-show="it.keep && !rvIsFirstKept(it)" :class="{ on: it.split }" @click="rvToggleSplit(it)"
-                          :title="it.split ? 'Dokumente hier wieder zusammenführen' : 'Neues Dokument ab dieser Seite'" :aria-label="it.split ? 'Zusammenführen' : 'Hier teilen'" x-html="ic('scissors')"></button>
-                  <span class="rv-flag" x-show="!it.keep" x-text="it.autoRemoved ? 'Leerseite' : 'Entfernt'"></span>
-                  <div class="rv-thumb" @click="zoomSrc = `/api/jobs/${job.id}/pages/${it.index}/${job.files_purged ? 'thumb' : 'raw'}`">
-                    <img x-show="it.has_thumb" loading="lazy" alt="" :src="`/api/jobs/${job.id}/pages/${it.index}/thumb`" :style="rvThumbStyle(it)">
+                <template x-if="e.type === 'page'">
+                  <div class="rv-page">
+                    <div class="rv-thumb" @pointerdown="rvDragStart($event, e.it)" @touchmove="rvDrag && $event.preventDefault()" @contextmenu.prevent
+                         @click="!rvJustDragged && (zoomSrc = `/api/jobs/${job.id}/pages/${e.it.index}/${job.files_purged ? 'thumb' : 'raw'}`)">
+                      <img x-show="e.it.has_thumb" loading="lazy" alt="" draggable="false" :src="`/api/jobs/${job.id}/pages/${e.it.index}/thumb`" :style="rvThumbStyle(e.it)">
+                      <span class="rv-grip" x-html="ic('grip')"></span>
+                    </div>
+                    <div class="rv-meta"><b x-text="'S. ' + e.it.index"></b><span class="muted" x-text="e.it.side === 'back' ? 'Rückseite' : 'Vorderseite'"></span></div>
+                    <div class="rv-tools">
+                      <button type="button" class="iconbtn ghost sm" @click="rvRotate(e.it, -90)" aria-label="Nach links drehen" title="Nach links drehen" x-html="ic('rotL')"></button>
+                      <button type="button" class="iconbtn ghost sm" :class="{ on: e.it.split }" :style="e.first ? 'visibility:hidden' : ''" :disabled="e.first" @click="rvToggleSplit(e.it)"
+                              :aria-label="e.it.split ? 'Mit vorherigem Dokument zusammenführen' : 'Neues Dokument ab dieser Seite'" :title="e.it.split ? 'Mit vorherigem Dokument zusammenführen' : 'Neues Dokument ab dieser Seite'" x-html="ic('scissors')"></button>
+                      <button type="button" class="iconbtn ghost sm danger" @click="rvToggleKeep(e.it)" aria-label="Seite entfernen" title="Seite entfernen" x-html="ic('trash')"></button>
+                      <button type="button" class="iconbtn ghost sm" @click="rvRotate(e.it, 90)" aria-label="Nach rechts drehen" title="Nach rechts drehen" x-html="ic('rotR')"></button>
+                    </div>
                   </div>
-                  <div class="rv-meta"><b x-text="'S. ' + it.index"></b><span class="muted" x-text="it.side === 'back' ? 'Rückseite' : 'Vorderseite'"></span></div>
-                  <div class="rv-tools">
-                    <button type="button" class="iconbtn ghost sm" @click="rvMove(it, -1)" :disabled="i === 0" aria-label="Nach vorn" title="Nach vorn" x-html="ic('chevronLeft')"></button>
-                    <button type="button" class="iconbtn ghost sm" @click="rvRotate(it, -90)" aria-label="Nach links drehen" title="Nach links drehen" x-html="ic('rotL')"></button>
-                    <button type="button" class="iconbtn ghost sm" @click="rvToggleKeep(it)" :class="{ danger: it.keep }" :aria-label="it.keep ? 'Entfernen' : 'Wiederherstellen'" :title="it.keep ? 'Entfernen' : 'Wiederherstellen'" x-html="ic(it.keep ? 'trash' : 'undo')"></button>
-                    <button type="button" class="iconbtn ghost sm" @click="rvRotate(it, 90)" aria-label="Nach rechts drehen" title="Nach rechts drehen" x-html="ic('rotR')"></button>
-                    <button type="button" class="iconbtn ghost sm" @click="rvMove(it, 1)" :disabled="i === rv.items.length - 1" aria-label="Nach hinten" title="Nach hinten" x-html="ic('chevronRight')"></button>
-                  </div>
-                </div>
+                </template>
               </div>
             </template>
           </div>
+          <p class="small muted rv-hint">Zum Umsortieren eine Seite ziehen – auf dem Handy kurz gedrückt halten.</p>
+          <template x-if="rvRemoved().length">
+            <div class="rv-removed">
+              <button type="button" class="rv-removed-head" @click="rv.showRemoved = !rv.showRemoved" :aria-expanded="rv.showRemoved">
+                <span class="chev" :class="{ open: rv.showRemoved }" x-html="ic('chevronDown')"></span>
+                <span x-text="'Entfernte Seiten (' + rvRemoved().length + ')'"></span>
+                <small class="muted" x-text="rvRemoved().some(it => it.autoRemoved) ? 'u. a. als leer erkannt' : ''"></small>
+              </button>
+              <div class="rv-removed-list" x-show="rv.showRemoved">
+                <template x-for="it in rvRemoved()" :key="it.index">
+                  <div class="rv-rm">
+                    <div class="rv-rm-thumb"><img x-show="it.has_thumb" loading="lazy" alt="" :src="`/api/jobs/${job.id}/pages/${it.index}/thumb`" :style="rvThumbStyle(it)"></div>
+                    <div class="rv-rm-t"><b x-text="'S. ' + it.index"></b><small class="muted" x-text="it.autoRemoved ? 'als leer erkannt' : 'entfernt'"></small></div>
+                    <button type="button" class="btn small" @click="rvRestore(it)"><span x-html="ic('undo')" style="display:contents"></span>Wieder aufnehmen</button>
+                  </div>
+                </template>
+              </div>
+            </div>
+          </template>
           <div class="rv-actions">
             <button type="button" class="btn ghost danger" @click="rvDiscard()" :disabled="rv.busy">Verwerfen</button>
             <button type="button" class="btn ghost" x-show="rv.dirty" @click="rvReset()" :disabled="rv.busy">Änderungen zurücknehmen</button>

@@ -391,8 +391,10 @@ S/W-Seiten bleiben in jeder Stufe verlustfrei – bewusst ohne „verlustbehafte
 
 Im Profil-Wizard unter *OCR & Formate* → *Ablauf* → **Vor dem Ablegen prüfen**. Nach der Verarbeitung wartet der Job dann mit dem Status *Wartet auf Prüfung* (auch in der Kachel *Scan-Fortschritt* sichtbar). In der Job-Ansicht:
 
-- **Drehen** (↺ ↻), **Entfernen** bzw. **Wiederherstellen** (auch als leer erkannte Seiten), **Verschieben** (‹ ›),
-- **Schere** zwischen zwei Seiten: ab hier beginnt ein neues Dokument; erneut antippen führt wieder zusammen.
+- **Umsortieren** per Drag & Drop (auf dem Handy die Seite kurz gedrückt halten, dann ziehen),
+- **Drehen** (↺ ↻) und **Entfernen** (Papierkorb),
+- **Schere**: ab dieser Seite beginnt ein neues Dokument; erneut antippen führt wieder zusammen,
+- **Entfernte Seiten** – auch die als leer erkannten – stehen eingeklappt unter der Liste und lassen sich mit *Wieder aufnehmen* zurückholen (falls die Leerseitenerkennung danebenlag).
 
 **Freigeben & ablegen** legt ohne Änderungen sofort ab. Mit Änderungen heißt der Knopf **Übernehmen & ablegen**: Der Job wird mit den Änderungen neu verarbeitet und danach ohne zweite Prüfung abgelegt. Von Hand gedrehte Seiten werden dabei nicht mehr automatisch gedreht. **Verwerfen** bricht den Job ab, es wird nichts abgelegt.
 
