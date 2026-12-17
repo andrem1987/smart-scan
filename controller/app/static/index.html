@@ -472,7 +472,8 @@
               <div class="rv-removed-list" x-show="rv.showRemoved">
                 <template x-for="it in rvRemoved()" :key="it.index">
                   <div class="rv-rm">
-                    <div class="rv-rm-thumb"><img x-show="it.has_thumb" loading="lazy" alt="" :src="`/api/jobs/${job.id}/pages/${it.index}/thumb`" :style="rvThumbStyle(it)"></div>
+                    <div class="rv-rm-thumb" role="button" title="Vergrößern"
+                         @click="zoomSrc = `/api/jobs/${job.id}/pages/${it.index}/${job.files_purged ? 'thumb' : 'raw'}`"><img x-show="it.has_thumb" loading="lazy" alt="" :src="`/api/jobs/${job.id}/pages/${it.index}/thumb`" :style="rvThumbStyle(it)"></div>
                     <div class="rv-rm-t"><b x-text="'S. ' + it.index"></b><small class="muted" x-text="it.detectedBlank ? 'als leer erkannt' : 'von Hand entfernt'"></small></div>
                     <button type="button" class="btn small" @click="rvRestore(it)"><span x-html="ic('undo')" style="display:contents"></span>Wieder aufnehmen</button>
                   </div>
