@@ -802,6 +802,7 @@ def get_job(job_id: str, viewer: Viewer = Depends(current_user), s: Session = De
     d.update({
         "settings": j.settings, "scan_info": j.scan_info, "analysis": j.analysis, "files_purged": j.files_purged,
         "layout_dirty": bool((j.trigger or {}).get("layout_dirty")),
+        "editable": _editable(j),
         "pages": [{"index": p.index, "side": p.side, "sheet": p.sheet, "override": p.override,
                    "rotate": p.rotate or 0, "position": p.position, "split_before": p.split_before,
                    "feedback": p.feedback, "analysis": p.analysis,
@@ -863,12 +864,25 @@ def cancel_job(job_id: str, viewer: Viewer = Depends(current_user), s: Session =
     return {"ok": True}
 
 
+RUNNING_STATES = ("pending", "scanning", "uploading", "queued", "processing", "delivering")
+
+
+def _editable(j: Job) -> bool:
+    """Seiten bearbeiten geht bei jedem Job, der nicht läuft und dessen Rohdaten noch da sind."""
+    return bool(j.pages) and not j.files_purged and j.state not in RUNNING_STATES
+
+
+class ReprocessIn(BaseModel):
+    reviewed: bool = False   # aus dem Seiten-Editor: Änderungen sind schon geprüft → danach ohne Prüfung ablegen
+
+
 @router.post("/jobs/{job_id}/reprocess")
-def reprocess(job_id: str, viewer: Viewer = Depends(current_user), s: Session = Depends(db.get_session)):
+def reprocess(job_id: str, body: ReprocessIn | None = None, viewer: Viewer = Depends(current_user),
+              s: Session = Depends(db.get_session)):
     j = _visible_job(s, job_id, viewer)
     if j.files_purged:
         raise HTTPException(410, "Rohdaten wurden bereits gelöscht")
-    if j.state in ("pending", "scanning", "uploading", "processing", "delivering"):
+    if j.state in RUNNING_STATES:
         raise HTTPException(409, "Job läuft noch")
     if not j.pages:
         raise HTTPException(400, "Job hat keine Seiten")
@@ -876,8 +890,14 @@ def reprocess(job_id: str, viewer: Viewer = Depends(current_user), s: Session = 
     p = s.get(Profile, j.profile_id) if j.profile_id else None
     if p:
         j.settings = normalize(p.settings) | {"scan": j.settings.get("scan", {})}
+    edited = bool((j.trigger or {}).get("layout_dirty"))
+    if body and body.reviewed:
+        j.trigger = dict(j.trigger or {}, review_ok=True)
     j.deliveries, j.error = [], ""
-    update_job(s, j, state="queued", step="queued", percent=0, message="Neu eingereiht (erneute Verarbeitung)")
+    who = viewer.username or "Benutzer"
+    update_job(s, j, state="queued", step="queued", percent=0,
+               message=f"Seiten bearbeitet von {who} – wird neu verarbeitet" if edited
+               else "Neu eingereiht (erneute Verarbeitung)")
     return {"ok": True}
 
 
@@ -895,10 +915,13 @@ class LayoutIn(BaseModel):
 
 @router.put("/jobs/{job_id}/layout")
 def set_layout(job_id: str, body: LayoutIn, viewer: Viewer = Depends(current_user), s: Session = Depends(db.get_session)):
-    """Prüfen vor dem Ablegen: Drehung, Reihenfolge, Dokumentgrenzen und behalten/entfernen je Seite."""
+    """Seiten bearbeiten (Prüfen vor dem Ablegen oder jeder fertige Job): Drehung, Reihenfolge,
+    Dokumentgrenzen und behalten/entfernen je Seite. Wirksam erst mit Freigabe bzw. Neu verarbeiten."""
     j = _visible_job(s, job_id, viewer)
-    if j.state != "review":
-        raise HTTPException(409, "Der Job wartet nicht auf eine Prüfung")
+    if j.state in RUNNING_STATES:
+        raise HTTPException(409, "Job läuft gerade – bearbeiten geht erst danach")
+    if j.files_purged:
+        raise HTTPException(410, "Rohdaten wurden bereits gelöscht")
     by_index = {p.index: p for p in j.pages}
     for lp in body.pages:
         p = by_index.get(lp.index)

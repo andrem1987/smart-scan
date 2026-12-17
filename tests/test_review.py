@@ -53,7 +53,7 @@ def test_review_api(tmp_path, monkeypatch):
         # ohne Änderungen freigeben → kein Speicherziel → fertig
         assert c.post(f"/api/jobs/{jid}/approve").json() == {"ok": True, "reprocess": False}
         assert c.get(f"/api/jobs/{jid}").json()["state"] == "done"
-        assert c.put(f"/api/jobs/{jid}/layout", json={"pages": []}).status_code == 409
+        assert c.get(f"/api/jobs/{jid}").json()["editable"] is True
         # erneut prüfen, diesmal mit Änderungen → neu verarbeiten, danach ohne Prüfung ablegen
         with db.SessionLocal() as s:
             s.get(Job, jid).state = "review"
@@ -73,3 +73,22 @@ def test_review_api(tmp_path, monkeypatch):
             s.commit()
         assert c.post(f"/api/worker/jobs/{jid}/complete", json={"documents": 1}, headers=h).status_code == 200
         assert c.get(f"/api/jobs/{jid}").json()["state"] == "done"   # nach Freigabe keine zweite Prüfung
+        # Seiten bearbeiten bei einem fertigen Job (Profil mit Prüfschritt): Übernehmen → neu verarbeiten,
+        # danach direkt ablegen ohne zweite Prüfung
+        assert c.put(f"/api/jobs/{jid}/layout", json={"pages": [{"index": 1, "rotate": 180}]}).status_code == 200
+        assert c.post(f"/api/jobs/{jid}/reprocess", json={"reviewed": True}).status_code == 200
+        job = c.get(f"/api/jobs/{jid}").json()
+        assert job["state"] == "queued" and job["editable"] is False
+        assert c.put(f"/api/jobs/{jid}/layout", json={"pages": []}).status_code == 409   # läuft gerade
+        with db.SessionLocal() as s:
+            s.get(Job, jid).state = "processing"
+            s.commit()
+        assert c.post(f"/api/worker/jobs/{jid}/complete", json={"documents": 1}, headers=h).status_code == 200
+        assert c.get(f"/api/jobs/{jid}").json()["state"] == "done"
+        # „Neu verarbeiten“ ohne Editor (Body leer) → Prüfschritt des Profils greift wieder
+        assert c.post(f"/api/jobs/{jid}/reprocess").status_code == 200
+        with db.SessionLocal() as s:
+            s.get(Job, jid).state = "processing"
+            s.commit()
+        assert c.post(f"/api/worker/jobs/{jid}/complete", json={"documents": 1}, headers=h).status_code == 200
+        assert c.get(f"/api/jobs/{jid}").json()["state"] == "review"

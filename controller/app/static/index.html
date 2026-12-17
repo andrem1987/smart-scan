@@ -130,7 +130,8 @@
         <div class="ncg">
           <button class="ncg-btn danger" x-show="active(job)" @click="cancelJob(job)"><span x-html="ic('stop')" style="display:contents"></span><span class="ncg-l">Abbrechen</span></button>
           <button class="ncg-btn" x-show="!active(job) && job.documents.length && job.deliveries.some(d => !d.ok)" @click="redeliverJob(job)" title="Nur fehlgeschlagene Ablagen wiederholen"><span x-html="ic('upload')" style="display:contents"></span><span class="ncg-l">Erneut ablegen</span></button>
-          <button class="ncg-btn" x-show="!active(job) && !job.files_purged" @click="reprocessJob(job)" title="Neu verarbeiten"><span x-html="ic('refresh')" style="display:contents"></span><span class="ncg-l">Neu verarbeiten</span></button>
+          <button class="ncg-btn" x-show="job.editable && job.state !== 'review' && !(rv && rv.edit)" @click="rvOpenEditor()" title="Seiten drehen, entfernen, umsortieren oder aufteilen"><span x-html="ic('edit')" style="display:contents"></span><span class="ncg-l">Seiten bearbeiten</span></button>
+          <button class="ncg-btn" x-show="!active(job) && !job.files_purged && !(rv && rv.edit)" @click="reprocessJob(job)" title="Neu verarbeiten"><span x-html="ic('refresh')" style="display:contents"></span><span class="ncg-l">Neu verarbeiten</span></button>
           <button class="ncg-btn danger" x-show="!active(job)" @click="deleteJob(job)" title="Löschen"><span x-html="ic('trash')" style="display:contents"></span></button>
         </div>
       </template>
@@ -426,11 +427,13 @@
         </dl>
       </div>
 
-      <template x-if="job.state === 'review' && rv">
+      <template x-if="rv && (job.state === 'review' || rv.edit)">
         <div class="card review-card">
-          <div class="section-head" style="margin:0 0 4px"><h2>Prüfen vor dem Ablegen</h2>
-            <span class="badge" x-show="rv.dirty || job.layout_dirty">geändert</span></div>
-          <p class="small muted" style="margin:0 0 12px">Seiten drehen, entfernen, verschieben oder mit der Schere ein neues Dokument beginnen. Danach freigeben – erst dann wird abgelegt.</p>
+          <div class="section-head" style="margin:0 0 4px"><h2 x-text="rv.edit ? 'Seiten bearbeiten' : 'Prüfen vor dem Ablegen'"></h2>
+            <span class="badge" x-show="rv.dirty || (!rv.edit && job.layout_dirty)">geändert</span></div>
+          <p class="small muted" style="margin:0 0 12px" x-text="rv.edit
+            ? 'Seiten drehen, entfernen, verschieben oder mit der Schere ein neues Dokument beginnen. Mit „Übernehmen“ wird der Job neu verarbeitet und erneut abgelegt.'
+            : 'Seiten drehen, entfernen, verschieben oder mit der Schere ein neues Dokument beginnen. Danach freigeben – erst dann wird abgelegt.'"></p>
           <div class="rv-pages">
             <template x-for="e in rvView()" :key="e.key">
               <div :class="e.type === 'doc' ? 'rv-doc' : ('rv-cell' + (rvDrag && rvDrag.index === e.it.index ? ' dragging' : ''))"
@@ -477,13 +480,20 @@
               </div>
             </div>
           </template>
-          <div class="rv-actions">
+          <template x-if="!rv.edit"><div class="rv-actions">
             <button type="button" class="btn ghost danger" @click="rvDiscard()" :disabled="rv.busy">Verwerfen</button>
             <button type="button" class="btn ghost" x-show="rv.dirty" @click="rvReset()" :disabled="rv.busy">Änderungen zurücknehmen</button>
             <span class="spacer"></span>
             <button type="button" class="btn primary" @click="rvApprove()" :disabled="rv.busy">
               <span x-html="ic('check')" style="display:contents"></span><span x-text="rv.dirty || job.layout_dirty ? 'Übernehmen & ablegen' : 'Freigeben & ablegen'"></span></button>
-          </div>
+          </div></template>
+          <template x-if="rv.edit"><div class="rv-actions">
+            <button type="button" class="btn ghost" @click="rvClose()" :disabled="rv.busy">Schließen</button>
+            <button type="button" class="btn ghost" x-show="rv.dirty" @click="rvReset()" :disabled="rv.busy">Änderungen zurücknehmen</button>
+            <span class="spacer"></span>
+            <button type="button" class="btn primary" @click="rvApply()" :disabled="rv.busy || !rv.dirty">
+              <span x-html="ic('refresh')" style="display:contents"></span><span>Übernehmen &amp; neu verarbeiten</span></button>
+          </div></template>
         </div>
       </template>
 

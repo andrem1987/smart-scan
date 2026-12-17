@@ -422,7 +422,9 @@ function app() {
       try {
         this.job = await api(`/api/jobs/${id}`);
         // Prüfansicht nur neu aufbauen, wenn keine ungespeicherten Änderungen verloren gehen
+        const editing = this.rv && this.rv.jobId === id && this.rv.edit;
         if (this.job.state === 'review') { if (!this.rv || this.rv.jobId !== id || !this.rv.dirty) this.rvInit(); }
+        else if (editing && this.job.editable) { if (!this.rv.dirty) this.rvInit(true); }
         else this.rv = null;
       }
       catch (e) { if (!silent) this.toast(e.message, 'error'); }
@@ -457,7 +459,9 @@ function app() {
     },
 
     // ---------------------------------------- Prüfen vor dem Ablegen (Editor)
-    rvInit() {
+    // edit = Seiten-Editor bei einem fertigen Job (ohne Prüfschritt im Profil) → Übernehmen verarbeitet neu
+    rvInit(edit = false) {
+      const showRemoved = !!(this.rv && this.rv.jobId === this.job.id && this.rv.showRemoved);
       const j = this.job, docs = j.documents || [];
       const auto = {}, firstOfDoc = new Set();
       docs.forEach((d, k) => {
@@ -467,7 +471,7 @@ function app() {
       const explicit = j.pages.some(p => p.position != null || p.split_before != null);
       const pages = [...j.pages].sort((a, b) => ((a.position ?? a.index) - (b.position ?? b.index)) || a.index - b.index);
       this.rv = {
-        jobId: j.id, dirty: false, busy: false, showRemoved: false,
+        jobId: j.id, edit: edit && j.state !== 'review', dirty: false, busy: false, showRemoved,
         items: pages.map(p => ({
           index: p.index, side: p.side, has_thumb: p.has_thumb,
           // Anzeige = von Hand gedreht + automatisch von der OCR gedreht
@@ -584,7 +588,31 @@ function app() {
         await this.openJob(this.job.id, true);
       } catch (e) { this.toast(e.message, 'error'); if (this.rv) this.rv.busy = false; }
     },
-    rvReset() { this.rvInit(); },
+    rvReset() { this.rvInit(this.rv && this.rv.edit); },
+    rvOpenEditor() {
+      this.rvInit(true);
+      this.$nextTick(() => document.querySelector('.review-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    },
+    rvClose() {
+      if (this.rv && this.rv.dirty && !confirm('Änderungen verwerfen?')) return;
+      this.rv = null;
+    },
+    async rvApply() {
+      const r = this.rv;
+      if (!r || r.busy || !r.dirty) return;
+      if (!r.items.some(it => it.keep)) return this.toast('Mindestens eine Seite muss erhalten bleiben', 'error');
+      if ((this.job.deliveries || []).some(d => d.ok) &&
+          !confirm('Die Dokumente werden neu erzeugt und erneut abgelegt. Bereits abgelegte Dateien bleiben am Ziel bestehen ' +
+                   '(je nach Ziel wird die Datei ersetzt oder es entsteht eine zweite – in Paperless ein neues Dokument). Fortfahren?')) return;
+      r.busy = true;
+      try {
+        await this.rvSave();
+        await api(`/api/jobs/${r.jobId}/reprocess`, { method: 'POST', body: { reviewed: true } });
+        this.toast('Änderungen werden übernommen – der Job wird neu verarbeitet');
+        this.rv = null;
+        await this.openJob(this.job.id, true);
+      } catch (e) { this.toast(e.message, 'error'); if (this.rv) this.rv.busy = false; }
+    },
     async rvDiscard() {
       if (!confirm('Scan verwerfen? Es wird nichts abgelegt.')) return;
       await this.run(() => api(`/api/jobs/${this.job.id}/cancel`, { method: 'POST' }), 'Verworfen');
