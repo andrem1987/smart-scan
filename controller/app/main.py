@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 import threading
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
-from fastapi.responses import FileResponse
+from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import benchmark, config, db
@@ -61,6 +62,41 @@ def healthz():
     return {"ok": True}
 
 
+@app.middleware("http")
+async def _static_revalidate(request, call_next):
+    """Statische Dateien immer beim Server nachfragen (ETag → meist 304). Sonst hält z. B. Safari
+    eine alte app.js, während index.html schon neu ist – dann fehlen Funktionen."""
+    resp = await call_next(request)
+    if request.url.path.startswith("/static/"):
+        resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+
+def _asset_version() -> str:
+    """Kurzer Hash über app.js/app.css – ändert sich mit jedem Update (Cache-Busting)."""
+    import hashlib
+    h = hashlib.sha1()
+    for name in ("app.js", "app.css"):
+        try:
+            with open(os.path.join(STATIC, name), "rb") as fh:
+                h.update(fh.read())
+        except OSError:
+            pass
+    return h.hexdigest()[:10]
+
+
+_INDEX: tuple[float, str] | None = None
+
+
 @app.get("/")
 def index():
-    return FileResponse(os.path.join(STATIC, "index.html"), headers={"Cache-Control": "no-cache"})
+    global _INDEX
+    path = os.path.join(STATIC, "index.html")
+    mtime = max(os.path.getmtime(os.path.join(STATIC, n)) for n in ("index.html", "app.js", "app.css"))
+    if not _INDEX or _INDEX[0] != mtime:
+        with open(path, encoding="utf-8") as fh:
+            html = fh.read()
+        v = _asset_version()
+        html = re.sub(r'(/static/app\.(?:js|css))\?v=[\w.]+', rf"\1?v={v}", html)
+        _INDEX = (mtime, html)
+    return HTMLResponse(_INDEX[1], headers={"Cache-Control": "no-cache"})
