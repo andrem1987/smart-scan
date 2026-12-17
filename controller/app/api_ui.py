@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from smartscan_common import VERSION, naming
 from smartscan_common import targets as tmod
 
-from . import benchmark, config, db, debug_bundle, nodelog
+from . import benchmark, config, db, nodelog
 import json
 
 from . import integrations as ireg
@@ -805,7 +805,7 @@ def get_job(job_id: str, viewer: Viewer = Depends(current_user), s: Session = De
         "editable": _editable(j),
         "pages": [{"index": p.index, "side": p.side, "sheet": p.sheet, "override": p.override,
                    "rotate": p.rotate or 0, "position": p.position, "split_before": p.split_before,
-                   "feedback": p.feedback, "analysis": p.analysis,
+                   "analysis": p.analysis,
                    "has_overlay": os.path.exists(os.path.join(job_dir(j.id), "preview", f"overlay_{p.index}.jpg")),
                    "has_thumb": os.path.exists(os.path.join(job_dir(j.id), "preview", f"thumb_{p.index}.jpg"))}
                   for p in j.pages],
@@ -997,31 +997,6 @@ def delete_job(job_id: str, viewer: Viewer = Depends(current_user), s: Session =
     return {"ok": True}
 
 
-class PagePatch(BaseModel):
-    override: str | None = "unchanged"
-    feedback_expected: str | None = None   # blank | content | None
-    feedback_note: str | None = None
-
-
-@router.patch("/jobs/{job_id}/pages/{index}")
-def patch_page(job_id: str, index: int, body: PagePatch, viewer: Viewer = Depends(current_user), s: Session = Depends(db.get_session)):
-    _visible_job(s, job_id, viewer)
-    p = s.scalars(select(Page).where(Page.job_id == job_id, Page.index == index)).first() or _404()
-    if body.override != "unchanged":
-        if body.override not in (None, "keep", "remove"):
-            raise HTTPException(400, "override muss keep, remove oder null sein")
-        p.override = body.override
-    if body.feedback_expected is not None or body.feedback_note is not None:
-        if body.feedback_expected in ("", "none"):
-            p.feedback = {}
-        else:
-            p.feedback = {"expected": body.feedback_expected or (p.feedback or {}).get("expected"),
-                          "note": body.feedback_note if body.feedback_note is not None else (p.feedback or {}).get("note", ""),
-                          "at": utcnow().isoformat()}
-    s.commit()
-    return {"ok": True}
-
-
 def _file(path: str, media: str):
     if not os.path.exists(path):
         raise HTTPException(404)
@@ -1099,37 +1074,6 @@ def naming_preview(body: NamingPreviewIn):
         return {"ok": False, "error": str(exc)}
 
 
-def _options_lookup(s: Session):
-    def f(job: Job):
-        sc = s.get(Scanner, job.scanner_id) if job.scanner_id else None
-        n = s.get(Node, sc.agent_id) if sc else None
-        return ((n.info or {}).get("options", {}).get(sc.device) or {}).get("options") if n else None
-    return f
-
-
-@router.get("/jobs/{job_id}/debug-bundle", dependencies=ADMIN)
-def job_debug_bundle(job_id: str, images: str = "pixelated", s: Session = Depends(db.get_session)):
-    j = s.get(Job, job_id) or _404()   # nur Admins
-    if images not in ("full", "pixelated", "none"):
-        raise HTTPException(400)
-    data = debug_bundle.build([j], images=images, options_lookup=_options_lookup(s))
-    return Response(data, media_type="application/zip",
-                    headers={"Content-Disposition": f'attachment; filename="smartscan-debug-{j.id[:8]}.zip"'})
-
-
-@router.get("/debug-bundle", dependencies=ADMIN)
-def feedback_debug_bundle(days: int = 30, images: str = "pixelated", s: Session = Depends(db.get_session)):
-    since = utcnow() - timedelta(days=days)
-    job_ids = {p.job_id for p in s.scalars(select(Page).join(Job).where(Job.created_at >= since))
-               if p.feedback}
-    jobs = [s.get(Job, jid) for jid in job_ids]
-    if not jobs:
-        raise HTTPException(404, "Keine Seiten mit Feedback im gewählten Zeitraum")
-    data = debug_bundle.build(jobs, images=images, only_feedback=True, options_lookup=_options_lookup(s))
-    return Response(data, media_type="application/zip",
-                    headers={"Content-Disposition": 'attachment; filename="smartscan-debug-feedback.zip"'})
-
-
 @router.get("/stats")
 def stats(s: Session = Depends(db.get_session)):
     """Statistik der letzten 30 Tage – aus der dauerhaften Tabelle job_stats (gelöschte Jobs zählen weiter mit)
@@ -1145,6 +1089,5 @@ def stats(s: Session = Depends(db.get_session)):
                                                                       Job.id.not_in(finished) if finished else true())
                                 .group_by(Job.state)).all():
         jobs[state] = jobs.get(state, 0) + cnt
-    fb = sum(1 for p in s.scalars(select(Page).join(Job).where(Job.created_at >= since)) if p.feedback)
     return {"jobs": jobs, "pages_scanned": sum(r[2] or 0 for r in rows), "pages_kept": sum(r[3] or 0 for r in rows),
-            "documents": sum(r[4] or 0 for r in rows), "feedback_pages": fb or 0}
+            "documents": sum(r[4] or 0 for r in rows)}

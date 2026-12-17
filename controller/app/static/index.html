@@ -523,11 +523,7 @@
       </div>
 
       <div class="section-head" style="margin-top:22px">
-        <h2 class="with-info">Seiten<button type="button" class="info-btn" aria-label="Info" x-html="ic('info')"></button><span class="tip-body" hidden><b>Falsch erkannt?</b>Markierte Seiten werden bei „Neu verarbeiten“ korrigiert (z. B. doch keine Leerseite) und landen als Feedback im Debug-Paket für Claude.</span></h2>
-        <div class="actions-row">
-          <select class="input sm" x-model="debugImages" style="width:auto"><option value="pixelated">Bilder verpixelt</option><option value="full">Bilder lesbar</option><option value="none">ohne Bilder</option></select>
-          <a class="btn small" :href="debugUrl(job)"><span x-html="ic('bug')" style="display:contents"></span>Debug-ZIP</a>
-        </div>
+        <h2 class="with-info">Seiten<button type="button" class="info-btn" aria-label="Info" x-html="ic('info')"></button><span class="tip-body" hidden>Ergebnis der Leerseiten-Erkennung je Seite. „Analyse“ zeigt, was erkannt wurde. Seiten behalten, entfernen, drehen oder umsortieren geht über <b>Seiten bearbeiten</b>.</span></h2>
       </div>
       <div class="pages">
         <template x-for="p in job.pages" :key="p.index">
@@ -543,13 +539,6 @@
               </div>
               <div class="pbtns">
                 <button class="btn" x-show="p.has_overlay" @click="overlayFor[p.index] = !overlayFor[p.index]" x-text="overlayFor[p.index] ? 'Original' : 'Analyse'"></button>
-                <button class="btn" :class="{ primary: p.override === 'keep' }" @click="setOverride(p, p.override === 'keep' ? null : 'keep')">Behalten</button>
-                <button class="btn" :class="{ primary: p.override === 'remove' }" @click="setOverride(p, p.override === 'remove' ? null : 'remove')">Entfernen</button>
-                <button class="btn danger" x-show="p.analysis && p.analysis.analysed && !(p.feedback && p.feedback.expected)" @click="markWrong(p)">Falsch erkannt</button>
-              </div>
-              <div class="xs warn" x-show="p.feedback && p.feedback.expected">
-                <span x-text="'Feedback: sollte ' + (p.feedback && p.feedback.expected === 'blank' ? 'leer' : 'Inhalt') + ' sein'"></span>
-                <button class="linkbtn xs" @click="setFeedback(p, null)">entfernen</button>
               </div>
             </div>
           </div>
@@ -1008,15 +997,6 @@
       </div>
     </template>
 
-    <div class="card" style="margin-top:22px">
-      <h2 class="with-info">Debug-Infos für Claude<button type="button" class="info-btn" aria-label="Info" x-html="ic('info')"></button><span class="tip-body" hidden>Das ZIP enthält alle als <b>„Falsch erkannt“</b> markierten Seiten mit:<ul><li>Kennzahlen und Analyse-Overlays</li><li>Profil- und Scaneinstellungen</li><li>einer Anleitung (README_CLAUDE.md)</li></ul>Einfach im Chat an Claude schicken.</span></h2>
-      <div class="grid2" style="margin-top:10px">
-        <label class="field"><span>Zeitraum</span><select class="input" x-model="feedbackDays"><option value="7">7 Tage</option><option value="30">30 Tage</option><option value="90">90 Tage</option><option value="365">1 Jahr</option></select></label>
-        <label class="field"><span>Seitenbilder</span><select class="input" x-model="debugImages"><option value="pixelated">verpixelt (Text unlesbar)</option><option value="full">lesbar</option><option value="none">keine</option></select></label>
-      </div>
-      <div class="actions-row"><a class="btn primary" :href="feedbackDebugUrl()"><span x-html="ic('download')" style="display:contents"></span>Debug-Paket herunterladen</a>
-        <span class="small muted" x-text="stats.feedback_pages ? `${stats.feedback_pages} Seiten mit Feedback (30 Tage)` : 'Noch keine Seiten markiert'"></span></div>
-    </div>
     <!-- Eingebauter Scanner-Simulator (einklappbar) -->
     <div class="grp sys-grp"><span>Testen</span></div>
     <template x-if="sim"><div class="agent-card sim-card" :class="{ closed: isCollapsed('c', 'sim', true) }">

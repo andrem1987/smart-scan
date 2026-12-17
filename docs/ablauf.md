@@ -69,7 +69,7 @@ Der Processor holt sich den Job beim Controller ab – mit Seiten und Profileins
 - **Grenzfälle** werden per Texterkennung geprüft. Findet Tesseract Wörter, bleibt die Seite.
 - Bei **„Stapel aufteilen“** trennt ein beidseitig leeres Blatt den Stapel in mehrere Dokumente.
 
-Vorschaubilder und die Analyse jeder Seite gehen an die Weboberfläche. Dort kann eine Entscheidung manuell korrigiert werden. *(Verarbeitung)*
+Vorschaubilder und die Analyse jeder Seite gehen an die Weboberfläche. Eine Entscheidung lässt sich dort über [Seiten bearbeiten](#seiten-bearbeiten) korrigieren. *(Verarbeitung)*
 
 ## 6. Aufbereiten und OCR (Processor)
 
@@ -147,4 +147,3 @@ Wurde der Job schon abgelegt, fragt die Weboberfläche deshalb vor dem Übernehm
 
 - **Live-Fortschritt:** Jeder Schritt wird über Server-Sent Events sofort in der Weboberfläche angezeigt, in der Fortschritts-Kachel und im Protokoll des Jobs.
 - **Erneut verarbeiten:** Startet einen Job ab Schritt 5 neu, mit den bereits gescannten Seiten und ohne neuen Scan. Nützlich nach geänderten Profileinstellungen. Wiederholt wird dasselbe wie beim [Seiten bearbeiten](#seiten-bearbeiten); früher gespeicherte Editor-Vorgaben gelten weiter. Anders als dort greift die Prüfung des Profils wieder – der Job wartet also erneut auf Freigabe, wenn „Prüfen vor dem Ablegen“ eingeschaltet ist.
-- **Debug-Paket:** Enthält Protokoll, Seitenanalyse und optional die Seitenbilder eines Jobs, zum Weitergeben an Claude.

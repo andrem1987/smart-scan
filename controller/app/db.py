@@ -164,7 +164,7 @@ class Page(Base):
     rotate: Mapped[int] = mapped_column(Integer, default=0)                   # 0 | 90 | 180 | 270 (im Uhrzeigersinn)
     position: Mapped[int | None] = mapped_column(Integer, nullable=True)      # Reihenfolge (None = wie gescannt)
     split_before: Mapped[bool | None] = mapped_column(Boolean, nullable=True)  # neues Dokument ab dieser Seite
-    feedback: Mapped[dict] = mapped_column(JSON, default=dict)                # {expected, note, at}
+    feedback: Mapped[dict] = mapped_column(JSON, default=dict)                # nicht mehr genutzt (früheres Debug-Feedback)
     analysis: Mapped[dict] = mapped_column(JSON, default=dict)
     job: Mapped[Job] = relationship(back_populates="pages")
 

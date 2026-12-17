@@ -37,7 +37,6 @@ Alle drei Dienste sind eigene Container. Sie können zusammen auf einem Gerät l
 - **Für Handy optimiert**: Kopfzeile mit Bereichsmenü, Bottom-Sheets, große Touch-Ziele, Hell/Dunkel/Automatisch, als App auf den Startbildschirm legbar.
 - **Fortschritt live** (Server-Sent Events): Scannen → Übertragen → Leerseiten → OCR → Ablage, mit Protokoll.
 - **Seitenvorschau** mit Analyse-Overlay; Seiten manuell behalten/entfernen und **neu verarbeiten**.
-- **Debug-Pakete für Claude**: falsch erkannte Seiten markieren, ZIP mit Kennzahlen, Overlays, Einstellungen und Anleitung herunterladen und im Chat an Claude schicken (Bilder wahlweise verpixelt).
 - **Offline-fähig**: Ist der Controller nicht erreichbar, scannt der Agent per Taste mit der zuletzt bekannten Konfiguration weiter und liefert später nach.
 - Wiederholte Zustellung, Neu-Einreihen bei abgestürztem Worker, automatische Löschung der Rohdaten nach `RETENTION_DAYS`.
 
@@ -92,7 +91,7 @@ Im Modus *Rückseite automatisch erkennen* wird immer vollständig duplex gescan
 
 Warum nicht mehr `--swskip`? Das SANE-Backend wertet eine Seite als beschrieben, sobald *ein einziger* ½-Zoll-Block über dem Schwellwert liegt. Ein schwarzes Lochungsloch füllt rund 18 % eines Blocks – bei `swskip 8` bleibt die Rückseite also immer erhalten. Außerdem blendet das Backend nur den linken und oberen Rand aus; auf der Rückseite liegen die Löcher aber rechts. Siehe [docs/fujitsu-fi-6130.md](docs/fujitsu-fi-6130.md).
 
-Falsch erkannte Seiten in der Job-Ansicht mit **„Falsch erkannt“** markieren, dann unter **System & Debug → Debug-Paket herunterladen** und das ZIP an Claude schicken.
+Falsch erkannte Seiten in der Job-Ansicht über **Seiten bearbeiten** wieder aufnehmen oder entfernen; mit „Übernehmen“ wird der Job neu verarbeitet. Die Ansicht **Analyse** je Seite zeigt, was die Erkennung gesehen hat.
 
 ## Dateinamen und Exportformate
 

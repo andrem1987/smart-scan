@@ -237,7 +237,7 @@ function app() {
     status: { scanners: [], agents: [], workers: [], queue: {} },
     jobs: [], job: null, profiles: [], targets: [], targetTypes: [], defaults: null, stats: {},
     toasts: [], buttonEvents: [], quick: {}, setup: null,
-    jobFilter: '', overlayFor: {}, debugImages: 'pixelated', feedbackDays: 30,
+    jobFilter: '', overlayFor: {},
     STATE_LABELS, STEP_LABELS, COLOR_LABELS, COLOR_HINTS, COMPRESSION_LABELS, COMPRESSION_HINTS, FILENAME_TEMPLATES, DUPLEX_LABELS, NAV, TILE_COLORS, STATE_TINT, EXPORT_FORMATS, ic,
     appsOpen: false, userOpen: false, theme: 'auto', zoomSrc: null,
     sw: null, pw: null, tf: null,   // Wizards: Scanner, Profil, Speicherziel
@@ -1155,27 +1155,6 @@ function app() {
       await this.run(() => api(`/api/jobs/${j.id}`, { method: 'DELETE' }), 'Gelöscht');
       this.go('jobs');
     },
-    async setOverride(p, value) {
-      await this.run(() => api(`/api/jobs/${this.job.id}/pages/${p.index}`, { method: 'PATCH', body: { override: value } }));
-      p.override = value;
-    },
-    async setFeedback(p, expected) {
-      const note = expected ? prompt('Optionale Notiz für die Analyse (z. B. „nur Stempel auf der Rückseite“):', (p.feedback || {}).note || '') : '';
-      if (note === null) return;
-      await this.run(() => api(`/api/jobs/${this.job.id}/pages/${p.index}`, { method: 'PATCH',
-        body: { feedback_expected: expected || 'none', feedback_note: note || '' } }), expected ? 'Feedback gespeichert' : 'Feedback entfernt');
-      p.feedback = expected ? { expected, note } : {};
-    },
-    async markWrong(p) {
-      const a = p.analysis || {};
-      const expected = (a.keep === false || a.blank) ? 'content' : 'blank';
-      await this.setFeedback(p, expected);
-      // Gleich passend korrigieren, damit „Neu verarbeiten“ das richtige Ergebnis liefert
-      await this.setOverride(p, expected === 'content' ? 'keep' : 'remove');
-    },
-    debugUrl(job) { return `/api/jobs/${job.id}/debug-bundle?images=${this.debugImages}`; },
-    feedbackDebugUrl() { return `/api/debug-bundle?days=${this.feedbackDays}&images=${this.debugImages}`; },
-
     // ----------------------------------------------------- Scanner-Wizard
     newScannerWizard(existing = null) {
       this.sw = {
