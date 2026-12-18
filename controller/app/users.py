@@ -146,14 +146,29 @@ class Viewer:
     id: int | None
     username: str
     role: str
+    scanners: frozenset | None = None     # erlaubte Scanner-IDs; None = alle (Admins immer alle)
 
     @property
     def is_admin(self) -> bool:
         return self.role == "admin"
 
-    def can_see_job(self, job_user_id) -> bool:
-        # Tasten-Scans (ohne Benutzer) sehen alle, sonst nur eigene – Admins sehen alles
-        return self.is_admin or job_user_id is None or job_user_id == self.id
+    @property
+    def restricted(self) -> bool:
+        return not self.is_admin and self.scanners is not None
+
+    def can_use_scanner(self, scanner_id) -> bool:
+        return not self.restricted or scanner_id in self.scanners
+
+    def can_see_job(self, job_user_id, scanner_id=None) -> bool:
+        """Admins sehen alles; eigene Jobs immer; Tasten-Scans (ohne Benutzer) nur an erlaubten Scannern."""
+        if self.is_admin or (job_user_id is not None and job_user_id == self.id):
+            return True
+        return job_user_id is None and (scanner_id is None or self.can_use_scanner(scanner_id))
+
+
+def viewer_for(u: User) -> Viewer:
+    ids = u.scanner_ids
+    return Viewer(u.id, u.username, u.role, None if ids is None else frozenset(int(i) for i in ids))
 
 
 ANON = Viewer(None, "anonymous", "admin")
@@ -168,7 +183,7 @@ def current_user(request: Request) -> Viewer:
         with db.SessionLocal() as s:
             u = s.get(User, data["uid"])
             if u and not u.disabled and u.session_version == data.get("v"):
-                return Viewer(u.id, u.username, u.role)
+                return viewer_for(u)
     raise HTTPException(401, "Nicht angemeldet")
 
 
@@ -205,7 +220,7 @@ def api_viewer(request: Request) -> Viewer:
         if not k.last_used or (now - k.last_used).total_seconds() > 60:   # nicht bei jedem Abruf schreiben
             k.last_used, k.last_ip = now, (request.client.host if request.client else "")[:64]
             s.commit()
-        return Viewer(u.id, u.username, u.role)
+        return viewer_for(u)
 
 
 def require_admin(viewer: Viewer = Depends(current_user)) -> Viewer:

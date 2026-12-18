@@ -60,6 +60,7 @@ class User(Base):
     oidc_issuer: Mapped[str] = mapped_column(String(255), default="")
     disabled: Mapped[bool] = mapped_column(Boolean, default=False)
     session_version: Mapped[int] = mapped_column(Integer, default=1)        # erhöhen = alle Sitzungen beenden
+    scanner_ids: Mapped[list | None] = mapped_column(JSON, nullable=True, default=None)   # None = alle Scanner
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     last_login: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     last_login_method: Mapped[str] = mapped_column(String(20), default="")

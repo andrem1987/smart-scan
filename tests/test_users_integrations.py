@@ -292,3 +292,86 @@ def test_api_keys_read_only(env):
         s.delete(s.get(Scanner, sid))
         s.delete(s.get(Node, "agent:hk"))
         s.commit()
+
+
+def test_scanner_permissions(env):
+    """Scanner-Zugriff je Benutzer: Status, Scannerliste, Profile, Jobs, Scan starten, Dashboard, API v1, Ereignisse."""
+    c, db, *_ = env
+    from app.db import Job, Node, Profile, Scanner, User, utcnow
+    from app.events import _allowed
+    from app.users import Viewer
+    login(c, "admin", "pw")
+    with db.SessionLocal() as s:
+        s.add(Node(id="agent:perm", kind="agent", name="pi", last_seen=utcnow(),
+                   info={"devices": [{"name": "dev:a"}, {"name": "dev:b"}], "states": {}}))
+        a = Scanner(name="Perm A", agent_id="agent:perm", device="dev:a")
+        b = Scanner(name="Perm B", agent_id="agent:perm", device="dev:b")
+        s.add_all([a, b])
+        s.flush()
+        pg = Profile(name="Perm global", settings={}, scanner_ids=[])
+        pa = Profile(name="Perm nur A", settings={}, scanner_ids=[a.id])
+        pb = Profile(name="Perm nur B", settings={}, scanner_ids=[b.id])
+        s.add_all([pg, pa, pb])
+        s.commit()
+        A, B, PG, PB = a.id, b.id, pg.id, pb.id
+    uid = c.post("/api/admin/users", json={"username": "rita", "password": "ritapass1", "scanner_access": "selected",
+                                           "scanner_ids": [A]}).json()["id"]
+    assert [u for u in c.get("/api/admin/users").json() if u["id"] == uid][0]["scanner_ids"] == [A]
+    with db.SessionLocal() as s:
+        for jid, sid, user in (("perm-btn-a", A, None), ("perm-btn-b", B, None), ("perm-own-b", B, uid),
+                               ("perm-adm-a", A, 1)):
+            s.add(Job(id=jid, scanner_id=sid, scanner_name="x", profile_name="P", state="done", user_id=user))
+        s.commit()
+    login(c, "rita", "ritapass1")
+    assert c.get("/api/me").json()["scanners_restricted"] is True
+    assert [x["id"] for x in c.get("/api/status").json()["scanners"] if x["name"].startswith("Perm")] == [A]
+    assert [x["id"] for x in c.get("/api/scanners").json() if x["name"].startswith("Perm")] == [A]
+    names = {p["name"] for p in c.get("/api/profiles").json()}
+    assert {"Perm global", "Perm nur A"} <= names and "Perm nur B" not in names
+    ids = {j["id"] for j in c.get("/api/jobs?limit=500").json()}
+    assert {"perm-btn-a", "perm-own-b"} <= ids and not ids & {"perm-btn-b", "perm-adm-a"}
+    assert c.get("/api/jobs/perm-btn-b").status_code == 404
+    assert c.get("/api/jobs/perm-own-b").status_code == 200        # eigene Jobs bleiben sichtbar
+    assert c.post("/api/scan", json={"scanner_id": B, "profile_id": PG}).status_code == 403
+    assert c.post("/api/scan", json={"scanner_id": A, "profile_id": PB}).status_code == 403
+    assert c.post("/api/scan", json={"scanner_id": A, "profile_id": PG}).status_code != 403   # erlaubt (ggf. „nicht bereit“)
+    # Dashboard: Kachel für B wird ausgeblendet, beim Speichern aber nicht gelöscht
+    with db.SessionLocal() as s:
+        from app.db import KV
+        import json as _json
+        s.merge(KV(key=f"dashboard:u{uid}", value=_json.dumps([
+            {"id": "ta", "type": "scanner", "w": 1, "x": None, "config": {"scanner_id": A}},
+            {"id": "tb", "type": "scanner", "w": 1, "x": None, "config": {"scanner_id": B}}])))
+        s.commit()
+    assert [t["id"] for t in c.get("/api/dashboard").json()["tiles"]] == ["ta"]
+    c.put("/api/dashboard", json={"tiles": [{"id": "ta", "type": "scanner", "w": 2, "config": {"scanner_id": A}},
+                                            {"id": "tx", "type": "scanner", "w": 1, "config": {"scanner_id": B}}]})
+    # API v1 mit Schlüssel
+    key = c.post("/api/account/api-keys", json={"name": "t"}).json()["key"]
+    h = {"Authorization": f"Bearer {key}"}
+    assert [x["id"] for x in c.get("/api/v1/scanners", headers=h).json() if x["name"].startswith("Perm")] == [A]
+    assert c.get(f"/api/v1/scanners/{B}", headers=h).status_code == 404
+    assert c.get("/api/v1/jobs/perm-btn-b", headers=h).status_code == 404
+    # Ereignisse
+    v = Viewer(uid, "rita", "user", frozenset({A}))
+    assert _allowed(v, ("job", None, A)) and not _allowed(v, ("job", None, B)) and _allowed(v, ("job", uid, B))
+    assert _allowed(v, ("scanner", A)) and not _allowed(v, ("scanner", B))
+    # wieder alle Scanner → B-Kachel ist noch da, neue Kachel für B wurde nicht angelegt
+    login(c, "admin", "pw")
+    u = [x for x in c.get("/api/admin/users").json() if x["id"] == uid][0]
+    c.put(f"/api/admin/users/{uid}", json={"username": u["username"], "role": "user", "scanner_access": "all"})
+    login(c, "rita", "ritapass1")
+    tiles = c.get("/api/dashboard").json()["tiles"]
+    assert [t["id"] for t in tiles] == ["ta", "tb"] and tiles[0]["w"] == 2
+    assert {"perm-btn-b"} <= {j["id"] for j in c.get("/api/jobs?limit=500").json()}
+    # ohne scanner_access im Body bleibt die Einstellung unverändert
+    login(c, "admin", "pw")
+    c.put(f"/api/admin/users/{uid}", json={"username": u["username"], "role": "user"})
+    with db.SessionLocal() as s:
+        assert s.get(User, uid).scanner_ids is None
+        for jid in ("perm-btn-a", "perm-btn-b", "perm-own-b", "perm-adm-a"):
+            s.delete(s.get(Job, jid))
+        for p in s.query(Profile).filter(Profile.name.like("Perm%")):
+            s.delete(p)
+        s.delete(s.get(Scanner, A)); s.delete(s.get(Scanner, B)); s.delete(s.get(Node, "agent:perm"))
+        s.commit()

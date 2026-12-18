@@ -120,7 +120,7 @@ def me(viewer: Viewer = Depends(current_user), s: Session = Depends(db.get_sessi
     return {"user": viewer.username, "id": viewer.id, "role": viewer.role, "is_admin": viewer.is_admin,
             "display_name": (u.display_name if u else "") or viewer.username, "email": u.email if u else "",
             "auth_disabled": config.AUTH_DISABLED, "version": VERSION,
-            "totp_enabled": bool(u and u.totp_enabled),
+            "totp_enabled": bool(u and u.totp_enabled), "scanners_restricted": viewer.restricted,
             "needs_2fa_setup": bool(u and st["require_2fa"] and u.password_hash and not u.totp_enabled)}
 
 
@@ -548,6 +548,7 @@ def _user_dict(u: User, s) -> dict:
             "totp_enabled": u.totp_enabled,
             "passkeys": len(list(s.scalars(select(Passkey.id).where(Passkey.user_id == u.id)))),
             "api_keys": len(list(s.scalars(select(ApiKey.id).where(ApiKey.user_id == u.id)))),
+            "scanner_ids": u.scanner_ids,
             "integrations": len(list(s.scalars(select(Integration.id).where(Integration.user_id == u.id)))),
             "created_at": u.created_at.isoformat(), "last_login": u.last_login.isoformat() if u.last_login else None,
             "last_login_method": u.last_login_method}
@@ -565,6 +566,17 @@ class UserIn(BaseModel):
     role: str = "user"
     password: str = ""
     disabled: bool = False
+    scanner_access: str | None = None    # "all" | "selected" – fehlt: unverändert lassen
+    scanner_ids: list[int] = []
+
+
+def _apply_scanner_access(u: User, body: UserIn):
+    if body.scanner_access == "all":
+        u.scanner_ids = None
+    elif body.scanner_access == "selected":
+        u.scanner_ids = sorted({int(i) for i in body.scanner_ids})
+    elif body.scanner_access is not None:
+        raise HTTPException(400, "Unbekannter Scanner-Zugriff")
 
 
 @admin.post("/users")
@@ -580,6 +592,7 @@ def create_user(body: UserIn, s: Session = Depends(db.get_session)):
         raise HTTPException(400, p)
     u = User(username=name[:120], display_name=body.display_name.strip()[:120], email=body.email.strip()[:200],
              role=body.role, password_hash=hash_password(body.password) if body.password else "", disabled=body.disabled)
+    _apply_scanner_access(u, body)
     s.add(u)
     s.commit()
     return _user_dict(u, s)
@@ -600,6 +613,7 @@ def update_user(uid: int, body: UserIn, viewer: Viewer = Depends(require_admin),
     if body.disabled and not u.disabled:
         u.session_version += 1
     u.role, u.disabled = body.role, body.disabled
+    _apply_scanner_access(u, body)
     if body.password:
         if (p := password_problem(body.password)):
             raise HTTPException(400, p)

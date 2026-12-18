@@ -898,6 +898,8 @@
                 <span class="badge" x-show="u.passkeys" x-text="u.passkeys + ' Passkey' + (u.passkeys > 1 ? 's' : '')"></span>
                 <span class="badge" x-show="u.oidc">SSO</span>
                 <span class="badge" x-show="u.integrations" x-text="u.integrations + ' Integration' + (u.integrations > 1 ? 'en' : '')"></span>
+                <span class="badge" x-show="userScannerBadge(u)" :title="(u.scanner_ids || []).map(id => (status.scanners.find(s => s.id === id) || {}).name).filter(Boolean).join(', ')"
+                      x-text="userScannerBadge(u)"></span>
               </span></span>
             <span class="end" x-html="ic('chevronRight')"></span>
           </button>
@@ -1210,6 +1212,19 @@
       <div class="opt-grid">
         <button type="button" class="pick" :aria-pressed="uf.role === 'user'" @click="uf.role = 'user'"><span class="box"></span><span><b>Benutzer</b><small>Übersicht, scannen, eigene Jobs, Integrationen und Integrationsprofile</small></span></button>
         <button type="button" class="pick" :aria-pressed="uf.role === 'admin'" @click="uf.role = 'admin'"><span class="box"></span><span><b>Admin</b><small>Zusätzlich Scanner, Profile, Speicherziele, System, Benutzer und Anmeldung</small></span></button>
+      </div>
+      <div class="grp with-info">Scanner-Zugriff<button type="button" class="info-btn" aria-label="Info" x-html="ic('info')"></button><span class="tip-body" hidden>Welche Scanner der Benutzer sieht und nutzen darf – auf der Übersicht, unter Profile und Jobs und über die API. Profile, die nur für andere Scanner gelten, und Tasten-Scans an anderen Scannern bleiben verborgen; eigene Jobs sieht er immer. Neu angeschlossene Scanner bekommt er nur mit „Alle Scanner“ automatisch.</span></div>
+      <p class="small muted" x-show="uf.role === 'admin'" style="margin:2px 0 6px">Admins haben immer Zugriff auf alle Scanner.</p>
+      <div x-show="uf.role !== 'admin'">
+        <label class="switch first"><span><b>Alle Scanner</b><small>auch Scanner, die später dazukommen</small></span>
+          <input type="checkbox" :checked="uf.scanner_access === 'all'" @change="uf.scanner_access = $event.target.checked ? 'all' : 'selected'"></label>
+        <template x-if="uf.scanner_access === 'selected'"><div>
+          <template x-for="sc in status.scanners" :key="sc.id">
+            <label class="switch"><span><b x-text="sc.name"></b><small x-text="sc.agent_name"></small></span>
+              <input type="checkbox" :checked="uf.scanner_sel.includes(sc.id)" @change="ufToggleScanner(sc.id)"></label>
+          </template>
+          <p class="small warn" x-show="!uf.scanner_sel.some(id => status.scanners.some(s => s.id === id))" style="margin:6px 0 0">Ohne Scanner kann der Benutzer nicht scannen und sieht nur seine eigenen Jobs.</p>
+        </div></template>
       </div>
       <label class="field" style="margin-top:10px"><span x-text="uf.edit ? 'Neues Passwort (leer = unverändert)' : 'Passwort (optional, z. B. leer bei SSO)'"></span>
         <input class="input" type="password" x-model="uf.password" autocomplete="new-password"><small>mindestens 8 Zeichen</small></label>

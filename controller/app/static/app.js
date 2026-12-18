@@ -1698,10 +1698,22 @@ function app() {
       } catch (e) { this.toast(e.message, 'error'); }
     },
     userForm(u = null) {
-      this.uf = u ? { ...u, password: '', edit: true } : { username: '', display_name: '', email: '', role: 'user', password: '', disabled: false, edit: false };
+      this.uf = u ? { ...u, password: '', edit: true } : { username: '', display_name: '', email: '', role: 'user', password: '', disabled: false, edit: false, scanner_ids: null };
+      this.uf.scanner_access = this.uf.scanner_ids == null ? 'all' : 'selected';
+      this.uf.scanner_sel = [...(this.uf.scanner_ids || [])];
+    },
+    ufToggleScanner(id) {
+      const a = this.uf.scanner_sel, i = a.indexOf(id);
+      if (i >= 0) a.splice(i, 1); else a.push(id);
+    },
+    userScannerBadge(u) {
+      if (u.role === 'admin' || u.scanner_ids == null) return '';
+      const n = u.scanner_ids.filter(id => this.status.scanners.some(s => s.id === id)).length;
+      return n ? n + ' Scanner' : 'kein Scanner';
     },
     async saveUser() {
-      const f = this.uf, body = { username: f.username, display_name: f.display_name, email: f.email, role: f.role, password: f.password, disabled: f.disabled };
+      const f = this.uf, body = { username: f.username, display_name: f.display_name, email: f.email, role: f.role, password: f.password, disabled: f.disabled,
+        scanner_access: f.scanner_access, scanner_ids: f.scanner_sel };
       const r = await this.run(() => f.edit ? api(`/api/admin/users/${f.id}`, { method: 'PUT', body }) : api('/api/admin/users', { method: 'POST', body }),
         f.edit ? 'Benutzer gespeichert' : 'Benutzer angelegt');
       if (r) { this.uf = null; this.loadAdmin(); if (f.id === this.me.id) this.me = await api('/api/me'); }

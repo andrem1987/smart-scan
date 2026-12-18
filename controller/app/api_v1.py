@@ -39,10 +39,8 @@ def _job_out(j: Job) -> dict:
 
 
 def _visible_jobs(s: Session, viewer: Viewer):
-    q = select(Job).order_by(Job.created_at.desc())
-    if not viewer.is_admin:
-        q = q.where((Job.user_id.is_(None)) | (Job.user_id == viewer.id))
-    return q
+    from .api_ui import job_filter
+    return job_filter(select(Job).order_by(Job.created_at.desc()), viewer)
 
 
 def _scanner_out(s: Session, sc: Scanner, agents: dict[str, Node], viewer: Viewer) -> dict:
@@ -69,17 +67,18 @@ def _scanner_out(s: Session, sc: Scanner, agents: dict[str, Node], viewer: Viewe
     }
 
 
-def _scanners(s: Session) -> tuple[list[Scanner], dict[str, Node]]:
+def _scanners(s: Session, viewer: Viewer) -> tuple[list[Scanner], dict[str, Node]]:
     hide = _hidden_agent(s)
     agents = {n.id: n for n in s.scalars(select(Node).where(Node.kind == "agent")) if n.id != hide}
-    scanners = [sc for sc in s.scalars(select(Scanner).order_by(Scanner.name)) if sc.agent_id != hide]
+    scanners = [sc for sc in s.scalars(select(Scanner).order_by(Scanner.name))
+                if sc.agent_id != hide and viewer.can_use_scanner(sc.id)]
     return scanners, agents
 
 
 @router.get("/status")
 def status(viewer: Viewer = Depends(api_viewer), s: Session = Depends(db.get_session)):
     """Kurzüberblick: Version, Scanner, Agents, Processoren, Warteschlange."""
-    scanners, agents = _scanners(s)
+    scanners, agents = _scanners(s, viewer)
     outs = [_scanner_out(s, sc, agents, viewer) for sc in scanners]
     workers = [n for n in s.scalars(select(Node).where(Node.kind == "worker"))]
     counts = dict(s.execute(select(Job.state, func.count()).where(Job.state.in_(ACTIVE_STATES))
@@ -96,14 +95,14 @@ def status(viewer: Viewer = Depends(api_viewer), s: Session = Depends(db.get_ses
 
 @router.get("/scanners")
 def scanners(viewer: Viewer = Depends(api_viewer), s: Session = Depends(db.get_session)):
-    scs, agents = _scanners(s)
+    scs, agents = _scanners(s, viewer)
     return [_scanner_out(s, sc, agents, viewer) for sc in scs]
 
 
 @router.get("/scanners/{ref}")
 def scanner(ref: str, viewer: Viewer = Depends(api_viewer), s: Session = Depends(db.get_session)):
     """Ein Scanner – über seine Nummer (z. B. 1) oder seinen Namen (Groß-/Kleinschreibung egal)."""
-    scs, agents = _scanners(s)
+    scs, agents = _scanners(s, viewer)
     sc = next((x for x in scs if str(x.id) == ref), None) or next((x for x in scs if x.name.lower() == ref.lower()), None)
     if not sc:
         raise HTTPException(404, "Scanner nicht gefunden")
@@ -126,6 +125,6 @@ def job(job_id: str, viewer: Viewer = Depends(api_viewer), s: Session = Depends(
     j = s.get(Job, job_id)
     if not j and len(job_id) >= 6:   # Kurzform (erste Zeichen der ID)
         j = s.scalars(select(Job).where(Job.id.like(f"{job_id}%"))).first()
-    if not j or not viewer.can_see_job(j.user_id):
+    if not j or not viewer.can_see_job(j.user_id, j.scanner_id):
         raise HTTPException(404, "Job nicht gefunden")
     return _job_out(j)

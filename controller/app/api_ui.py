@@ -85,7 +85,7 @@ def _sim_hidden(s) -> str | None:
 
 
 @router.get("/status")
-def status(s: Session = Depends(db.get_session)):
+def status(viewer: Viewer = Depends(current_user), s: Session = Depends(db.get_session)):
     hide = _sim_hidden(s)
     nodes = [n for n in s.scalars(select(Node)).all() if n.id != hide]
     agents = {n.id: n for n in nodes if n.kind == "agent"}
@@ -108,7 +108,7 @@ def status(s: Session = Depends(db.get_session)):
         "agents": agent_dicts,
         "workers": workers,
         "scanners": [_scanner_dict(sc, agents) for sc in s.scalars(select(Scanner).order_by(Scanner.name))
-                     if sc.agent_id != hide],
+                     if sc.agent_id != hide and viewer.can_use_scanner(sc.id)],
         "hidden_scanners": [sc.id for sc in s.scalars(select(Scanner).where(Scanner.agent_id == hide))] if hide else [],
         "queue": counts,
     }
@@ -131,7 +131,15 @@ def _dash_key(viewer: Viewer) -> str:
 def get_dashboard(viewer: Viewer = Depends(current_user), s: Session = Depends(db.get_session)):
     # Eigenes Dashboard je Benutzer; ohne eigenes: das bisherige gemeinsame als Vorlage
     kv = s.get(KV, _dash_key(viewer)) or s.get(KV, "dashboard")
-    return {"tiles": json.loads(kv.value) if kv and kv.value else None}
+    tiles = json.loads(kv.value) if kv and kv.value else None
+    if tiles is not None and viewer.restricted:
+        tiles = [t for t in tiles if _tile_allowed(t, viewer)]
+    return {"tiles": tiles}
+
+
+def _tile_allowed(t: dict, viewer: Viewer) -> bool:
+    sid = (t.get("config") or {}).get("scanner_id")
+    return sid in (None, "") or viewer.can_use_scanner(int(sid))
 
 
 @router.put("/dashboard")
@@ -149,6 +157,12 @@ def put_dashboard(body: DashboardIn, viewer: Viewer = Depends(current_user), s: 
             cfg = {"text": str(cfg.get("text") or "")[:120], **({"color": cfg["color"]} if cfg.get("color") else {})}
         t["config"] = cfg
         tiles.append({"id": str(t.get("id") or ""), "type": t["type"], "w": w, "x": x, "config": t.get("config") or {}})
+    if viewer.restricted:
+        # Kacheln nicht (mehr) freigegebener Scanner: nicht anlegen, aber gespeicherte behalten –
+        # bekommt der Benutzer den Scanner wieder, sind sie wieder da
+        tiles = [t for t in tiles if _tile_allowed(t, viewer)]
+        old = s.get(KV, _dash_key(viewer))
+        tiles += [t for t in (json.loads(old.value) if old and old.value else []) if not _tile_allowed(t, viewer)]
     s.merge(KV(key=_dash_key(viewer), value=json.dumps(tiles)))
     s.commit()
     return {"ok": True}
@@ -437,10 +451,11 @@ def _validate_trigger(s: Session, body):
 
 
 @router.get("/scanners")
-def list_scanners(s: Session = Depends(db.get_session)):
+def list_scanners(viewer: Viewer = Depends(current_user), s: Session = Depends(db.get_session)):
     agents = {n.id: n for n in s.scalars(select(Node).where(Node.kind == "agent"))}
     hide = _sim_hidden(s)
-    return [_scanner_dict(sc, agents) for sc in s.scalars(select(Scanner).order_by(Scanner.name)) if sc.agent_id != hide]
+    return [_scanner_dict(sc, agents) for sc in s.scalars(select(Scanner).order_by(Scanner.name))
+            if sc.agent_id != hide and viewer.can_use_scanner(sc.id)]
 
 
 @router.post("/scanners", dependencies=ADMIN)
@@ -500,10 +515,16 @@ def _profile_dict(p: Profile, integ: Integration | None = None) -> dict:
     return d
 
 
+def profile_visible(p: Profile, viewer: Viewer) -> bool:
+    """Integrationsprofile nur für den Besitzer. Standardprofile: global (alle Scanner) für jeden,
+    scannerspezifische nur, wenn der Benutzer mindestens einen dieser Scanner nutzen darf."""
+    if (p.kind or "standard") == "integration":
+        return p.owner_id is not None and p.owner_id == viewer.id
+    return not p.scanner_ids or not viewer.restricted or any(viewer.can_use_scanner(i) for i in p.scanner_ids)
+
+
 def visible_profiles(s: Session, viewer: Viewer) -> list[Profile]:
-    """Standardprofile sieht jeder; Integrationsprofile nur der Besitzer."""
-    return [p for p in s.scalars(select(Profile).order_by(Profile.name))
-            if (p.kind or "standard") != "integration" or (p.owner_id is not None and p.owner_id == viewer.id)]
+    return [p for p in s.scalars(select(Profile).order_by(Profile.name)) if profile_visible(p, viewer)]
 
 
 def _can_edit(p: Profile, viewer: Viewer) -> bool:
@@ -561,13 +582,22 @@ def _check_profile(s: Session, body: ProfileIn, viewer: Viewer) -> dict:
     return settings
 
 
+def _scoped_scanner_ids(new: list[int], old: list[int] | None, viewer: Viewer) -> list[int]:
+    """Benutzer mit eingeschränktem Scanner-Zugriff wählen nur unter ihren Scannern; andere, schon
+    eingetragene Scanner (die sie nicht sehen) bleiben erhalten."""
+    if not viewer.restricted:
+        return new
+    return sorted({i for i in new if viewer.can_use_scanner(i)} | {i for i in (old or []) if not viewer.can_use_scanner(i)})
+
+
 @router.post("/profiles")
 def create_profile(body: ProfileIn, viewer: Viewer = Depends(current_user), s: Session = Depends(db.get_session)):
     if body.kind != "integration" and not viewer.is_admin:
         raise HTTPException(403, "Standardprofile legen nur Admins an – du kannst Integrationsprofile anlegen")
     settings = _check_profile(s, body, viewer)
     integ = body.kind == "integration"
-    p = Profile(name=body.name, description=body.description, settings=settings, scanner_ids=body.scanner_ids,
+    p = Profile(name=body.name, description=body.description, settings=settings,
+                scanner_ids=_scoped_scanner_ids(body.scanner_ids, [], viewer),
                 kind=body.kind, integration_id=body.integration_id if integ else None,
                 owner_id=viewer.id if integ else None)
     s.add(p)
@@ -591,7 +621,8 @@ def update_profile(pid: int, body: ProfileIn, viewer: Viewer = Depends(current_u
     if body.kind == "standard" and not viewer.is_admin:
         raise HTTPException(403, "Standardprofile bearbeiten nur Admins")
     p.settings = _check_profile(s, body, viewer)
-    p.name, p.description, p.scanner_ids = body.name, body.description, body.scanner_ids
+    p.name, p.description = body.name, body.description
+    p.scanner_ids = _scoped_scanner_ids(body.scanner_ids, p.scanner_ids, viewer)
     p.kind = body.kind
     p.integration_id = body.integration_id if body.kind == "integration" else None
     p.owner_id = viewer.id if body.kind == "integration" else None
@@ -817,9 +848,19 @@ def test_target(body: TargetTestIn, s: Session = Depends(db.get_session)):
 
 
 # ------------------------------------------------------------------ Jobs
+def job_filter(q, viewer: Viewer):
+    """Jobs, die ein Benutzer sieht: Admins alle; sonst eigene und Tasten-Scans an erlaubten Scannern."""
+    if viewer.is_admin:
+        return q
+    button = Job.user_id.is_(None)
+    if viewer.restricted:
+        button = button & (Job.scanner_id.is_(None) | Job.scanner_id.in_(sorted(viewer.scanners)))
+    return q.where(button | (Job.user_id == viewer.id))
+
+
 def _visible_job(s: Session, job_id: str, viewer: Viewer) -> Job:
     j = s.get(Job, job_id)
-    if not j or not viewer.can_see_job(j.user_id):
+    if not j or not viewer.can_see_job(j.user_id, j.scanner_id):
         _404()
     return j
 
@@ -827,9 +868,7 @@ def _visible_job(s: Session, job_id: str, viewer: Viewer) -> Job:
 @router.get("/jobs")
 def list_jobs(limit: int = 50, state: str | None = None, scanner_id: int | None = None,
               viewer: Viewer = Depends(current_user), s: Session = Depends(db.get_session)):
-    q = select(Job).order_by(Job.created_at.desc()).limit(min(limit, 500))
-    if not viewer.is_admin:
-        q = q.where((Job.user_id.is_(None)) | (Job.user_id == viewer.id))
+    q = job_filter(select(Job).order_by(Job.created_at.desc()).limit(min(limit, 500)), viewer)
     if state == "active":
         q = q.where(Job.state.in_(ACTIVE_STATES + ("delivering",)))
     elif state:
@@ -869,6 +908,12 @@ class ScanIn(BaseModel):
 def start_scan(body: ScanIn, viewer: Viewer = Depends(current_user), s: Session = Depends(db.get_session)):
     sc = s.get(Scanner, body.scanner_id) or _404()
     p = s.get(Profile, body.profile_id) or _404()
+    if not viewer.can_use_scanner(sc.id):
+        raise HTTPException(403, "Kein Zugriff auf diesen Scanner")
+    if not profile_visible(p, viewer):
+        raise HTTPException(403, "Kein Zugriff auf dieses Profil")
+    if p.scanner_ids and sc.id not in p.scanner_ids:
+        raise HTTPException(409, f"Profil „{p.name}“ gilt nicht für Scanner „{sc.name}“")
     trigger = {}
     if (p.kind or "standard") == "integration":
         if p.owner_id != viewer.id:

@@ -10,7 +10,7 @@ smart-scan stellt unter `/api/v1` eine kleine, **nur lesende** API bereit: Zusta
    - `Authorization: Bearer ssk_…` oder
    - `X-API-Key: ssk_…`
 
-Ein Schlüssel hat die Rechte seines Benutzers: Normale Benutzer sehen nur ihre eigenen Jobs und die Tasten-Scans, Admins alle. Er kann aber **nichts ändern oder starten** und gilt **nur für `/api/v1`** – die übrigen Endpunkte der Weboberfläche lehnen ihn ab. Unter **Mein Konto** steht, wann und von welcher Adresse jeder Schlüssel zuletzt benutzt wurde; über den Papierkorb wird er sofort widerrufen. Wird der Benutzer deaktiviert oder gelöscht, sind auch seine Schlüssel ungültig.
+Ein Schlüssel hat die Rechte seines Benutzers: Normale Benutzer sehen nur ihre eigenen Jobs und die Tasten-Scans, Admins alle. Ist der Benutzer auf bestimmte Scanner beschränkt (Administration → Benutzer → Scanner-Zugriff), liefert die API auch nur diese Scanner und deren Tasten-Scans. Er kann aber **nichts ändern oder starten** und gilt **nur für `/api/v1`** – die übrigen Endpunkte der Weboberfläche lehnen ihn ab. Unter **Mein Konto** steht, wann und von welcher Adresse jeder Schlüssel zuletzt benutzt wurde; über den Papierkorb wird er sofort widerrufen. Wird der Benutzer deaktiviert oder gelöscht, sind auch seine Schlüssel ungültig.
 
 > Der Schlüssel wird im Klartext übertragen. Außerhalb des eigenen Netzes smart-scan nur über HTTPS (Reverse-Proxy) erreichbar machen.
 
