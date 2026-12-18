@@ -15,6 +15,7 @@ services:
       SANE_BACKENDS: fujitsu                     # nur benötigte SANE-Backends laden (schneller, keine Netzwerksuche)
       # SCAN_FORMAT: tiff                       # Raspberry Pi 2 / schwache CPU: unkomprimiert übertragen
       # IGNORE_DEVICES: "v4l:,net:"              # Gerätepräfixe ignorieren
+      # HOST_IP: 192.168.1.20                    # IP unter System anzeigen, falls der Controller nur eine Docker-/Proxy-Adresse sieht
     volumes:
       - /dev/bus/usb:/dev/bus/usb
       - /run/udev:/run/udev:ro

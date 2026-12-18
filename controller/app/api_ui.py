@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from smartscan_common import VERSION, naming
 from smartscan_common import targets as tmod
+from smartscan_common.sysinfo import is_docker_net
 
 from . import benchmark, config, db, nodelog
 import json
@@ -38,8 +39,29 @@ async def events(viewer: Viewer = Depends(current_user)):
 
 
 # ----------------------------------------------------------------- Status
+def node_ip(n: Node) -> tuple[str, str]:
+    """Anzeige-IP eines Agents/Processors und ggf. ein Hinweis dazu.
+
+    Vorrang: HOST_IP aus der compose.yml → vom Controller gesehene Adresse → eigene Adressen des
+    Geräts. Adressen aus dem Docker-internen Netz (172.16.0.0/12) nur, wenn es nichts anderes gibt."""
+    info = n.info or {}
+    sysi = info.get("sys") or {}
+    if sysi.get("host_ip"):
+        return sysi["host_ip"], ""
+    seen = info.get("ip_seen") or ""
+    if seen and not is_docker_net(seen) and seen not in ("127.0.0.1", "::1"):
+        return seen, ""
+    own = [ip for ip in sysi.get("ips") or [] if not is_docker_net(ip)]
+    if own:
+        return own[0], ""
+    if seen in ("127.0.0.1", "::1"):
+        return "", "im Controller"
+    return seen, ("Docker-intern" if seen else "")
+
+
 def _node_dict(n: Node) -> dict:
-    return {"id": n.id, "kind": n.kind, "name": n.name, "label": (n.info or {}).get("label") or "",
+    ip, ip_note = node_ip(n)
+    return {"ip": ip, "ip_note": ip_note, "id": n.id, "kind": n.kind, "name": n.name, "label": (n.info or {}).get("label") or "",
             "display": agent_label(n), "version": n.version, "hostname": n.hostname,
             "online": node_online(n), "last_seen": n.last_seen.isoformat(),
             "devices": (n.info or {}).get("devices", []), "states": (n.info or {}).get("states", {}),
@@ -215,6 +237,28 @@ def put_worker_order(body: OrderIn, s: Session = Depends(db.get_session)):
     s.merge(KV(key="worker_order", value=json.dumps(ids)))
     s.commit()
     return {"ok": True}
+
+
+@router.get("/nodes/{node_id:path}/sysinfo", dependencies=ADMIN)
+def node_sysinfo(node_id: str, s: Session = Depends(db.get_session)):
+    """Detailfenster unter System: Systeminfos (minütlich vom Gerät gemeldet) und Kennzahlen."""
+    n = s.get(Node, node_id)
+    if not n:
+        raise HTTPException(404, "Unbekannt")
+    info = n.info or {}
+    out = {**_node_dict(n), "ip_seen": info.get("ip_seen") or "", "sys": info.get("sys") or None,
+           "sys_at": info.get("sys_at")}
+    if n.kind == "worker":
+        today = datetime.combine(utcnow().date(), datetime.min.time())
+        rows = s.execute(select(Job.created_at, Job.page_count)
+                         .where(Job.worker == n.name, Job.state.in_(("done", "partial")))).all()
+        out["stats"] = {"jobs_total": len(rows), "jobs_today": sum(1 for c, _ in rows if c and c >= today),
+                        "pages_total": sum(p or 0 for _, p in rows)}
+    else:
+        out["scanners"] = [{"id": sc.id, "name": sc.name, "device": sc.device, "model": sc.model,
+                            "vendor": sc.vendor, "enabled": sc.enabled}
+                           for sc in s.scalars(select(Scanner).where(Scanner.agent_id == n.id))]
+    return out
 
 
 @router.get("/nodes/{node_id:path}/log", dependencies=ADMIN)

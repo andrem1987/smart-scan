@@ -243,7 +243,7 @@ function app() {
     sw: null, pw: null, tf: null,   // Wizards: Scanner, Profil, Speicherziel
     es: null,
     // Dashboard
-    swipeOpen: null, rv: null, rvDrag: null, rvJustDragged: false, sim: null, simBusy: false, wkDrag: null, logView: null, bench: null, collapsed: {}, presetsOpen: false, busyPreset: null, exp: null, imp: null,
+    swipeOpen: null, rv: null, rvDrag: null, rvJustDragged: false, sim: null, simBusy: false, wkDrag: null, nodeView: null, logView: null, bench: null, collapsed: {}, presetsOpen: false, busyPreset: null, exp: null, imp: null,
     tiles: [], editMode: false, resizeId: null, _pos: {}, tilesBackup: null, at: null, _drag: null, _grid: null, _scheduleLayout: null,
     TILE_TYPES: [
       { type: 'scanprofile', label: 'Scanprofil (1-Klick-Scan)', desc: 'Startet ein Profil auf einem bestimmten Scanner mit einem Klick.', w: 1 },
@@ -1870,6 +1870,119 @@ function app() {
       await this.loadStatus();
     },
     // Log eines Agents/Processors im Popup (Live-Aktualisierung alle 3 s)
+    // ------------------------------------------------ Detailfenster Agent/Processor
+    async openNode(n) {
+      this.nodeView = { id: n.id, data: { ...n, sys: null }, tab: 'overview', loading: true, timer: null };
+      await this.loadNode();
+      this.nodeView && (this.nodeView.timer = setInterval(() => this.loadNode(), 20000));
+    },
+    closeNode() { if (this.nodeView) clearInterval(this.nodeView.timer); this.nodeView = null; },
+    async loadNode() {
+      const nv = this.nodeView;
+      if (!nv) return;
+      try {
+        const r = await api(`/api/nodes/${encodeURIComponent(nv.id)}/sysinfo`);
+        if (this.nodeView !== nv) return;
+        const live = [...this.status.agents, ...this.status.workers].find(x => x.id === nv.id) || {};
+        nv.data = { ...live, ...r, running: live.running ?? r.running, slots: live.slots ?? r.slots };
+      } catch (e) { if (this.nodeView === nv && !nv.data.sys) this.toast(e.message, 'error'); }
+      finally { if (this.nodeView === nv) nv.loading = false; }
+    },
+    nodeTabs() {
+      const n = this.nodeView.data;
+      return n.kind === 'agent'
+        ? [['overview', 'Übersicht'], ['system', 'System'], ['software', 'Software'], ['devices', 'Scanner']]
+        : [['overview', 'Übersicht'], ['system', 'System'], ['software', 'Software'], ['stats', 'Statistik']];
+    },
+    fmtUptime(s) {
+      if (s == null) return '–';
+      const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+      return d ? `${d} Tg. ${h} Std.` : h ? `${h} Std. ${m} Min.` : `${m} Min.`;
+    },
+    agoEpoch(t) {
+      if (!t) return '–';
+      const d = Date.now() / 1000 - t;
+      return d < 90 ? `vor ${Math.max(1, Math.round(d))} s` : d < 5400 ? `vor ${Math.round(d / 60)} min` : `vor ${Math.round(d / 3600)} h`;
+    },
+    nodeTiles() {
+      const s = (this.nodeView.data || {}).sys;
+      if (!s) return [];
+      const num = (v, d = 0) => v == null ? '–' : (+v).toLocaleString('de-DE', { maximumFractionDigits: d });
+      const tiles = [];
+      tiles.push({ k: 'cpu', label: 'CPU', value: s.cpu_pct == null ? '–' : num(s.cpu_pct) + ' %', pct: s.cpu_pct,
+                   sub: (s.load ? 'Last ' + num(s.load[0], 2) + ' · ' : '') + (s.cores || '?') + ' Kerne', cls: s.cpu_pct > 85 ? 'w' : '' });
+      if (s.mem_total) {
+        const used = s.mem_total - (s.mem_available || 0), pct = 100 * used / s.mem_total;
+        tiles.push({ k: 'mem', label: 'Arbeitsspeicher', value: this.fmtBytes(used) + ' / ' + this.fmtBytes(s.mem_total),
+                     sub: num(pct) + ' % belegt', pct, cls: pct > 85 ? 'w' : '' });
+      }
+      if (s.temp_c != null) {
+        const thr = s.throttled && s.throttled.now && s.throttled.now.length;
+        tiles.push({ k: 'temp', label: 'Temperatur', value: num(s.temp_c) + ' °C', pct: s.temp_c,
+                     sub: thr ? s.throttled.now.join(', ') : (s.throttled ? 'kein Drosseln' : 'CPU'), cls: s.temp_c >= 75 || thr ? 'w' : '' });
+      } else {
+        tiles.push({ k: 'up', label: 'Laufzeit', value: this.fmtUptime(s.process_uptime), sub: 'Host ' + this.fmtUptime(s.host_uptime), pct: null });
+      }
+      if (s.disk) {
+        const pct = 100 * (1 - s.disk.free / s.disk.total);
+        tiles.push({ k: 'disk', label: 'Speicher frei', value: this.fmtBytes(s.disk.free), sub: 'von ' + this.fmtBytes(s.disk.total) + ' (' + s.disk.path + ')',
+                     pct, cls: s.disk.free < 2 * 1024 ** 3 ? 'w' : '' });
+      }
+      return tiles;
+    },
+    nodeRows(tab) {
+      const n = this.nodeView.data, s = n.sys || {}, sw = s.software || {};
+      const rows = [];
+      const add = (k, v, cls = '') => { if (v != null && v !== '' && !(Array.isArray(v) && !v.length)) rows.push([k, Array.isArray(v) ? v.join(', ') : String(v), cls]); };
+      if (tab === 'overview') {
+        add('IP-Adresse', n.ip ? n.ip + (n.ip_note ? ' (' + n.ip_note + ')' : '') : (n.ip_note || '–'), 'mono');
+        if (n.ip_seen && n.ip_seen !== n.ip && !['127.0.0.1', '::1'].includes(n.ip_seen)) add('Gesehen vom Controller', n.ip_seen, 'mono');
+        add('Gerät', [s.model || s.cpu, s.arch].filter(Boolean).join(' · '));
+        if (s.process_uptime != null) add('Laufzeit', (n.kind === 'agent' ? 'Agent ' : 'Processor ') + this.fmtUptime(s.process_uptime) + ' · Host ' + this.fmtUptime(s.host_uptime));
+        if (n.kind === 'agent') add('Scanner', this.agentDevices(n));
+        else add('Einstellungen', sw.concurrency ? `${sw.concurrency} parallel × ${sw.ocr_jobs} OCR-Threads` : (n.slots ? n.slots + ' parallel' : ''));
+        if (s.throttled && s.throttled.since_boot && s.throttled.since_boot.length) add('Seit dem Start', s.throttled.since_boot.join(', '), 'warn');
+      } else if (tab === 'system') {
+        add('Hostname', s.hostname); add('Gerät', s.model); add('CPU', s.cpu); add('Kerne', s.cores); add('Architektur', s.arch);
+        add('Kernel', s.kernel); add('Betriebssystem', s.os ? s.os + (s.container ? ' (Container)' : '') : '');
+        add('Arbeitsspeicher', s.mem_total ? this.fmtBytes(s.mem_total) : '');
+        add('Last (1 / 5 / 15 min)', s.load ? s.load.map(x => x.toLocaleString('de-DE')).join(' / ') : '');
+        add('Laufzeit Host', s.host_uptime != null ? this.fmtUptime(s.host_uptime) : '');
+        add('Eigene Adressen', s.ips, 'mono'); add('HOST_IP', s.host_ip, 'mono');
+        if (s.throttled) add('Drosselung', s.throttled.now.length ? s.throttled.now.join(', ') : 'keine' + (s.throttled.since_boot.length ? ' (seit Start: ' + s.throttled.since_boot.join(', ') + ')' : ''), s.throttled.now.length ? 'warn' : '');
+      } else if (tab === 'software') {
+        if (n.kind === 'agent') {
+          add('Agent', sw.agent || n.version); add('Backend', sw.backend === 'sane' ? 'SANE' : (sw.backend === 'sim' ? 'Simulator' : sw.backend));
+          add('SANE', sw.sane); add('SANE-Backends', sw.sane_backends);
+        } else {
+          add('Processor', sw.processor || n.version); add('ocrmypdf', sw.ocrmypdf); add('Tesseract', sw.tesseract);
+          add('OCR-Sprachen', sw.tesseract_langs); add('Ghostscript', sw.ghostscript);
+          if (sw.jbig2 != null) add('JBIG2 (Größe „minimal“)', sw.jbig2 ? 'verfügbar' : 'fehlt');
+          add('Parallele Jobs', sw.concurrency); add('OCR-Threads je Job', sw.ocr_jobs);
+        }
+        add('Python', s.python);
+      } else if (tab === 'stats') {
+        const st = n.stats || {};
+        add('Gerade in Arbeit', (n.running || 0) + ' von ' + (n.slots || 1));
+        add('Jobs heute', st.jobs_today); add('Jobs gesamt', st.jobs_total);
+        add('Seiten gesamt', st.pages_total != null ? st.pages_total.toLocaleString('de-DE') : null);
+      }
+      if (!rows.length) rows.push(['', 'Keine Angaben', 'muted']);
+      return rows;
+    },
+    nodeDevices() {
+      const n = this.nodeView.data;
+      const found = n.devices || [], cfg = Array.isArray(n.scanners) ? n.scanners : [];
+      const out = cfg.map(sc => {
+        const present = found.some(d => d.name === sc.device);
+        return { device: sc.device, name: sc.name, sub: sc.device, state: !sc.enabled ? 'deaktiviert' : present ? 'verbunden' : 'nicht gefunden',
+                 cls: !sc.enabled ? '' : present ? 'b-keep' : 'b-remove' };
+      });
+      for (const d of found) if (!cfg.some(sc => sc.device === d.name))
+        out.push({ device: d.name, name: `${d.vendor || ''} ${d.model || ''}`.trim() || d.name, sub: d.name, state: 'nicht eingerichtet', cls: '' });
+      return out;
+    },
+
     async openLog(n) {
       this.logView = { node: n, lines: [], level: 'all', q: '', live: true, stick: true, loading: true, timer: null };
       await this.loadLog();

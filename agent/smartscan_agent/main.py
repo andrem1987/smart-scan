@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from smartscan_common import VERSION
 from smartscan_common.client import ControllerClient
 from smartscan_common.logship import LogShipper
+from smartscan_common import sysinfo
 
 from .device import DeviceWorker, new_job_id
 from .spool import Spool
@@ -38,6 +39,8 @@ class Agent:
         if env is os.environ:
             logging.getLogger().addHandler(LogShipper(self.client))   # Log unter System → Agents
         self.spool = Spool(spool_dir, self.client)
+        self.spool_dir = spool_dir
+        self.sane_backends = env.get("SANE_BACKENDS", "")
         self.spool.stopped = self.stopped
         self.button_interval = float(env.get("BUTTON_POLL_INTERVAL", "0.25"))
         # png: kleiner Upload, braucht CPU zum Komprimieren; tiff: unkomprimiert, ideal für schwache Pis (Pi 2/Zero 2)
@@ -210,8 +213,18 @@ class Agent:
                  self.name, self.node_id, self.backend.name, self.client.base)
         threading.Thread(target=self.discovery_loop, daemon=True, name="discovery").start()
         threading.Thread(target=self.spool.loop, daemon=True, name="uploader").start()
+        sysinfo.start_reporter(self.client, self.software, self.spool_dir, stop=self.stopped)
         self.spool.wake.set()
         self.poll_loop()
+
+    def software(self) -> dict:
+        """Software-Stand für System → Detailfenster."""
+        sw = {"agent": self.version, "backend": self.backend.name}
+        if self.backend.name == "sane":
+            v = sysinfo.run_version(["scanimage", "--version"])      # „scanimage (sane-backends) 1.3.1; …“
+            sw["sane"] = v.split(")")[1].split(";")[0].strip() if ")" in v else v
+            sw["sane_backends"] = self.sane_backends or "alle"
+        return sw
 
 
 def main():

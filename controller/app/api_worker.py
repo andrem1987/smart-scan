@@ -58,6 +58,30 @@ def post_log(body: LogIn, node_id: str = Depends(require_node)):
     return {"ok": True}
 
 
+class SysinfoIn(BaseModel):
+    sysinfo: dict
+
+
+def seen_ip(request: Request) -> str:
+    """Adresse, von der die Anfrage kommt – hinter einem Reverse-Proxy die erste aus X-Forwarded-For."""
+    fwd = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+    return fwd or (request.client.host if request.client else "")
+
+
+@router.post("/sysinfo")
+def post_sysinfo(body: SysinfoIn, request: Request, node_id: str = Depends(require_node),
+                 s: Session = Depends(db.get_session)):
+    """Systeminfos von Agent und Processor (minütlich) – für System → Detailfenster."""
+    n = s.get(Node, node_id)
+    if not n:
+        return {"ok": False}   # Node meldet sich gleich per poll/claim an; nächster Bericht kommt in 60 s
+    if len(json.dumps(body.sysinfo, default=str)) > 32_000:
+        raise HTTPException(413, "Systeminfos zu groß")
+    n.info = {**(n.info or {}), "sys": body.sysinfo, "ip_seen": seen_ip(request), "sys_at": utcnow().isoformat()}
+    s.commit()
+    return {"ok": True}
+
+
 @router.post("/claim")
 def claim(body: HeartbeatIn, node_id: str = Depends(require_node), s: Session = Depends(db.get_session)):
     _touch(s, node_id, body)

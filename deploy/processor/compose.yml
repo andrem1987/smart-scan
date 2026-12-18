@@ -12,3 +12,4 @@ services:
       # WORKER_NAME: ocr-server    # Anzeigename (Standard: Containername)
       WORKER_CONCURRENCY: 2        # parallele Jobs
       # OCR_JOBS: 4                # Threads pro Job (Standard: CPU-Kerne / Concurrency)
+      # HOST_IP: 192.168.1.30      # IP unter System anzeigen, falls der Controller nur eine Docker-/Proxy-Adresse sieht

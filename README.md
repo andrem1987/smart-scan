@@ -160,6 +160,7 @@ API-Dokumentation: `http://<host>:8080/api/docs`.
 | `LOG_RETENTION_DAYS` | Controller | `30` | So viele Tage bleiben die Logs der Agents/Processoren erhalten (System → Log-Symbol) |
 | `LOG_MAX_MB` | Controller | `5` | Höchstgröße des Logs je Agent/Processor; darüber fällt die ältere Hälfte weg |
 | `PROCESSOR_PRIORITY_WAIT` | Controller | `15` | Sekunden, die ein Job auf einen freien, höher priorisierten Processor wartet (Reihenfolge unter **System** per Ziehen); danach nimmt ihn jeder |
+| `HOST_IP` | Agent, Processor | – | IP-Adresse, die unter **System** angezeigt wird. Nur nötig, wenn der Controller das Gerät nicht unter seiner LAN-Adresse sieht (z. B. Processor im selben Docker-Netz oder hinter einem Reverse-Proxy) |
 | `WORKER_NAME` | Processor | Containername | Anzeigename; ohne Angabe bekommt jeder Processor (auch bei `--scale processor=N`) automatisch einen eindeutigen Namen |
 | `WORKER_CONCURRENCY` | Processor | 1 | parallele Jobs |
 | `OCR_JOBS` | Processor | CPU / Concurrency | Threads pro OCR-Job |

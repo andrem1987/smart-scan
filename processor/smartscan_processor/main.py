@@ -4,6 +4,8 @@ from __future__ import annotations
 import logging
 import os
 import socket
+import shutil
+import subprocess
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -11,6 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from smartscan_common import VERSION
 from smartscan_common.client import ControllerClient
 from smartscan_common.logship import LogShipper
+from smartscan_common import sysinfo
 
 from .pipeline import Pipeline
 
@@ -35,6 +38,21 @@ def default_name() -> str:
     return host
 
 
+def software(concurrency: int, ocr_jobs: int) -> dict:
+    """Software-Stand für System → Detailfenster."""
+    tess = sysinfo.run_version(["tesseract", "--version"])            # „tesseract 5.5.0“
+    langs = []
+    try:
+        r = subprocess.run(["tesseract", "--list-langs"], capture_output=True, text=True, timeout=10)
+        langs = [x.strip() for x in r.stdout.splitlines()[1:] if x.strip() and x.strip() != "osd"]
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return {"processor": VERSION, "ocrmypdf": sysinfo.run_version(["ocrmypdf", "--version"]),
+            "tesseract": tess.split()[-1] if tess else "", "tesseract_langs": langs,
+            "ghostscript": sysinfo.run_version(["gs", "--version"]), "jbig2": bool(shutil.which("jbig2")),
+            "concurrency": concurrency, "ocr_jobs": ocr_jobs}
+
+
 def main():
     url = os.environ.get("CONTROLLER_URL", "http://controller:8080")
     token = os.environ["NODE_TOKEN"]
@@ -46,6 +64,7 @@ def main():
 
     client = ControllerClient(url, token, node_id=f"worker:{name}", timeout=60)
     logging.getLogger().addHandler(LogShipper(client))
+    sysinfo.start_reporter(client, lambda: software(concurrency, ocr_jobs), work)
     pool = ThreadPoolExecutor(max_workers=concurrency)
     active = threading.Semaphore(concurrency)
     log.info("smart-scan Processor %s startet: %s, %d parallel, %d OCR-Threads, Controller %s", VERSION, name,
