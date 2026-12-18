@@ -1057,3 +1057,9 @@ button.row.sc-pick { width: 100%; text-align: left; font: inherit; color: inheri
 button.row.sc-pick:last-child { border-bottom: 0; }
 button.row.sc-pick:disabled { opacity: .5; cursor: not-allowed; }
 button.row.sc-pick .power { display: flex; align-items: center; gap: 6px; }
+
+/* Profile: Symbole für Geltungsbereich */
+.pg-title { display: flex; align-items: center; gap: 8px; }
+.pg-title .pg-ico { display: inline-flex; color: var(--ink-2); }
+.pg-title .pg-ico svg { width: 18px; height: 18px; }
+

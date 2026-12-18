@@ -58,6 +58,8 @@ const ICONS = {
   cpu: 'M7 7h10v10H7zM10 10h4v4h-4zM9 3v4M15 3v4M9 17v4M15 17v4M3 9h4M3 15h4M17 9h4M17 15h4',
   grip: 'M8 9h.01M12 9h.01M16 9h.01M8 15h.01M12 15h.01M16 15h.01', play: 'M7 4v16l13-8z', pin: 'M12 17v5M5 17h14l-2-5V4H7v8z',
   trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3', copy: 'M9 9h11v11H9zM5 15V4h11', chevronDown: 'M6 9l6 6 6-6',
+  globe: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M3.5 9h17M3.5 15h17M12 3c-2.8 2.6-4 5.6-4 9s1.2 6.4 4 9M12 3c2.8 2.6 4 5.6 4 9s-1.2 6.4-4 9',
+  layers: 'M12 3l9 4.5-9 4.5-9-4.5zM3 12l9 4.5 9-4.5M3 16.5l9 4.5 9-4.5',
   chevronLeft: 'M15 6l-6 6 6 6', chevronRight: 'M9 6l6 6-6 6', logout: 'M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10',
   sun: 'M12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5',
   moon: 'M20 14A8 8 0 0 1 10 4a8 8 0 1 0 10 10z', auto: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 3v18', download: 'M12 4v11M7 10l5 5 5-5M5 20h14', upload: 'M12 20V9M7 14l5-5 5 5M5 4h14',
@@ -1027,6 +1029,11 @@ function app() {
       const orphan = std.filter(p => p.scanner_ids.length && !p.scanner_ids.some(id => known.has(id)));
       if (orphan.length) groups.push({ key: 'orphan', scanner: null, profiles: orphan, orphan: true });
       return groups;
+    },
+    // Geltungsbereich eines Profils: [Symbol, Text] – global, mehrere Scanner, ein Scanner
+    profileScope(p) {
+      const n = (p.scanner_ids || []).length;
+      return !n ? ['globe', 'Gilt für alle Scanner'] : n > 1 ? ['layers', `Gilt für ${n} Scanner`] : ['scanner', 'Gilt für einen Scanner'];
     },
     // Tastenbelegungen eines globalen Profils über alle Scanner („Büro: scan“)
     globalButtons(p) {
