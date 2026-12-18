@@ -130,6 +130,7 @@ class Target(Base):
     type: Mapped[str] = mapped_column(String(30))
     config: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    owner_id: Mapped[int | None] = mapped_column(Integer, nullable=True)   # None = gemeinsam (Admin); sonst eigenes Ziel
 
 
 class Job(Base):

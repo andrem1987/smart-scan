@@ -436,6 +436,8 @@ def _validate_buttons(s: Session, buttons: list[dict]):
             raise HTTPException(400, f"Profil {b['profile_id']} existiert nicht")
         if (bp.kind or "standard") == "integration":
             raise HTTPException(400, f"„{bp.name}“ ist ein Integrationsprofil – das lässt sich keiner Taste zuweisen")
+        if bp.owner_id is not None:
+            raise HTTPException(400, f"„{bp.name}“ ist ein persönliches Profil – das lässt sich keiner Taste zuweisen")
         key = (b["button"], b.get("function"))
         if key in seen:
             raise HTTPException(400, f"Taste {b['button']} / Funktion {b.get('function')} ist doppelt belegt")
@@ -448,6 +450,8 @@ def _validate_trigger(s: Session, body):
             p = s.get(Profile, int(pid))
             if p and (p.kind or "standard") == "integration":
                 raise HTTPException(400, f"„{p.name}“ ist ein Integrationsprofil – nur über die Kachel nutzbar")
+            if p and p.owner_id is not None:
+                raise HTTPException(400, f"„{p.name}“ ist ein persönliches Profil – nur über Kachel oder „Jetzt scannen“ nutzbar")
 
 
 @router.get("/scanners")
@@ -516,9 +520,9 @@ def _profile_dict(p: Profile, integ: Integration | None = None) -> dict:
 
 
 def profile_visible(p: Profile, viewer: Viewer) -> bool:
-    """Integrationsprofile nur für den Besitzer. Standardprofile: global (alle Scanner) für jeden,
-    scannerspezifische nur, wenn der Benutzer mindestens einen dieser Scanner nutzen darf."""
-    if (p.kind or "standard") == "integration":
+    """Integrations- und eigene Profile nur für den Besitzer. Gemeinsame Standardprofile: global (alle
+    Scanner) für jeden, scannerspezifische nur, wenn der Benutzer einen dieser Scanner nutzen darf."""
+    if (p.kind or "standard") == "integration" or p.owner_id is not None:
         return p.owner_id is not None and p.owner_id == viewer.id
     return not p.scanner_ids or not viewer.restricted or any(viewer.can_use_scanner(i) for i in p.scanner_ids)
 
@@ -528,7 +532,7 @@ def visible_profiles(s: Session, viewer: Viewer) -> list[Profile]:
 
 
 def _can_edit(p: Profile, viewer: Viewer) -> bool:
-    if (p.kind or "standard") == "integration":
+    if (p.kind or "standard") == "integration" or p.owner_id is not None:
         return p.owner_id == viewer.id
     return viewer.is_admin
 
@@ -551,7 +555,8 @@ def _sample_vars(integ_type: str | None) -> dict:
     return {n: "beispiel" for n, _ in ireg.get(integ_type).variables}
 
 
-def _check_profile(s: Session, body: ProfileIn, viewer: Viewer) -> dict:
+def _check_profile(s: Session, body: ProfileIn, viewer: Viewer, owner_id: int | None = None) -> dict:
+    """owner_id: Besitzer des Profils (eigenes Profil) – dann nur dessen Speicherziele; sonst nur gemeinsame."""
     try:
         settings = normalize(body.settings)
     except ValueError as exc:
@@ -568,8 +573,9 @@ def _check_profile(s: Session, body: ProfileIn, viewer: Viewer) -> dict:
     else:
         settings.pop("integration", None)
     for t in settings["output"]["targets"]:
-        if not s.get(Target, int(t.get("target_id") or 0)):
-            raise HTTPException(400, f"Speicherziel {t.get('target_id')} existiert nicht")
+        tgt = s.get(Target, int(t.get("target_id") or 0))
+        if not tgt or tgt.owner_id != owner_id:
+            raise HTTPException(400, f"Speicherziel {t.get('target_id')} existiert nicht oder ist nicht verfügbar")
         try:
             naming.render(t.get("path") or "", now=utcnow(), profile="x", scanner="y", job="z")
         except ValueError as exc:
@@ -592,14 +598,13 @@ def _scoped_scanner_ids(new: list[int], old: list[int] | None, viewer: Viewer) -
 
 @router.post("/profiles")
 def create_profile(body: ProfileIn, viewer: Viewer = Depends(current_user), s: Session = Depends(db.get_session)):
-    if body.kind != "integration" and not viewer.is_admin:
-        raise HTTPException(403, "Standardprofile legen nur Admins an – du kannst Integrationsprofile anlegen")
-    settings = _check_profile(s, body, viewer)
     integ = body.kind == "integration"
+    # Admins legen gemeinsame Standardprofile an, Benutzer eigene (nur für sie sichtbar)
+    owner = viewer.id if (integ or not viewer.is_admin) else None
+    settings = _check_profile(s, body, viewer, owner)
     p = Profile(name=body.name, description=body.description, settings=settings,
                 scanner_ids=_scoped_scanner_ids(body.scanner_ids, [], viewer),
-                kind=body.kind, integration_id=body.integration_id if integ else None,
-                owner_id=viewer.id if integ else None)
+                kind=body.kind, integration_id=body.integration_id if integ else None, owner_id=owner)
     s.add(p)
     db.bump_config_version(s)
     s.commit()
@@ -618,14 +623,14 @@ def update_profile(pid: int, body: ProfileIn, viewer: Viewer = Depends(current_u
             if any(int(b.get("profile_id") or 0) == p.id for b in sc.buttons or []) or \
                     int((sc.paper_trigger or {}).get("profile_id") or 0) == p.id:
                 raise HTTPException(409, f"Das Profil ist am Scanner „{sc.name}“ einer Taste zugeordnet")
-    if body.kind == "standard" and not viewer.is_admin:
-        raise HTTPException(403, "Standardprofile bearbeiten nur Admins")
-    p.settings = _check_profile(s, body, viewer)
+    # Besitz bleibt: eigene Profile bleiben eigene, gemeinsame bleiben gemeinsam
+    owner = viewer.id if (body.kind == "integration" or p.owner_id is not None) else None
+    p.settings = _check_profile(s, body, viewer, owner)
     p.name, p.description = body.name, body.description
     p.scanner_ids = _scoped_scanner_ids(body.scanner_ids, p.scanner_ids, viewer)
     p.kind = body.kind
     p.integration_id = body.integration_id if body.kind == "integration" else None
-    p.owner_id = viewer.id if body.kind == "integration" else None
+    p.owner_id = owner
     db.bump_config_version(s)
     s.commit()
     return {"ok": True}
@@ -677,12 +682,12 @@ def export_profiles(ids: str = "", s: Session = Depends(db.get_session)):
     """Profile als portable JSON-Datei. Speicherziele und Scanner werden über ihren Namen
     referenziert (keine IDs, keine Zugangsdaten), damit der Import auf einer anderen Installation passt."""
     sel = {int(x) for x in ids.split(",") if x.strip().isdigit()}
-    targets = {t.id: t for t in s.scalars(select(Target))}
+    targets = {t.id: t for t in s.scalars(select(Target).where(Target.owner_id.is_(None)))}
     scanners = {sc.id: sc for sc in s.scalars(select(Scanner))}
     out = []
     for p in s.scalars(select(Profile).order_by(Profile.name)):
-        if (sel and p.id not in sel) or (p.kind or "standard") == "integration":
-            continue   # Integrationsprofile hängen an der Verbindung eines Benutzers – nicht exportierbar
+        if (sel and p.id not in sel) or (p.kind or "standard") == "integration" or p.owner_id is not None:
+            continue   # Integrations- und eigene Profile gehören einem Benutzer – nicht exportierbar
         st = normalize(p.settings)
         st["output"]["targets"] = [
             {"target": {"name": targets[int(t["target_id"])].name, "type": targets[int(t["target_id"])].type}, "path": t.get("path", "")}
@@ -709,7 +714,7 @@ def import_profiles(body: ImportIn, s: Session = Depends(db.get_session)):
         raise HTTPException(400, "Keine smart-scan-Profildatei")
     if int(d.get("version") or 0) > 1:
         raise HTTPException(400, "Die Datei stammt aus einer neueren smart-scan-Version")
-    targets = list(s.scalars(select(Target)))
+    targets = list(s.scalars(select(Target).where(Target.owner_id.is_(None))))   # nur gemeinsame Ziele
     scanners = list(s.scalars(select(Scanner)))
     created, replaced, skipped, warnings = [], [], [], []
     for item in d["profiles"]:
@@ -792,38 +797,67 @@ class TargetTestIn(BaseModel):
     id: int | None = None
 
 
+# Speicherziele: gemeinsame (owner_id None) verwalten Admins, eigene jeder Benutzer für sich.
+# Der Typ „lokaler Ordner“ schreibt auf die Festplatte des Controllers – nur für Admins.
+ADMIN_ONLY_TARGET_TYPES = {"local"}
+MAX_USER_TARGETS = 20
+
+
+def _target_owner(viewer: Viewer) -> int | None:
+    return None if viewer.is_admin else viewer.id
+
+
+def _own_target(s: Session, tid: int, viewer: Viewer) -> Target:
+    t = s.get(Target, tid)
+    if not t or t.owner_id != _target_owner(viewer):
+        raise HTTPException(404, "Speicherziel nicht gefunden")
+    return t
+
+
+def _check_target_type(type_: str, viewer: Viewer):
+    tmod.get(type_)
+    if type_ in ADMIN_ONLY_TARGET_TYPES and not viewer.is_admin:
+        raise HTTPException(403, "Diesen Speicherziel-Typ können nur Admins anlegen")
+
+
 @router.get("/target-types")
-def target_types():
-    return tmod.schema()
+def target_types(viewer: Viewer = Depends(current_user)):
+    return [t for t in tmod.schema() if viewer.is_admin or t["type"] not in ADMIN_ONLY_TARGET_TYPES]
 
 
-@router.get("/targets", dependencies=ADMIN)
-def list_targets(s: Session = Depends(db.get_session)):
-    return [{"id": t.id, "name": t.name, "type": t.type, "config": mask_target_config(t.type, t.config)}
-            for t in s.scalars(select(Target).order_by(Target.name))]
+@router.get("/targets")
+def list_targets(viewer: Viewer = Depends(current_user), s: Session = Depends(db.get_session)):
+    owner = _target_owner(viewer)
+    q = select(Target).where(Target.owner_id.is_(None) if owner is None else Target.owner_id == owner)
+    return [{"id": t.id, "name": t.name, "type": t.type, "config": mask_target_config(t.type, t.config),
+             "own": t.owner_id is not None} for t in s.scalars(q.order_by(Target.name))]
 
 
-@router.post("/targets", dependencies=ADMIN)
-def create_target(body: TargetIn, s: Session = Depends(db.get_session)):
-    tmod.get(body.type)
-    t = Target(name=body.name, type=body.type, config=store_target_config(body.type, body.config))
+@router.post("/targets")
+def create_target(body: TargetIn, viewer: Viewer = Depends(current_user), s: Session = Depends(db.get_session)):
+    _check_target_type(body.type, viewer)
+    owner = _target_owner(viewer)
+    if owner is not None and s.scalar(select(func.count()).select_from(Target).where(Target.owner_id == owner)) >= MAX_USER_TARGETS:
+        raise HTTPException(409, f"Höchstens {MAX_USER_TARGETS} eigene Speicherziele")
+    t = Target(name=body.name, type=body.type, config=store_target_config(body.type, body.config), owner_id=owner)
     s.add(t)
     s.commit()
     return {"id": t.id}
 
 
-@router.put("/targets/{tid}", dependencies=ADMIN)
-def update_target(tid: int, body: TargetIn, s: Session = Depends(db.get_session)):
-    t = s.get(Target, tid) or _404()
+@router.put("/targets/{tid}")
+def update_target(tid: int, body: TargetIn, viewer: Viewer = Depends(current_user), s: Session = Depends(db.get_session)):
+    t = _own_target(s, tid, viewer)
+    _check_target_type(body.type, viewer)
     old = t.config if t.type == body.type else {}
     t.name, t.type, t.config = body.name, body.type, store_target_config(body.type, body.config, old)
     s.commit()
     return {"ok": True}
 
 
-@router.delete("/targets/{tid}", dependencies=ADMIN)
-def delete_target(tid: int, s: Session = Depends(db.get_session)):
-    t = s.get(Target, tid) or _404()
+@router.delete("/targets/{tid}")
+def delete_target(tid: int, viewer: Viewer = Depends(current_user), s: Session = Depends(db.get_session)):
+    t = _own_target(s, tid, viewer)
     users = [p.name for p in s.scalars(select(Profile))
              if any(int(x.get("target_id") or 0) == tid for x in (p.settings or {}).get("output", {}).get("targets", []))]
     if users:
@@ -833,12 +867,13 @@ def delete_target(tid: int, s: Session = Depends(db.get_session)):
     return {"ok": True}
 
 
-@router.post("/targets/test", dependencies=ADMIN)
-def test_target(body: TargetTestIn, s: Session = Depends(db.get_session)):
+@router.post("/targets/test")
+def test_target(body: TargetTestIn, viewer: Viewer = Depends(current_user), s: Session = Depends(db.get_session)):
+    _check_target_type(body.type, viewer)
     old = {}
     if body.id:
-        t = s.get(Target, body.id)
-        if t and t.type == body.type:
+        t = _own_target(s, body.id, viewer)     # gespeicherte Zugangsdaten nur für den Besitzer
+        if t.type == body.type:
             old = t.config
     cfg = reveal_target_config(body.type, store_target_config(body.type, body.config, old))
     try:

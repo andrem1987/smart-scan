@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from smartscan_common import VERSION
 
 from . import config, db
-from .db import KV, ApiKey, Integration, Passkey, Profile, User, utcnow
+from .db import KV, ApiKey, Integration, Passkey, Profile, Target, User, utcnow
 from .security import MASK, decrypt, encrypt
 from .users import (API_KEY_PREFIX, COOKIE, ROLES, Viewer, admin_count, current_user, hash_api_key, hash_password,
                     new_recovery_codes,
@@ -549,6 +549,7 @@ def _user_dict(u: User, s) -> dict:
             "passkeys": len(list(s.scalars(select(Passkey.id).where(Passkey.user_id == u.id)))),
             "api_keys": len(list(s.scalars(select(ApiKey.id).where(ApiKey.user_id == u.id)))),
             "scanner_ids": u.scanner_ids,
+            "targets": len(list(s.scalars(select(Target.id).where(Target.owner_id == u.id)))),
             "integrations": len(list(s.scalars(select(Integration.id).where(Integration.user_id == u.id)))),
             "created_at": u.created_at.isoformat(), "last_login": u.last_login.isoformat() if u.last_login else None,
             "last_login_method": u.last_login_method}
@@ -648,6 +649,8 @@ def delete_user(uid: int, viewer: Viewer = Depends(require_admin), s: Session = 
         s.delete(i)
     for k in s.scalars(select(ApiKey).where(ApiKey.user_id == uid)):
         s.delete(k)
+    for t in s.scalars(select(Target).where(Target.owner_id == uid)):   # eigene Speicherziele
+        s.delete(t)
     kv = s.get(KV, f"dashboard:u{uid}")
     if kv:
         s.delete(kv)

@@ -81,7 +81,7 @@ const NAV = [
   { id: 'scanners', label: 'Scanner', icon: 'scanner', tint: '#d0782a', admin: true },
   { id: 'profiles', label: 'Profile', icon: 'sliders', tint: '#8a5cc7' },
   { id: 'integrations', label: 'Integrationen', icon: 'plug', tint: '#17541f' },
-  { id: 'targets', label: 'Speicherziele', icon: 'cloud', tint: '#3c8c9a', admin: true },
+  { id: 'targets', label: 'Speicherziele', icon: 'cloud', tint: '#3c8c9a' },
   { id: 'system', label: 'System', icon: 'gear', tint: '#5a6878', admin: true },
 ];
 // Seiten, die nicht im App-Menü stehen (Benutzermenü)
@@ -331,7 +331,7 @@ function app() {
       return ((parts[0] || 'A')[0] + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase();
     },
     async afterLogin() {
-      await Promise.all([this.loadStatus(), this.loadProfiles(), this.isAdmin() ? this.loadTargets() : null, this.loadJobs(),
+      await Promise.all([this.loadStatus(), this.loadProfiles(), this.loadTargets(), this.loadJobs(),
         this.loadIntegrations(), api('/api/integration-types').then(t => this.integrationTypes = t),
         api('/api/stats').then(s => this.stats = s),
         api('/api/target-types').then(t => this.targetTypes = t),
@@ -1043,19 +1043,22 @@ function app() {
     },
     // Globales Profil scannen/anheften: bei einem Scanner direkt, sonst Scanner auswählen
     globalAction(kind, p) {
-      const scs = this.status.scanners;
+      const scs = this.status.scanners.filter(s => !p.scanner_ids.length || p.scanner_ids.includes(s.id));
+      if (!scs.length) return this.toast('Kein passender Scanner', 'error');
       if (scs.length === 1) return kind === 'run' ? this.runProfile(scs[0].id, p.id) : this.pinProfile(scs[0], p);
-      this.scPick = { kind, profile: p };
+      this.scPick = { kind, profile: p, scanners: scs };
     },
     scPickDo(sc) {
       const { kind, profile } = this.scPick;
       this.scPick = null;
       kind === 'run' ? this.runProfile(sc.id, profile.id) : this.pinProfile(sc, profile);
     },
-    stdProfiles() { return this.profiles.filter(p => (p.kind || 'standard') !== 'integration'); },
-    stdProfilesFor(sc) { return this.profilesFor(sc).filter(p => (p.kind || 'standard') !== 'integration'); },
+    // Gemeinsame Standardprofile (Admin) – eigene Profile eines Benutzers haben einen Besitzer
+    stdProfiles() { return this.profiles.filter(p => (p.kind || 'standard') !== 'integration' && p.owner_id == null); },
+    stdProfilesFor(sc) { return this.profilesFor(sc).filter(p => (p.kind || 'standard') !== 'integration' && p.owner_id == null); },
+    ownProfiles() { return this.profiles.filter(p => (p.kind || 'standard') !== 'integration' && p.owner_id != null && p.owner_id === this.me.id); },
     integrationProfiles() { return this.profiles.filter(p => p.kind === 'integration'); },
-    canEditProfile(p) { return p.kind === 'integration' ? p.owner_id === this.me.id : this.isAdmin(); },
+    canEditProfile(p) { return (p.kind === 'integration' || p.owner_id != null) ? p.owner_id === this.me.id : this.isAdmin(); },
     // sc: Scanner, unter dem das Profil geöffnet wurde (für den Hinweis „gilt für alle Scanner“)
     openProfile(p, sc = null) {
       if (!this.canEditProfile(p)) return this.toast('Standardprofile ändern nur Admins', 'error');
@@ -1065,7 +1068,7 @@ function app() {
     },
     pwSharedHint() {
       const pw = this.pw;
-      return !!(pw && pw.edit && !pw.asCopy && (pw.data.kind || 'standard') === 'standard' && !pw.data.scanner_ids.length
+      return !!(pw && pw.edit && !pw.asCopy && (pw.data.kind || 'standard') === 'standard' && pw.data.owner_id == null && this.isAdmin() && !pw.data.scanner_ids.length
                 && this.status.scanners.length > 1);
     },
     pwOtherScanners() {
@@ -1719,7 +1722,7 @@ function app() {
       if (r) { this.uf = null; this.loadAdmin(); if (f.id === this.me.id) this.me = await api('/api/me'); }
     },
     async deleteUser(u) {
-      if (!confirm(`Benutzer „${u.username}“ löschen? Seine Integrationen, Integrationsprofile und sein Dashboard werden mit gelöscht.`)) return;
+      if (!confirm(`Benutzer „${u.username}“ löschen? Seine Integrationen, eigenen Profile, Speicherziele, API-Schlüssel und sein Dashboard werden mit gelöscht.`)) return;
       const r = await this.run(() => api(`/api/admin/users/${u.id}`, { method: 'DELETE' }), 'Benutzer gelöscht');
       if (r) { this.uf = null; this.loadAdmin(); }
     },
@@ -2148,7 +2151,7 @@ function app() {
     // ------------------------------------------------------ Profil-Wizard
     newProfileWizard(existing = null, forScanner = null, integrationId = null) {
       const base = existing ? clone(existing) : { name: '', description: '', settings: clone(this.defaults.defaults), scanner_ids: forScanner ? [forScanner] : [],
-        kind: (integrationId || !this.isAdmin()) ? 'integration' : 'standard', integration_id: integrationId || (!this.isAdmin() && this.integrations.length === 1 ? this.integrations[0].id : null) };
+        kind: integrationId ? 'integration' : 'standard', integration_id: integrationId || null };
       base.kind = base.kind || 'standard';
       if (!base.settings.output.formats) base.settings.output.formats = ['pdf'];
       this.pw = { step: 1, maxStep: existing ? 8 : 1, edit: !!existing, id: existing ? existing.id : null, data: base, preview: null,

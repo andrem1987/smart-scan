@@ -148,7 +148,7 @@
           <button class="ncg-btn primary" @click="newProfileWizard()"><span x-html="ic('plus')" style="display:contents"></span><span>Profil</span></button>
         </div>
       </template>
-      <template x-if="route === 'targets'"><div class="nc-tools-left"><h1 class="with-info">Speicherziele<button type="button" class="info-btn" aria-label="Info" x-html="ic('info')"></button><span class="tip-body" hidden><ul><li>Ziele werden <b>einmal</b> angelegt und in beliebig vielen Profilen verwendet – jeweils mit eigenem Unterordner.</li><li>Zugangsdaten werden <b>verschlüsselt</b> gespeichert und verlassen den Controller nicht.</li></ul></span></h1></div></template>
+      <template x-if="route === 'targets'"><div class="nc-tools-left"><h1 class="with-info"><span x-text="isAdmin() ? 'Speicherziele' : 'Meine Speicherziele'"></span><button type="button" class="info-btn" aria-label="Info" x-html="ic('info')"></button><span class="tip-body" hidden><ul><li>Ziele werden <b>einmal</b> angelegt und in beliebig vielen Profilen verwendet – jeweils mit eigenem Unterordner.</li><li>Zugangsdaten werden <b>verschlüsselt</b> gespeichert und verlassen den Controller nicht.</li><li x-show="isAdmin()">Diese Ziele sind <b>gemeinsam</b> und stehen in den gemeinsamen Profilen zur Verfügung. Benutzer legen sich unter „Speicherziele“ eigene an – die sieht nur der jeweilige Benutzer.</li><li x-show="!isAdmin()">Deine Ziele siehst <b>nur du</b>. Du nutzt sie in deinen eigenen Profilen (Profile → Meine Profile).</li></ul></span></h1></div></template>
       <template x-if="route === 'targets'">
         <div class="ncg"><button class="ncg-btn primary" @click="newTargetForm()"><span x-html="ic('plus')" style="display:contents"></span><span>Ziel</span></button></div>
       </template>
@@ -683,10 +683,36 @@
           </template>
           <div class="row no-ico" x-show="!g.profiles.length"><span class="main muted small" x-text="g.global
             ? 'Keine globalen Profile. Ein Profil gilt für alle Scanner, wenn im Profil „Alle Scanner“ eingeschaltet ist.'
-            : (profileGroups()[0].profiles.length ? 'Keine eigenen Profile – hier gelten die globalen Profile.' : 'Für diesen Scanner gibt es noch keine Profile.')"></span><span></span></div>
+            : (profileGroups()[0].profiles.length ? 'Keine Profile nur für diesen Scanner – hier gelten die globalen Profile.' : 'Für diesen Scanner gibt es noch keine Profile.')"></span><span></span></div>
         </div>
       </div>
     </template>
+
+    <!-- Eigene Profile (gehören dem angemeldeten Benutzer, Ablage in eigenen Speicherzielen) -->
+    <div class="section" x-show="!isAdmin() || ownProfiles().length">
+      <div class="section-head">
+        <div style="min-width:0"><h2 class="with-info pg-title"><span class="pg-ico" x-html="ic('user')"></span><span>Meine Profile</span><button type="button" class="info-btn" aria-label="Info" x-html="ic('info')"></button><span class="tip-body" hidden>Eigene Profile sind nur für dich sichtbar und legen die Dokumente in <b>deinen Speicherzielen</b> ab (Menü „Speicherziele“). Gescannt wird über „Jetzt scannen“ oder eine Kachel auf der Übersicht – Scannertasten lassen sich nur gemeinsamen Profilen zuweisen.</span></h2></div>
+        <button class="btn small" x-show="!isAdmin()" @click="newProfileWizard()"><span x-html="ic('plus')" style="display:contents"></span>Profil</button>
+      </div>
+      <div class="list">
+        <template x-for="p in ownProfiles()" :key="p.id">
+          <div class="row click" @click="openProfile(p)">
+            <span class="ico tint" :style="`--tc:${profileColor(p)}`" :title="profileScope(p)[1]" x-html="ic(profileScope(p)[0])"></span>
+            <span class="main"><strong x-text="p.name"></strong><span x-text="profileSummary(p.settings)"></span>
+              <span class="badges">
+                <span class="badge" x-show="p.settings.output.targets.length" x-text="'→ ' + p.settings.output.targets.map(t => targetName(t.target_id)).join(', ')"></span>
+                <span class="badge warn" x-show="!p.settings.output.targets.length">kein Speicherziel</span>
+              </span></span>
+            <span class="acts" x-show="status.scanners.length" @click.stop>
+              <button class="iconbtn" title="Aufs Dashboard" @click="globalAction('pin', p)" x-html="ic('pin')"></button>
+              <button class="iconbtn" style="background:var(--accent); color:var(--accent-ink); border:0" title="Jetzt scannen" :disabled="!status.scanners.some(s => scannerReady(s))"
+                      @click="globalAction('run', p)" x-html="ic('play')"></button>
+            </span>
+          </div>
+        </template>
+        <div class="row no-ico" x-show="!ownProfiles().length"><span class="main muted small" x-text="targets.length ? 'Noch kein eigenes Profil – über „+ Profil“ anlegen.' : 'Lege zuerst unter „Speicherziele“ ein eigenes Ziel an (z. B. deine Nextcloud) und dann hier ein Profil dafür.'"></span><span></span></div>
+      </div>
+    </div>
 
     <!-- Integrationsprofile (gehören dem angemeldeten Benutzer) -->
     <div class="section">
@@ -898,6 +924,7 @@
                 <span class="badge" x-show="u.passkeys" x-text="u.passkeys + ' Passkey' + (u.passkeys > 1 ? 's' : '')"></span>
                 <span class="badge" x-show="u.oidc">SSO</span>
                 <span class="badge" x-show="u.integrations" x-text="u.integrations + ' Integration' + (u.integrations > 1 ? 'en' : '')"></span>
+                <span class="badge" x-show="u.targets" x-text="u.targets + ' Speicherziel' + (u.targets > 1 ? 'e' : '')"></span>
                 <span class="badge" x-show="userScannerBadge(u)" :title="(u.scanner_ids || []).map(id => (status.scanners.find(s => s.id === id) || {}).name).filter(Boolean).join(', ')"
                       x-text="userScannerBadge(u)"></span>
               </span></span>
@@ -962,7 +989,7 @@
         </div>
       </div>
     </template>
-    <div class="empty" x-show="!targets.length"><h2>Keine Speicherziele</h2><p>Ohne Ziel sind fertige PDFs nur hier im Webinterface abrufbar.</p>
+    <div class="empty" x-show="!targets.length"><h2 x-text="isAdmin() ? 'Keine Speicherziele' : 'Noch keine eigenen Speicherziele'"></h2><p x-text="isAdmin() ? 'Ohne Ziel sind fertige PDFs nur hier im Webinterface abrufbar.' : 'Lege z. B. deine Nextcloud, ein SMB-Laufwerk oder dein E-Mail-Postfach an und wähle es in deinen eigenen Profilen aus.'"></p>
       <button class="btn primary" style="margin-top:14px" @click="newTargetForm()">Speicherziel anlegen</button></div>
   </section>
 
@@ -1210,8 +1237,8 @@
       </div>
       <div class="grp">Rolle</div>
       <div class="opt-grid">
-        <button type="button" class="pick" :aria-pressed="uf.role === 'user'" @click="uf.role = 'user'"><span class="box"></span><span><b>Benutzer</b><small>Übersicht, scannen, eigene Jobs, Integrationen und Integrationsprofile</small></span></button>
-        <button type="button" class="pick" :aria-pressed="uf.role === 'admin'" @click="uf.role = 'admin'"><span class="box"></span><span><b>Admin</b><small>Zusätzlich Scanner, Profile, Speicherziele, System, Benutzer und Anmeldung</small></span></button>
+        <button type="button" class="pick" :aria-pressed="uf.role === 'user'" @click="uf.role = 'user'"><span class="box"></span><span><b>Benutzer</b><small>Übersicht, scannen, eigene Jobs, eigene Speicherziele und Profile, Integrationen</small></span></button>
+        <button type="button" class="pick" :aria-pressed="uf.role === 'admin'" @click="uf.role = 'admin'"><span class="box"></span><span><b>Admin</b><small>Zusätzlich Scanner, gemeinsame Profile und Speicherziele, System, Benutzer und Anmeldung</small></span></button>
       </div>
       <div class="grp with-info">Scanner-Zugriff<button type="button" class="info-btn" aria-label="Info" x-html="ic('info')"></button><span class="tip-body" hidden>Welche Scanner der Benutzer sieht und nutzen darf – auf der Übersicht, unter Profile und Jobs und über die API. Profile, die nur für andere Scanner gelten, und Tasten-Scans an anderen Scannern bleiben verborgen; eigene Jobs sieht er immer. Neu angeschlossene Scanner bekommt er nur mit „Alle Scanner“ automatisch.</span></div>
       <p class="small muted" x-show="uf.role === 'admin'" style="margin:2px 0 6px">Admins haben immer Zugriff auf alle Scanner.</p>
@@ -1373,7 +1400,7 @@
     <div class="sheet-body">
       <p class="small muted" style="margin:0 0 10px" x-text="scPick.kind === 'run' ? 'Welcher Scanner soll scannen?' : 'Für welchen Scanner soll die Kachel angelegt werden?'"></p>
       <div class="list">
-        <template x-for="sc in status.scanners" :key="sc.id">
+        <template x-for="sc in (scPick.scanners || status.scanners)" :key="sc.id">
           <button type="button" class="row click sc-pick" :class="statusClass(sc.status)" :disabled="scPick.kind === 'run' && !scannerReady(sc)" @click="scPickDo(sc)">
             <span class="ico tint" style="--tc:#d0782a" x-html="ic('scanner')"></span>
             <span class="main"><strong x-text="sc.name"></strong><span class="power xs"><span class="dot"></span><span x-text="sc.status.label"></span></span></span>
@@ -1802,9 +1829,9 @@
       <div x-show="pw.step === 1">
         <div class="grp with-info" style="margin-top:0">Art des Profils<button type="button" class="info-btn" aria-label="Info" x-html="ic('info')"></button><span class="tip-body" hidden><b>Standard</b> – legt die Dateien in den Speicherzielen ab und lässt sich Scannertasten zuweisen.<br><br><b>Integration</b> – schickt das Dokument über eine deiner Integrationen (z. B. Paperless-ngx). Vor jedem Scan wählst du in der Integrations-Kachel z. B. Korrespondent, Dokumenttyp und Tags. Integrationsprofile lassen sich keiner Taste zuweisen.</span></div>
         <div class="opt-grid kind-grid">
-          <button type="button" class="pick" :aria-pressed="pw.data.kind !== 'integration'" :disabled="!isAdmin()" @click="pw.data.kind = 'standard'; pw.data.integration_id = null">
-            <span class="box"></span><span><b>Standard</b><small x-text="isAdmin() ? 'Ablage in Speicherzielen, Tasten möglich' : 'nur Admins'"></small></span></button>
-          <button type="button" class="pick" :aria-pressed="pw.data.kind === 'integration'" :disabled="pw.edit && pw.data.kind !== 'integration' && !isAdmin()" @click="pw.data.kind = 'integration'; if (!pw.data.integration_id && integrations.length === 1) pw.data.integration_id = integrations[0].id">
+          <button type="button" class="pick" :aria-pressed="pw.data.kind !== 'integration'" @click="pw.data.kind = 'standard'; pw.data.integration_id = null">
+            <span class="box"></span><span><b x-text="isAdmin() && pw.data.owner_id == null ? 'Standard' : 'Eigenes Profil'"></b><small x-text="isAdmin() && pw.data.owner_id == null ? 'Ablage in Speicherzielen, Tasten möglich' : 'Ablage in deinen Speicherzielen, nur für dich'"></small></span></button>
+          <button type="button" class="pick" :aria-pressed="pw.data.kind === 'integration'" @click="pw.data.kind = 'integration'; if (!pw.data.integration_id && integrations.length === 1) pw.data.integration_id = integrations[0].id">
             <span class="box"></span><span><b>Integration</b><small>z. B. Paperless-ngx, Auswahl vor jedem Scan</small></span></button>
         </div>
         <template x-if="pw.data.kind === 'integration'"><div>

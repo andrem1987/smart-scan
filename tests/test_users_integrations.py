@@ -60,9 +60,11 @@ def test_roles_and_admin_endpoints(env):
     assert c.post("/api/admin/users", json={"username": "uli", "password": "x" * 9}).status_code == 409
     login(c, "uli", "ulipass12")
     assert c.get("/api/admin/users").status_code == 403
-    assert c.get("/api/targets").status_code == 403
+    assert c.get("/api/targets").json() == []                     # nur eigene Speicherziele
     assert c.post("/api/scanners", json={"name": "x", "agent_id": "a", "device": "d"}).status_code == 403
-    assert c.post("/api/profiles", json={"name": "Std", "kind": "standard"}).status_code == 403
+    pid = c.post("/api/profiles", json={"name": "Std", "kind": "standard"}).json()["id"]   # eigenes Profil
+    assert [p for p in c.get("/api/profiles").json() if p["id"] == pid][0]["owner_id"] == c.get("/api/me").json()["id"]
+    assert c.delete(f"/api/profiles/{pid}").status_code == 200
     assert c.get("/api/status").status_code == 200
     c.cookies.clear()
     assert c.get("/api/status").status_code == 401
@@ -375,3 +377,49 @@ def test_scanner_permissions(env):
             s.delete(p)
         s.delete(s.get(Scanner, A)); s.delete(s.get(Scanner, B)); s.delete(s.get(Node, "agent:perm"))
         s.commit()
+
+
+def test_own_targets_and_profiles(env):
+    """Eigene Speicherziele und eigene Profile: nur für den Besitzer, gemeinsame nur für Admin-Profile."""
+    c, db, *_ = env
+    from app.db import Profile, Target
+    login(c, "admin", "pw")
+    gid = c.post("/api/targets", json={"name": "Gemeinsam", "type": "webdav", "config": {"url": "https://x"}}).json()["id"]
+    c.post("/api/admin/users", json={"username": "olga", "password": "olgapass1"})
+    c.post("/api/admin/users", json={"username": "paul", "password": "paulpass1"})
+    login(c, "olga", "olgapass1")
+    assert "local" not in {t["type"] for t in c.get("/api/target-types").json()}
+    assert c.post("/api/targets", json={"name": "Platte", "type": "local", "config": {"path": "/"}}).status_code == 403
+    tid = c.post("/api/targets", json={"name": "Meine Cloud", "type": "webdav",
+                                       "config": {"url": "https://cloud", "password": "geheim"}}).json()["id"]
+    lst = c.get("/api/targets").json()
+    assert [t["id"] for t in lst] == [tid] and lst[0]["own"] and lst[0]["config"]["password"] != "geheim"
+    prof = {"name": "Olgas Briefe", "kind": "standard",
+            "settings": {"output": {"targets": [{"target_id": tid, "path": "{year}"}]}}}
+    pid = c.post("/api/profiles", json=prof).json()["id"]
+    bad = dict(prof, name="x", settings={"output": {"targets": [{"target_id": gid, "path": ""}]}})
+    assert c.post("/api/profiles", json=bad).status_code == 400          # gemeinsames Ziel nicht in eigenem Profil
+    assert c.put(f"/api/targets/{gid}", json={"name": "y", "type": "webdav", "config": {}}).status_code == 404
+    # anderer Benutzer sieht weder Ziel noch Profil
+    login(c, "paul", "paulpass1")
+    assert c.get("/api/targets").json() == []
+    assert pid not in {p["id"] for p in c.get("/api/profiles").json()}
+    assert c.put(f"/api/targets/{tid}", json={"name": "z", "type": "webdav", "config": {}}).status_code == 404
+    assert c.post("/api/targets/test", json={"id": tid, "type": "webdav", "config": {}}).status_code == 404
+    assert c.delete(f"/api/profiles/{pid}").status_code in (403, 404)
+    # Admin: nur gemeinsame Ziele; Benutzerziel nicht in gemeinsamen Profilen; eigenes Profil keiner Taste
+    login(c, "admin", "pw")
+    assert tid not in {t["id"] for t in c.get("/api/targets").json()}
+    assert pid not in {p["id"] for p in c.get("/api/profiles").json()}
+    adm = dict(prof, name="Admin mit Benutzerziel")
+    assert c.post("/api/profiles", json=adm).status_code == 400
+    r = c.post("/api/scanners", json={"name": "Own T", "agent_id": "agent:none", "device": "d:own",
+                                     "buttons": [{"button": "scan", "profile_id": pid}]})
+    assert r.status_code == 400 and "persönliches Profil" in r.json()["detail"]
+    # Benutzer löschen → seine Ziele und Profile verschwinden
+    olga = [u for u in c.get("/api/admin/users").json() if u["username"] == "olga"][0]
+    assert olga["targets"] == 1
+    assert c.delete(f"/api/admin/users/{olga['id']}").status_code == 200
+    with db.SessionLocal() as s:
+        assert s.get(Target, tid) is None and s.get(Profile, pid) is None
+    c.delete(f"/api/targets/{gid}")
