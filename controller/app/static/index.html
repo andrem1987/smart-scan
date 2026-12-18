@@ -648,14 +648,15 @@
       <div style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap; margin-top:14px">
         <button class="btn primary" @click="presetsOpen = true">Vorlagen anzeigen</button>
         <button class="btn" @click="$refs.importFile.click()">Importieren</button></div></div>
-    <template x-for="g in profileGroups()" :key="g.scanner ? g.scanner.id : (g.orphan ? 'orphan' : 'all')">
-      <div class="section" x-show="stdProfiles().length">
+    <template x-for="g in profileGroups()" :key="g.key">
+      <div class="section" x-show="stdProfiles().length && (g.profiles.length || !g.orphan)">
         <div class="section-head" :class="g.scanner ? statusClass(g.scanner.status) : ''">
           <div style="min-width:0">
-            <h2 x-text="g.scanner ? g.scanner.name : (g.orphan ? 'Ohne gültigen Scanner' : 'Alle Profile')"></h2>
+            <h2 x-text="g.global ? 'Global' : g.scanner ? g.scanner.name : 'Ohne gültigen Scanner'"></h2>
+            <div class="xs muted" x-show="g.global" style="margin-top:3px">Gelten für alle Scanner</div>
             <div class="power xs" x-show="g.scanner" style="margin-top:3px"><span class="dot"></span><span x-text="g.scanner && (g.scanner.status.label + (status.agents.length > 1 ? ' · ' + g.scanner.agent_name : ''))"></span></div>
           </div>
-          <button class="btn small" x-show="g.scanner && isAdmin()" @click="newProfileWizard(null, g.scanner.id)"><span x-html="ic('plus')" style="display:contents"></span>Profil</button>
+          <button class="btn small" x-show="(g.scanner || g.global) && isAdmin()" @click="newProfileWizard(null, g.scanner ? g.scanner.id : null)"><span x-html="ic('plus')" style="display:contents"></span>Profil</button>
         </div>
         <div class="list">
           <template x-for="p in g.profiles" :key="p.id">
@@ -664,7 +665,8 @@
               <span class="main"><strong x-text="p.name"></strong><span x-text="profileSummary(p.settings)"></span>
                 <span class="badges">
                   <template x-if="g.scanner && buttonsOn(g.scanner, p)"><span class="badge accent" x-text="'Taste ' + buttonsOn(g.scanner, p)"></span></template>
-                  <span class="badge" x-show="!p.scanner_ids.length">alle Scanner</span>
+                  <template x-if="g.global"><template x-for="b in globalButtons(p)" :key="b"><span class="badge accent" x-text="b"></span></template></template>
+                  <span class="badge" x-show="g.scanner && p.scanner_ids.length > 1" x-text="'auch für ' + (p.scanner_ids.length - 1) + ' weitere' + (p.scanner_ids.length > 2 ? '' : 'n')"></span>
                   <span class="badge" x-show="p.settings.output.targets.length" x-text="'→ ' + p.settings.output.targets.map(t => targetName(t.target_id)).join(', ')"></span>
                 </span></span>
               <span class="acts" x-show="g.scanner" @click.stop>
@@ -672,9 +674,16 @@
                 <button class="iconbtn" style="background:var(--accent); color:var(--accent-ink); border:0" title="Jetzt scannen" :disabled="!g.scanner || !scannerReady(g.scanner)"
                         @click="runProfile(g.scanner.id, p.id)" x-html="ic('play')"></button>
               </span>
+              <span class="acts" x-show="g.global && status.scanners.length" @click.stop>
+                <button class="iconbtn" title="Aufs Dashboard" @click="globalAction('pin', p)" x-html="ic('pin')"></button>
+                <button class="iconbtn" style="background:var(--accent); color:var(--accent-ink); border:0" title="Jetzt scannen" :disabled="!status.scanners.some(s => scannerReady(s))"
+                        @click="globalAction('run', p)" x-html="ic('play')"></button>
+              </span>
             </div>
           </template>
-          <div class="row no-ico" x-show="!g.profiles.length"><span class="main muted small">Für diesen Scanner gibt es noch keine Profile.</span><span></span></div>
+          <div class="row no-ico" x-show="!g.profiles.length"><span class="main muted small" x-text="g.global
+            ? 'Keine globalen Profile. Ein Profil gilt für alle Scanner, wenn im Profil „Alle Scanner“ eingeschaltet ist.'
+            : (profileGroups()[0].profiles.length ? 'Keine eigenen Profile – hier gelten die globalen Profile.' : 'Für diesen Scanner gibt es noch keine Profile.')"></span><span></span></div>
         </div>
       </div>
     </template>
@@ -1308,6 +1317,26 @@
 </template>
 
 <!-- ========================================================= Sheet: Log -->
+<template x-if="scPick">
+<div class="sheet-bg" @click.self="scPick = null" @keydown.escape.window="scPick = null">
+  <div class="sheet" style="width:min(440px,100%)">
+    <div class="sheet-head"><h2 x-text="(scPick.kind === 'run' ? 'Scannen mit „' : 'Aufs Dashboard: „') + scPick.profile.name + '“'"></h2><button class="iconbtn ghost" @click="scPick = null" x-html="ic('x')"></button></div>
+    <div class="sheet-body">
+      <p class="small muted" style="margin:0 0 10px" x-text="scPick.kind === 'run' ? 'Welcher Scanner soll scannen?' : 'Für welchen Scanner soll die Kachel angelegt werden?'"></p>
+      <div class="list">
+        <template x-for="sc in status.scanners" :key="sc.id">
+          <button type="button" class="row click sc-pick" :class="statusClass(sc.status)" :disabled="scPick.kind === 'run' && !scannerReady(sc)" @click="scPickDo(sc)">
+            <span class="ico tint" style="--tc:#d0782a" x-html="ic('scanner')"></span>
+            <span class="main"><strong x-text="sc.name"></strong><span class="power xs"><span class="dot"></span><span x-text="sc.status.label"></span></span></span>
+            <span x-html="ic('chevronRight')" class="muted"></span>
+          </button>
+        </template>
+      </div>
+    </div>
+  </div>
+</div>
+</template>
+
 <template x-if="nodeView">
 <div class="sheet-bg" @click.self="closeNode()" @keydown.escape.window="closeNode()">
   <div class="sheet node-sheet" x-data="{ n: nodeView.data }" x-effect="n = nodeView.data">
@@ -1705,8 +1734,10 @@
     <div class="sheet-body">
       <template x-if="pwSharedHint()">
         <div class="notice warn small pw-shared">
-          <div><b>Gilt für alle Scanner.</b> Änderungen wirken auch bei <span x-text="pwOtherScanners()"></span>.</div>
-          <button type="button" class="btn small" @click="pwForkForScanner()"><span x-html="ic('copy')" style="display:contents"></span><span x-text="'Stattdessen eigenes Profil nur für „' + pw.fromScanner.name + '“'"></span></button>
+          <div><b>Gilt für alle Scanner.</b> Änderungen wirken <span x-text="pw.fromScanner ? 'auch bei ' : 'bei '"></span><span x-text="pwOtherScanners()"></span>.</div>
+          <template x-for="sc in pwForkTargets()" :key="sc.id">
+            <button type="button" class="btn small" @click="pwForkForScanner(sc)"><span x-html="ic('copy')" style="display:contents"></span><span x-text="'Stattdessen eigenes Profil nur für „' + sc.name + '“'"></span></button>
+          </template>
         </div>
       </template>
       <template x-if="pw.asCopy">

@@ -243,7 +243,7 @@ function app() {
     sw: null, pw: null, tf: null,   // Wizards: Scanner, Profil, Speicherziel
     es: null,
     // Dashboard
-    swipeOpen: null, rv: null, rvDrag: null, rvJustDragged: false, sim: null, simBusy: false, wkDrag: null, nodeView: null, logView: null, bench: null, collapsed: {}, presetsOpen: false, busyPreset: null, exp: null, imp: null,
+    swipeOpen: null, rv: null, rvDrag: null, rvJustDragged: false, sim: null, simBusy: false, wkDrag: null, nodeView: null, scPick: null, logView: null, bench: null, collapsed: {}, presetsOpen: false, busyPreset: null, exp: null, imp: null,
     tiles: [], editMode: false, resizeId: null, _pos: {}, tilesBackup: null, at: null, _drag: null, _grid: null, _scheduleLayout: null,
     TILE_TYPES: [
       { type: 'scanprofile', label: 'Scanprofil (1-Klick-Scan)', desc: 'Startet ein Profil auf einem bestimmten Scanner mit einem Klick.', w: 1 },
@@ -1017,14 +1017,33 @@ function app() {
       return (scanner.buttons || []).filter(b => b.profile_id === profile.id)
         .map(b => b.button + ' ' + this.functionLabel(b.function)).join(', ');
     },
+    // Profile-Seite: „Global“ (gelten für alle Scanner), danach je Scanner nur dessen eigene Profile
     profileGroups() {
       const std = this.stdProfiles();
-      const groups = this.status.scanners.map(sc => ({ scanner: sc, profiles: this.stdProfilesFor(sc) }));
       const known = new Set(this.status.scanners.map(s => s.id));
+      const groups = [{ key: 'global', global: true, scanner: null, profiles: std.filter(p => !p.scanner_ids.length) }];
+      for (const sc of this.status.scanners)
+        groups.push({ key: 'sc' + sc.id, scanner: sc, profiles: std.filter(p => p.scanner_ids.includes(sc.id)) });
       const orphan = std.filter(p => p.scanner_ids.length && !p.scanner_ids.some(id => known.has(id)));
-      if (!this.status.scanners.length) return std.length ? [{ scanner: null, profiles: std }] : [];
-      if (orphan.length) groups.push({ scanner: null, profiles: orphan, orphan: true });
+      if (orphan.length) groups.push({ key: 'orphan', scanner: null, profiles: orphan, orphan: true });
       return groups;
+    },
+    // Tastenbelegungen eines globalen Profils über alle Scanner („Büro: scan“)
+    globalButtons(p) {
+      const many = this.status.scanners.length > 1;
+      return this.status.scanners.map(sc => [sc, this.buttonsOn(sc, p)]).filter(x => x[1])
+        .map(([sc, b]) => 'Taste ' + b + (many ? ' · ' + sc.name : ''));
+    },
+    // Globales Profil scannen/anheften: bei einem Scanner direkt, sonst Scanner auswählen
+    globalAction(kind, p) {
+      const scs = this.status.scanners;
+      if (scs.length === 1) return kind === 'run' ? this.runProfile(scs[0].id, p.id) : this.pinProfile(scs[0], p);
+      this.scPick = { kind, profile: p };
+    },
+    scPickDo(sc) {
+      const { kind, profile } = this.scPick;
+      this.scPick = null;
+      kind === 'run' ? this.runProfile(sc.id, profile.id) : this.pinProfile(sc, profile);
     },
     stdProfiles() { return this.profiles.filter(p => (p.kind || 'standard') !== 'integration'); },
     stdProfilesFor(sc) { return this.profilesFor(sc).filter(p => (p.kind || 'standard') !== 'integration'); },
@@ -1039,16 +1058,24 @@ function app() {
     },
     pwSharedHint() {
       const pw = this.pw;
-      return !!(pw && pw.edit && !pw.asCopy && pw.fromScanner && !pw.data.scanner_ids.length && this.pwOtherScanners());
+      return !!(pw && pw.edit && !pw.asCopy && (pw.data.kind || 'standard') === 'standard' && !pw.data.scanner_ids.length
+                && this.status.scanners.length > 1);
     },
     pwOtherScanners() {
-      const others = this.status.scanners.filter(s => s.id !== this.pw.fromScanner.id).map(s => `„${s.name}“`);
-      return others.length > 1 ? others.slice(0, -1).join(', ') + ' und ' + others[others.length - 1] : (others[0] || '');
+      const from = this.pw.fromScanner;
+      const names = this.status.scanners.filter(s => !from || s.id !== from.id).map(s => `„${s.name}“`);
+      return names.length > 1 ? names.slice(0, -1).join(', ') + ' und ' + names[names.length - 1] : (names[0] || '');
+    },
+    // Für den Knopf „eigenes Profil nur für …“: der Scanner, unter dem geöffnet wurde, sonst alle (max. 3)
+    pwForkTargets() {
+      const from = this.pw.fromScanner;
+      return from ? [from] : this.status.scanners.slice(0, 3).map(s => ({ id: s.id, name: s.name }));
     },
     // Statt das gemeinsame Profil zu ändern: aktuellen Stand (inkl. schon gemachter Änderungen) als neues
     // Profil nur für diesen Scanner speichern – das Original bleibt unverändert
-    pwForkForScanner() {
-      const pw = this.pw, sc = pw.fromScanner;
+    pwForkForScanner(sc) {
+      const pw = this.pw;
+      pw.fromScanner = sc;
       const keys = (this.status.scanners.find(s => s.id === sc.id) || {}).buttons || [];
       pw.asCopy = { from: pw.data.name, keys: keys.some(b => b.profile_id === pw.id) };
       pw.data.name = `${pw.data.name} – ${sc.name}`;
