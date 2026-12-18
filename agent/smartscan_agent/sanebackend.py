@@ -103,29 +103,38 @@ def list_devices(timeout: float | None = None) -> list[dict]:
     return devs
 
 
+class NotInProcess(OSError):
+    """Gerät ist für den Agent-Prozess unsichtbar („Invalid argument“), obwohl scanimage es findet."""
+
+
+def _is_inval(exc: Exception) -> bool:
+    return "invalid argument" in str(exc).lower()
+
+
 class Handle:
     """Geöffnetes SANE-Gerät mit Hilfsfunktionen."""
 
-    def __init__(self, device: str):
+    def __init__(self, device: str, retry: bool = True):
         init()
         with LOCK:
             try:
                 self.dev = sane.open(device)
             except Exception as exc:  # noqa: BLE001
-                if "invalid argument" not in str(exc).lower():
+                if not _is_inval(exc):
                     raise
+                if not retry:
+                    raise NotInProcess(str(exc)) from exc
                 # SANE-Backends (z. B. fujitsu) merken sich ihre Geräteliste vom ersten Öffnen im
-                # Agent-Prozess. Ein später eingesteckter/eingeschalteter zweiter Scanner fehlt
-                # darin → sane_open meldet SANE_STATUS_INVAL („Invalid argument“), obwohl
-                # scanimage ihn findet. Liste im Prozess einmal neu einlesen und erneut öffnen.
+                # Prozess → Liste einmal neu einlesen. Hilft nicht, wenn libusb das Gerät im
+                # Container gar nicht mitbekommen hat – dann übernimmt der Hilfsprozess (backends.py).
                 log.info("%s: im SANE-Prozess unbekannt (%s) – lese Geräteliste neu ein", device, exc)
                 refresh_devices()
                 try:
                     self.dev = sane.open(device)
                 except Exception as exc2:  # noqa: BLE001
-                    raise OSError(f"Scanner lässt sich nicht öffnen ({exc2}). Er ist an diesem Agent sichtbar, "
-                                  "SANE kennt ihn im laufenden Agent aber nicht – Scanner aus- und wieder "
-                                  "einschalten oder den Agent-Container neu starten.") from exc2
+                    if _is_inval(exc2):
+                        raise NotInProcess(str(exc2)) from exc2
+                    raise
         self.device = device
         self.options = self._describe()
         self.sensors = [o for o in self.options

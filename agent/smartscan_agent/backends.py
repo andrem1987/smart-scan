@@ -1,6 +1,7 @@
 """Backends: echtes SANE oder ein Simulator (SMARTSCAN_SIMULATE=1) zum Testen ohne Scanner."""
 from __future__ import annotations
 
+import logging
 import os
 import random
 import threading
@@ -9,6 +10,8 @@ import time
 from . import sanebackend as sb
 from .device import run_scanimage
 
+log = logging.getLogger("smartscan.agent")
+
 
 class SaneBackend:
     name = "sane"
@@ -16,8 +19,23 @@ class SaneBackend:
     def list_devices(self):
         return sb.list_devices()
 
+    def __init__(self):
+        self.proc_devices: set[str] = set()   # Geräte, die nur ein frischer Prozess sieht
+
     def open(self, device):
-        return sb.Handle(device)
+        if device not in self.proc_devices:
+            try:
+                return sb.Handle(device)
+            except sb.NotInProcess as exc:
+                log.warning("%s: für den Agent-Prozess unsichtbar (%s) – vermutlich nach dem Start eingeschaltet "
+                            "oder eingesteckt. Öffne ihn ab jetzt in einem eigenen Prozess.", device, exc)
+                self.proc_devices.add(device)
+        from .sanehelper import ProcHandle
+        try:
+            return ProcHandle(device)
+        except OSError as exc:
+            raise OSError(f"Scanner lässt sich nicht öffnen ({exc}). Scanner aus- und wieder einschalten; "
+                          "hilft das nicht, den Agent-Container neu starten.") from exc
 
     def run_scan(self, worker, cmd, out_dir, job_id):
         return run_scanimage(worker, cmd, out_dir, job_id)
