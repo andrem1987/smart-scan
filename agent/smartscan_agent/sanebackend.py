@@ -67,6 +67,16 @@ def init():
             _initialized = True
 
 
+def refresh_devices() -> list:
+    """Geräteliste der Backends im Agent-Prozess neu einlesen (nur lokale Geräte, keine Netzwerksuche).
+    Bereits geöffnete Geräte bleiben dabei offen."""
+    with LOCK:
+        t0 = time.time()
+        devs = sane.get_devices(True)
+        log.info("SANE-Geräteliste neu eingelesen (%.1f s): %s", time.time() - t0, ", ".join(d[0] for d in devs) or "–")
+        return devs
+
+
 def list_devices(timeout: float | None = None) -> list[dict]:
     """Geräteliste über ``scanimage`` in einem eigenen Prozess.
 
@@ -99,7 +109,23 @@ class Handle:
     def __init__(self, device: str):
         init()
         with LOCK:
-            self.dev = sane.open(device)
+            try:
+                self.dev = sane.open(device)
+            except Exception as exc:  # noqa: BLE001
+                if "invalid argument" not in str(exc).lower():
+                    raise
+                # SANE-Backends (z. B. fujitsu) merken sich ihre Geräteliste vom ersten Öffnen im
+                # Agent-Prozess. Ein später eingesteckter/eingeschalteter zweiter Scanner fehlt
+                # darin → sane_open meldet SANE_STATUS_INVAL („Invalid argument“), obwohl
+                # scanimage ihn findet. Liste im Prozess einmal neu einlesen und erneut öffnen.
+                log.info("%s: im SANE-Prozess unbekannt (%s) – lese Geräteliste neu ein", device, exc)
+                refresh_devices()
+                try:
+                    self.dev = sane.open(device)
+                except Exception as exc2:  # noqa: BLE001
+                    raise OSError(f"Scanner lässt sich nicht öffnen ({exc2}). Er ist an diesem Agent sichtbar, "
+                                  "SANE kennt ihn im laufenden Agent aber nicht – Scanner aus- und wieder "
+                                  "einschalten oder den Agent-Container neu starten.") from exc2
         self.device = device
         self.options = self._describe()
         self.sensors = [o for o in self.options
