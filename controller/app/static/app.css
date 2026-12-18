@@ -1063,3 +1063,8 @@ button.row.sc-pick .power { display: flex; align-items: center; gap: 6px; }
 .pg-title .pg-ico { display: inline-flex; color: var(--ink-2); }
 .pg-title .pg-ico svg { width: 18px; height: 18px; }
 
+/* Konto: API-Schlüssel */
+.apikey-box { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); }
+.apikey-box code { flex: 1; min-width: 0; font-family: var(--mono); font-size: .84rem; overflow-wrap: anywhere; user-select: all; }
+.apikey-pre { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line); font-family: var(--mono); font-size: .76rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+

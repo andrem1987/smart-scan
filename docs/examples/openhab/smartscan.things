@@ -1,0 +1,38 @@
+// smart-scan → openHAB (HTTP-Binding, openHAB 4/5)
+// Datei: $OPENHAB_CONF/things/smartscan.things
+// Voraussetzungen: Add-ons „HTTP Binding“ und „JSONPath Transformation“ installieren.
+// Anpassen: Adresse (scan-server:8080), Scanner-Nummer (/scanners/1) und den API-Schlüssel.
+
+Thing http:url:smartscan_buero "Scanner Büro" [
+    baseURL="http://scan-server:8080/api/v1/scanners/1",
+    headers="Authorization=Bearer ssk_DEIN_SCHLUESSEL",
+    refresh=15,
+    timeout=5000
+] {
+    Channels:
+        Type string   : state         "Zustand"          [ stateTransformation="JSONPATH:$.state" ]
+        Type string   : label         "Status"           [ stateTransformation="JSONPATH:$.label" ]
+        Type switch   : power         "Eingeschaltet"    [ stateTransformation="JSONPATH:$.power",   onValue="true", offValue="false" ]
+        Type switch   : standby       "Ruhemodus"        [ stateTransformation="JSONPATH:$.standby", onValue="true", offValue="false" ]
+        Type switch   : paper         "Papier eingelegt" [ stateTransformation="JSONPATH:$.paper",   onValue="true", offValue="false" ]
+        Type switch   : busy          "Scannt"           [ stateTransformation="JSONPATH:$.busy",    onValue="true", offValue="false" ]
+        Type number   : function      "Funktion"         [ stateTransformation="JSONPATH:$.function" ]
+        Type string   : lastJobState  "Letzter Job"      [ stateTransformation="JSONPATH:$.last_job.state" ]
+        Type string   : lastJobText   "Letzter Job Text" [ stateTransformation="JSONPATH:$.last_job.message" ]
+        Type string   : lastButton    "Letzte Taste"     [ stateTransformation="JSONPATH:$.last_button.button" ]
+        Type number   : lastButtonFn  "Letzte Funktion"  [ stateTransformation="JSONPATH:$.last_button.function" ]
+        Type string   : lastButtonAct "Letzte Aktion"    [ stateTransformation="JSONPATH:$.last_button.action" ]
+        Type datetime : lastButtonAt  "Letzter Druck"    [ stateTransformation="JSONPATH:$.last_button.at" ]
+}
+
+Thing http:url:smartscan_status "smart-scan" [
+    baseURL="http://scan-server:8080/api/v1/status",
+    headers="Authorization=Bearer ssk_DEIN_SCHLUESSEL",
+    refresh=60,
+    timeout=5000
+] {
+    Channels:
+        Type number : jobsActive  "Jobs aktiv"          [ stateTransformation="JSONPATH:$.jobs.active" ]
+        Type number : jobsReview  "Jobs zur Prüfung"    [ stateTransformation="JSONPATH:$.jobs.review" ]
+        Type number : procOnline  "Processoren online"  [ stateTransformation="JSONPATH:$.processors.online" ]
+}

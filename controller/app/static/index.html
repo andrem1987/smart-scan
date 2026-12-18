@@ -860,6 +860,23 @@
           </div>
           <button class="btn small primary" :disabled="!account.webauthn_secure || !passkeySupported()" @click="addPasskey()"><span x-html="ic('plus')" style="display:contents"></span>Passkey hinzufügen</button>
         </div>
+        <div class="card">
+          <h2 class="with-info">API-Schlüssel<button type="button" class="info-btn" aria-label="Info" x-html="ic('info')"></button><span class="tip-body" hidden>Für Smart Home (openHAB, Home Assistant) und Skripte: Zustand der Scanner, Warteschlange und Jobs abfragen. Ein Schlüssel hat deine Rechte, kann aber <b>nur lesen</b> und gilt nur für <code>/api/v1</code>. Anleitung mit Beispielen: <code>docs/api.md</code>.</span></h2>
+          <p class="small muted" style="margin:4px 0 8px">Nur lesender Zugriff auf Scanner-Zustand und Jobs – z. B. für openHAB oder Home Assistant.</p>
+          <div class="list" style="margin:8px 0">
+            <template x-for="k in apiKeys" :key="k.id">
+              <div class="row">
+                <span class="ico tint" style="--tc:#7a5cc2" x-html="ic('key')"></span>
+                <span class="main"><strong x-text="k.name"></strong>
+                  <span x-text="k.prefix + '… · angelegt ' + fmtWhen(k.created_at) + ' · zuletzt benutzt ' + fmtWhen(k.last_used) + (k.last_ip ? ' (' + k.last_ip + ')' : '')"></span></span>
+                <span class="acts"><button class="iconbtn sm" title="Umbenennen" @click="renameApiKey(k)" x-html="ic('edit')"></button>
+                  <button class="iconbtn sm danger" title="Widerrufen" @click="deleteApiKey(k)" x-html="ic('trash')"></button></span>
+              </div>
+            </template>
+            <div class="row no-ico" x-show="!apiKeys.length"><span class="main small muted">Noch kein API-Schlüssel.</span><span></span></div>
+          </div>
+          <button class="btn small primary" @click="createApiKey()"><span x-html="ic('plus')" style="display:contents"></span>Schlüssel erzeugen</button>
+        </div>
       </div>
     </template>
   </section>
@@ -1317,6 +1334,23 @@
 </template>
 
 <!-- ========================================================= Sheet: Log -->
+<template x-if="apiKeyNew">
+<div class="sheet-bg" @keydown.escape.window="apiKeyNew = null">
+  <div class="sheet" style="width:min(560px,100%)">
+    <div class="sheet-head"><h2 x-text="'API-Schlüssel „' + apiKeyNew.name + '“'"></h2><button class="iconbtn ghost" @click="apiKeyNew = null" x-html="ic('x')"></button></div>
+    <div class="sheet-body">
+      <div class="notice warn small" style="margin:0 0 12px">Jetzt kopieren – der Schlüssel wird <b>nur dieses eine Mal</b> angezeigt. Wer ihn hat, kann mit deinen Rechten lesen.</div>
+      <div class="apikey-box"><code x-text="apiKeyNew.key"></code>
+        <button class="btn small" @click="copy(apiKeyNew.key)"><span x-html="ic('copy')" style="display:contents"></span>Kopieren</button></div>
+      <p class="small muted" style="margin:14px 0 6px">Ausprobieren:</p>
+      <pre class="apikey-pre" x-text="'curl -H &quot;Authorization: Bearer ' + apiKeyNew.key + '&quot; \\\n  ' + apiBase() + '/api/v1/scanners'"></pre>
+      <p class="xs muted" style="margin:10px 0 0">Beispiele für openHAB und Home Assistant: <code>docs/api.md</code> im Repository.</p>
+    </div>
+    <div class="sheet-foot"><span class="spacer"></span><button class="btn primary" @click="apiKeyNew = null">Fertig</button></div>
+  </div>
+</div>
+</template>
+
 <template x-if="scPick">
 <div class="sheet-bg" @click.self="scPick = null" @keydown.escape.window="scPick = null">
   <div class="sheet" style="width:min(440px,100%)">

@@ -65,6 +65,20 @@ class User(Base):
     last_login_method: Mapped[str] = mapped_column(String(20), default="")
 
 
+class ApiKey(Base):
+    """API-Schlüssel eines Benutzers – nur lesender Zugriff auf /api/v1 (Smart Home, Skripte).
+    Gespeichert wird nur der SHA-256-Hash; der Schlüssel selbst wird einmal beim Erzeugen angezeigt."""
+    __tablename__ = "api_keys"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(String(120), default="API-Schlüssel")
+    prefix: Mapped[str] = mapped_column(String(16), default="")             # zum Wiedererkennen, z. B. „ssk_Ab3x“
+    key_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    last_used: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_ip: Mapped[str] = mapped_column(String(64), default="")
+
+
 class Passkey(Base):
     __tablename__ = "passkeys"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)

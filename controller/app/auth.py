@@ -13,15 +13,16 @@ import requests
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from smartscan_common import VERSION
 
 from . import config, db
-from .db import KV, Integration, Passkey, Profile, User, utcnow
+from .db import KV, ApiKey, Integration, Passkey, Profile, User, utcnow
 from .security import MASK, decrypt, encrypt
-from .users import (COOKIE, ROLES, Viewer, admin_count, current_user, hash_password, new_recovery_codes,
+from .users import (API_KEY_PREFIX, COOKIE, ROLES, Viewer, admin_count, current_user, hash_api_key, hash_password,
+                    new_recovery_codes,
                     new_totp_secret, password_problem, qr_svg, require_admin, set_session, set_totp_secret, sign,
                     totp_secret, totp_uri, unsign, use_recovery_code, verify_password, verify_totp)
 
@@ -461,6 +462,60 @@ def totp_new_recovery(body: TotpDisableIn, viewer: Viewer = Depends(current_user
     return {"recovery_codes": plain}
 
 
+# ------------------------------------------------------------ API-Schlüssel
+MAX_API_KEYS = 20
+
+
+def _key_dict(k: ApiKey) -> dict:
+    return {"id": k.id, "name": k.name, "prefix": k.prefix, "created_at": k.created_at.isoformat(),
+            "last_used": k.last_used.isoformat() if k.last_used else None, "last_ip": k.last_ip}
+
+
+@account.get("/api-keys")
+def list_api_keys(viewer: Viewer = Depends(current_user), s: Session = Depends(db.get_session)):
+    return [_key_dict(k) for k in s.scalars(select(ApiKey).where(ApiKey.user_id == viewer.id).order_by(ApiKey.created_at))]
+
+
+class ApiKeyIn(BaseModel):
+    name: str = ""
+
+
+@account.post("/api-keys")
+def create_api_key(body: ApiKeyIn, viewer: Viewer = Depends(current_user), s: Session = Depends(db.get_session)):
+    """Neuen Schlüssel erzeugen – der Klartext steht nur in dieser Antwort."""
+    u = s.get(User, viewer.id) if viewer.id else None
+    if not u:
+        raise HTTPException(400, "Ohne Anmeldung (AUTH_DISABLED) gibt es keine API-Schlüssel")
+    if s.scalar(select(func.count()).select_from(ApiKey).where(ApiKey.user_id == u.id)) >= MAX_API_KEYS:
+        raise HTTPException(409, f"Höchstens {MAX_API_KEYS} API-Schlüssel je Benutzer")
+    plain = API_KEY_PREFIX + secrets.token_urlsafe(30)
+    k = ApiKey(user_id=u.id, name=body.name.strip()[:120] or "API-Schlüssel", prefix=plain[:8],
+               key_hash=hash_api_key(plain))
+    s.add(k)
+    s.commit()
+    return {**_key_dict(k), "key": plain}
+
+
+@account.patch("/api-keys/{kid}")
+def rename_api_key(kid: int, body: ApiKeyIn, viewer: Viewer = Depends(current_user), s: Session = Depends(db.get_session)):
+    k = s.get(ApiKey, kid)
+    if not k or k.user_id != viewer.id:
+        raise HTTPException(404)
+    k.name = body.name.strip()[:120] or "API-Schlüssel"
+    s.commit()
+    return {"ok": True}
+
+
+@account.delete("/api-keys/{kid}")
+def delete_api_key(kid: int, viewer: Viewer = Depends(current_user), s: Session = Depends(db.get_session)):
+    k = s.get(ApiKey, kid)
+    if not k or k.user_id != viewer.id:
+        raise HTTPException(404)
+    s.delete(k)
+    s.commit()
+    return {"ok": True}
+
+
 class PasskeyPatch(BaseModel):
     name: str
 
@@ -492,6 +547,7 @@ def _user_dict(u: User, s) -> dict:
             "disabled": u.disabled, "has_password": bool(u.password_hash), "oidc": bool(u.oidc_sub),
             "totp_enabled": u.totp_enabled,
             "passkeys": len(list(s.scalars(select(Passkey.id).where(Passkey.user_id == u.id)))),
+            "api_keys": len(list(s.scalars(select(ApiKey.id).where(ApiKey.user_id == u.id)))),
             "integrations": len(list(s.scalars(select(Integration.id).where(Integration.user_id == u.id)))),
             "created_at": u.created_at.isoformat(), "last_login": u.last_login.isoformat() if u.last_login else None,
             "last_login_method": u.last_login_method}
@@ -576,6 +632,8 @@ def delete_user(uid: int, viewer: Viewer = Depends(require_admin), s: Session = 
         s.delete(p)
     for i in s.scalars(select(Integration).where(Integration.user_id == uid)):
         s.delete(i)
+    for k in s.scalars(select(ApiKey).where(ApiKey.user_id == uid)):
+        s.delete(k)
     kv = s.get(KV, f"dashboard:u{uid}")
     if kv:
         s.delete(kv)

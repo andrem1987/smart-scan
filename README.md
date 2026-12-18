@@ -17,6 +17,7 @@ Alle drei Dienste sind eigene Container. Sie können zusammen auf einem Gerät l
 
 📖 **[Installationsanleitung](docs/anleitung.md)** – Betrieb auf einem Gerät und verteilt auf drei Geräte.
 🔄 **[Ablauf eines Scans](docs/ablauf.md)** – vom Tastendruck bis zur Ablage, Schritt für Schritt.
+🏠 **[Lese-API & Smart Home](docs/api.md)** – Scanner-Zustand per API-Schlüssel abfragen, mit Beispielen für openHAB und Home Assistant.
 🖨️ **[SANE-Backends](docs/sane-backends.md)** – welcher Treiber für welchen Scanner (Fujitsu, Canon, Epson, HP, Netzwerkgeräte …).
 
 ## Funktionen
@@ -37,6 +38,7 @@ Alle drei Dienste sind eigene Container. Sie können zusammen auf einem Gerät l
 - **Für Handy optimiert**: Kopfzeile mit Bereichsmenü, Bottom-Sheets, große Touch-Ziele, Hell/Dunkel/Automatisch, als App auf den Startbildschirm legbar.
 - **Fortschritt live** (Server-Sent Events): Scannen → Übertragen → Leerseiten → OCR → Ablage, mit Protokoll.
 - **Seitenvorschau** mit Analyse-Overlay; Seiten manuell behalten/entfernen und **neu verarbeiten**.
+- **Lese-API mit API-Schlüsseln** (je Benutzer, nur lesend): Scanner-Zustand (ein/aus, Ruhemodus, Papier, scannt), letzter Tastendruck und Jobs für openHAB, Home Assistant & Co. – siehe [docs/api.md](docs/api.md).
 - **Offline-fähig**: Ist der Controller nicht erreichbar, scannt der Agent per Taste mit der zuletzt bekannten Konfiguration weiter und liefert später nach.
 - Wiederholte Zustellung, Neu-Einreihen bei abgestürztem Worker, automatische Löschung der Rohdaten nach `RETENTION_DAYS`.
 
@@ -77,7 +79,7 @@ Für den Zugriff von außen den Controller hinter einen Reverse-Proxy mit TLS st
 
 ## Profile: global oder pro Scanner?
 
-In der Oberfläche sind Profile **unter dem jeweiligen Scanner gruppiert** – mit belegten Tasten, „Jetzt scannen“ und „Aufs Dashboard“. Technisch sind Profile **global** und können an jedem Scanner verwendet werden – bei Bedarf lässt sich ein Profil auf bestimmte Scanner beschränken. Die **Tastenbelegung** gehört dagegen zum Scanner, ebenso optionale **Geräte-Overrides** (z. B. abweichendes `df-action`). Geräteoptionen im Profil werden nur gesetzt, wenn der jeweilige Scanner sie kennt; so bleibt ein Profil auch mit einem anderen Scannermodell nutzbar.
+Ein Profil gilt entweder **für alle Scanner** (unter Profile im Bereich **Global**) oder nur für **bestimmte Scanner** (dann unter dem jeweiligen Scanner) – mit belegten Tasten, „Jetzt scannen“ und „Aufs Dashboard“. Die **Tastenbelegung** gehört dagegen zum Scanner, ebenso optionale **Geräte-Overrides** (z. B. abweichendes `df-action`). Geräteoptionen im Profil werden nur gesetzt, wenn der jeweilige Scanner sie kennt; so bleibt ein Profil auch mit einem anderen Scannermodell nutzbar.
 
 ## Leerseitenerkennung
 

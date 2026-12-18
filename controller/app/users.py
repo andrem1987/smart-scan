@@ -16,7 +16,7 @@ from itsdangerous import BadSignature, URLSafeTimedSerializer
 from sqlalchemy import func, select
 
 from . import config, db
-from .db import User, utcnow
+from .db import ApiKey, User, utcnow
 from .security import decrypt, encrypt
 
 COOKIE = "smartscan_session"
@@ -170,6 +170,42 @@ def current_user(request: Request) -> Viewer:
             if u and not u.disabled and u.session_version == data.get("v"):
                 return Viewer(u.id, u.username, u.role)
     raise HTTPException(401, "Nicht angemeldet")
+
+
+# ------------------------------------------------------------ API-Schlüssel
+API_KEY_PREFIX = "ssk_"
+
+
+def hash_api_key(key: str) -> str:
+    return hashlib.sha256(key.encode()).hexdigest()
+
+
+def _api_key_from(request: Request) -> str:
+    auth = request.headers.get("authorization") or ""
+    if auth[:7].lower() == "bearer ":
+        return auth[7:].strip()
+    return (request.headers.get("x-api-key") or "").strip()
+
+
+def api_viewer(request: Request) -> Viewer:
+    """Für /api/v1: API-Schlüssel (Authorization: Bearer ssk_… oder X-API-Key) oder die normale
+    Browser-Sitzung. Ein Schlüssel handelt mit den Rechten seines Benutzers, aber nur lesend –
+    er gilt ausschließlich für /api/v1."""
+    key = _api_key_from(request)
+    if not key:
+        return current_user(request)
+    if not key.startswith(API_KEY_PREFIX):
+        raise HTTPException(401, "Ungültiger API-Schlüssel")
+    with db.SessionLocal() as s:
+        k = s.scalar(select(ApiKey).where(ApiKey.key_hash == hash_api_key(key)))
+        u = s.get(User, k.user_id) if k else None
+        if not k or not u or u.disabled:
+            raise HTTPException(401, "Ungültiger API-Schlüssel")
+        now = utcnow()
+        if not k.last_used or (now - k.last_used).total_seconds() > 60:   # nicht bei jedem Abruf schreiben
+            k.last_used, k.last_ip = now, (request.client.host if request.client else "")[:64]
+            s.commit()
+        return Viewer(u.id, u.username, u.role)
 
 
 def require_admin(viewer: Viewer = Depends(current_user)) -> Viewer:

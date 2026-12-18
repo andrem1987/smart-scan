@@ -1,0 +1,153 @@
+# smart-scan → Home Assistant (REST-Integration)
+#
+# Einbinden als Package (empfohlen) – Datei neben die configuration.yaml legen und dort eintragen:
+#   homeassistant:
+#     packages:
+#       smartscan: !include smartscan.yaml
+# (Ohne Package: den Block „rest:“ in die configuration.yaml übernehmen und die Automationen
+#  unten im Automations-Editor als YAML einfügen.)
+# In die secrets.yaml:
+#   smartscan_auth: "Bearer ssk_DEIN_SCHLUESSEL"
+#
+# Anpassen: Adresse (scan-server:8080) und Scanner-Nummer (/scanners/1).
+# Die Nummer steht in der Antwort von /api/v1/scanners („id“); statt der Nummer geht auch der Name.
+
+rest:
+  - resource: http://scan-server:8080/api/v1/scanners/1
+    headers:
+      Authorization: !secret smartscan_auth
+    scan_interval: 15          # Sekunden – kürzer = Tastendrücke schneller erkannt
+    timeout: 10
+
+    sensor:
+      - name: "Scanner Büro Zustand"
+        unique_id: smartscan_buero_zustand
+        icon: mdi:scanner
+        # ready | standby | busy | off | error | checking | unknown | moved  →  deutsch
+        value_template: >-
+          {{ {'ready': 'Bereit', 'standby': 'Ruhemodus', 'busy': 'Scannt', 'off': 'Aus',
+              'error': 'Fehler', 'checking': 'Wird geprüft', 'unknown': 'Unbekannt',
+              'moved': 'An anderem Agent'}.get(value_json.state, value_json.state) }}
+        json_attributes:
+          - label
+          - state
+          - function
+          - error
+          - agent
+          - current_job
+          - last_job
+
+      - name: "Scanner Büro Funktion"
+        unique_id: smartscan_buero_funktion
+        icon: mdi:numeric
+        value_template: "{{ value_json.function }}"
+
+      - name: "Scanner Büro letzter Job"
+        unique_id: smartscan_buero_letzter_job
+        icon: mdi:file-document-check-outline
+        value_template: "{{ value_json.last_job.state if value_json.last_job else 'keiner' }}"
+        json_attributes_path: "$.last_job"
+        json_attributes:
+          - profile
+          - pages
+          - pages_kept
+          - documents
+          - message
+          - finished_at
+
+      - name: "Scanner Büro letzte Taste"
+        unique_id: smartscan_buero_letzte_taste
+        icon: mdi:gesture-tap-button
+        device_class: timestamp
+        value_template: >-
+          {% set b = value_json.last_button %}{{ b.at if b else None }}
+        json_attributes_path: "$.last_button"
+        json_attributes:
+          - button
+          - function
+          - action
+
+    binary_sensor:
+      - name: "Scanner Büro eingeschaltet"
+        unique_id: smartscan_buero_an
+        device_class: power
+        value_template: "{{ value_json.power }}"
+
+      - name: "Scanner Büro Ruhemodus"
+        unique_id: smartscan_buero_ruhemodus
+        icon: mdi:power-sleep
+        value_template: "{{ value_json.standby }}"
+
+      - name: "Scanner Büro Papier eingelegt"
+        unique_id: smartscan_buero_papier
+        icon: mdi:file-outline
+        value_template: "{{ value_json.paper }}"
+
+      - name: "Scanner Büro scannt"
+        unique_id: smartscan_buero_scannt
+        device_class: running
+        value_template: "{{ value_json.busy }}"
+
+      - name: "Scanner Büro Fehler"
+        unique_id: smartscan_buero_fehler
+        device_class: problem
+        value_template: "{{ value_json.state == 'error' }}"
+
+  # Gesamtübersicht (Warteschlange, Processoren …)
+  - resource: http://scan-server:8080/api/v1/status
+    headers:
+      Authorization: !secret smartscan_auth
+    scan_interval: 60
+    sensor:
+      - name: "smart-scan Jobs aktiv"
+        unique_id: smartscan_jobs_aktiv
+        icon: mdi:tray-full
+        value_template: "{{ value_json.jobs.active }}"
+      - name: "smart-scan Jobs zur Prüfung"
+        unique_id: smartscan_jobs_pruefung
+        icon: mdi:file-eye-outline
+        value_template: "{{ value_json.jobs.review }}"
+      - name: "smart-scan Processoren online"
+        unique_id: smartscan_processoren_online
+        icon: mdi:cpu-64-bit
+        value_template: "{{ value_json.processors.online }}"
+
+# Beispiel-Automationen (unter automations.yaml bzw. im Automations-Editor als YAML)
+automation:
+  - alias: "Scanner Büro: Scan fehlgeschlagen melden"
+    triggers:
+      - trigger: state
+        entity_id: sensor.scanner_buero_letzter_job
+        to: "failed"
+    actions:
+      - action: notify.notify
+        data:
+          title: "Scan fehlgeschlagen"
+          message: "{{ state_attr('sensor.scanner_buero_letzter_job', 'message') }}"
+
+  - alias: "Scanner Büro: Ruhemodus"
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.scanner_buero_ruhemodus
+        from: "off"
+        to: "on"
+    actions:
+      - action: light.turn_off
+        target:
+          entity_id: light.schreibtisch
+
+  - alias: "Scanner Büro: freie Taste schaltet Licht"
+    # Funktion 9 am Scanner-Display wählen und Scan-Taste drücken. In smart-scan darf diese
+    # Taste/Funktion kein Profil haben (Aktion „keine Belegung“).
+    triggers:
+      - trigger: state
+        entity_id: sensor.scanner_buero_letzte_taste
+    conditions:
+      - condition: template
+        value_template: >-
+          {{ state_attr('sensor.scanner_buero_letzte_taste', 'action') == 'keine Belegung'
+             and state_attr('sensor.scanner_buero_letzte_taste', 'function') == 9 }}
+    actions:
+      - action: light.toggle
+        target:
+          entity_id: light.buero

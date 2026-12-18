@@ -1,0 +1,23 @@
+# Datei: $OPENHAB_CONF/transform/smartscan.map
+# Scanner-Zustand
+ready=Bereit
+standby=Ruhemodus
+busy=Scannt
+off=Aus
+error=Fehler
+checking=Wird geprüft
+unknown=Unbekannt
+moved=An anderem Agent
+# Job-Zustand
+pending=Wartet
+scanning=Scannt
+uploading=Überträgt
+queued=In Warteschlange
+processing=Wird verarbeitet
+review=Wartet auf Prüfung
+done=Fertig
+partial=Teilweise abgelegt
+failed=Fehlgeschlagen
+cancelled=Abgebrochen
+NULL=–
+UNDEF=–

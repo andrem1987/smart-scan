@@ -1,0 +1,34 @@
+// Datei: $OPENHAB_CONF/rules/smartscan.rules
+
+// Scan fehlgeschlagen → Benachrichtigung in der openHAB-App (braucht das openHAB-Cloud-Add-on)
+rule "Scanner Büro: Scan fehlgeschlagen"
+when
+    Item Scanner_Buero_LetzterJob changed to "failed"
+then
+    sendBroadcastNotification("Scan fehlgeschlagen: " + Scanner_Buero_LetzterJobTxt.state.toString)
+end
+
+// Scanner geht in den Ruhemodus → z. B. Schreibtischlampe aus
+rule "Scanner Büro: Ruhemodus"
+when
+    Item Scanner_Buero_Ruhemodus changed from OFF to ON
+then
+    logInfo("smartscan", "Scanner Büro ist im Ruhemodus")
+    // Schreibtischlampe.sendCommand(OFF)
+end
+
+// Freie Taste als Schalter: Funktion 9 am Scanner-Display wählen, Scan-Taste drücken.
+// In smart-scan darf diese Taste/Funktion KEIN Profil haben (Aktion „keine Belegung“).
+rule "Scanner Büro: freie Taste"
+when
+    Item Scanner_Buero_TasteZeit changed
+then
+    // alle Kanäle einer Abfrage kommen fast gleichzeitig, aber in beliebiger Reihenfolge
+    Thread::sleep(500)
+    if (Scanner_Buero_TasteAktion.state.toString == "keine Belegung"
+            && Scanner_Buero_TasteFkt.state instanceof Number
+            && (Scanner_Buero_TasteFkt.state as Number).intValue == 9) {
+        logInfo("smartscan", "Freie Taste am Scanner Büro gedrückt")
+        // Buero_Licht.sendCommand(if (Buero_Licht.state == ON) OFF else ON)
+    }
+end

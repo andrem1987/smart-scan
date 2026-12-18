@@ -245,7 +245,7 @@ function app() {
     sw: null, pw: null, tf: null,   // Wizards: Scanner, Profil, Speicherziel
     es: null,
     // Dashboard
-    swipeOpen: null, rv: null, rvDrag: null, rvJustDragged: false, sim: null, simBusy: false, wkDrag: null, nodeView: null, scPick: null, logView: null, bench: null, collapsed: {}, presetsOpen: false, busyPreset: null, exp: null, imp: null,
+    swipeOpen: null, rv: null, rvDrag: null, rvJustDragged: false, sim: null, simBusy: false, wkDrag: null, nodeView: null, scPick: null, apiKeys: [], apiKeyNew: null, logView: null, bench: null, collapsed: {}, presetsOpen: false, busyPreset: null, exp: null, imp: null,
     tiles: [], editMode: false, resizeId: null, _pos: {}, tilesBackup: null, at: null, _drag: null, _grid: null, _scheduleLayout: null,
     TILE_TYPES: [
       { type: 'scanprofile', label: 'Scanprofil (1-Klick-Scan)', desc: 'Startet ein Profil auf einem bestimmten Scanner mit einem Klick.', w: 1 },
@@ -1612,7 +1612,27 @@ function app() {
     async loadAccount() {
       if (this.me.auth_disabled) return;
       try { this.account = { ...(await api('/api/account')), pw: {} }; } catch (e) { this.account = null; }
+      try { this.apiKeys = await api('/api/account/api-keys'); } catch (e) { this.apiKeys = []; }
     },
+    // ------------------------------------------------ API-Schlüssel (nur lesend, /api/v1)
+    async createApiKey() {
+      const name = prompt('Wofür ist der Schlüssel? (z. B. „Home Assistant“)', '');
+      if (name === null) return;
+      const r = await this.run(() => api('/api/account/api-keys', { method: 'POST', body: { name } }));
+      if (r) { this.apiKeyNew = r; this.apiKeys = await api('/api/account/api-keys'); }
+    },
+    async renameApiKey(k) {
+      const name = prompt('Neuer Name:', k.name);
+      if (!name) return;
+      await this.run(() => api(`/api/account/api-keys/${k.id}`, { method: 'PATCH', body: { name } }), 'Umbenannt');
+      this.apiKeys = await api('/api/account/api-keys');
+    },
+    async deleteApiKey(k) {
+      if (!confirm(`API-Schlüssel „${k.name}“ widerrufen? Programme, die ihn nutzen, bekommen danach keinen Zugriff mehr.`)) return;
+      await this.run(() => api(`/api/account/api-keys/${k.id}`, { method: 'DELETE' }), 'Schlüssel widerrufen');
+      this.apiKeys = await api('/api/account/api-keys');
+    },
+    apiBase() { return location.origin; },
     async saveAccount() {
       const r = await this.run(() => api('/api/account', { method: 'PUT', body: { display_name: this.account.display_name, email: this.account.email } }), 'Gespeichert');
       if (r) this.me = await api('/api/me');

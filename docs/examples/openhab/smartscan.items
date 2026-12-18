@@ -1,0 +1,22 @@
+// Datei: $OPENHAB_CONF/items/smartscan.items
+// Zustand auf Deutsch über die Map-Datei transform/smartscan.map
+
+Group    gScannerBuero               "Scanner Büro"                                    <printer>
+
+String   Scanner_Buero_Zustand       "Zustand [MAP(smartscan.map):%s]"   <printer>     (gScannerBuero) { channel="http:url:smartscan_buero:state" }
+String   Scanner_Buero_Status        "Status [%s]"                                     (gScannerBuero) { channel="http:url:smartscan_buero:label" }
+Switch   Scanner_Buero_An            "Eingeschaltet"                     <switch>      (gScannerBuero) { channel="http:url:smartscan_buero:power" }
+Switch   Scanner_Buero_Ruhemodus     "Ruhemodus"                         <moon>        (gScannerBuero) { channel="http:url:smartscan_buero:standby" }
+Switch   Scanner_Buero_Papier        "Papier eingelegt"                                (gScannerBuero) { channel="http:url:smartscan_buero:paper" }
+Switch   Scanner_Buero_Scannt        "Scannt"                                          (gScannerBuero) { channel="http:url:smartscan_buero:busy" }
+Number   Scanner_Buero_Funktion      "Funktion [%d]"                                   (gScannerBuero) { channel="http:url:smartscan_buero:function" }
+String   Scanner_Buero_LetzterJob    "Letzter Job [MAP(smartscan.map):%s]"             (gScannerBuero) { channel="http:url:smartscan_buero:lastJobState" }
+String   Scanner_Buero_LetzterJobTxt "Meldung [%s]"                                    (gScannerBuero) { channel="http:url:smartscan_buero:lastJobText" }
+String   Scanner_Buero_Taste         "Letzte Taste [%s]"                               (gScannerBuero) { channel="http:url:smartscan_buero:lastButton" }
+Number   Scanner_Buero_TasteFkt      "Letzte Funktion [%d]"                            (gScannerBuero) { channel="http:url:smartscan_buero:lastButtonFn" }
+String   Scanner_Buero_TasteAktion   "Letzte Aktion [%s]"                              (gScannerBuero) { channel="http:url:smartscan_buero:lastButtonAct" }
+DateTime Scanner_Buero_TasteZeit     "Letzter Druck [%1$td.%1$tm. %1$tH:%1$tM:%1$tS]"  (gScannerBuero) { channel="http:url:smartscan_buero:lastButtonAt" }
+
+Number   SmartScan_JobsAktiv         "Jobs aktiv [%d]"                                 { channel="http:url:smartscan_status:jobsActive" }
+Number   SmartScan_JobsPruefung      "Jobs zur Prüfung [%d]"                           { channel="http:url:smartscan_status:jobsReview" }
+Number   SmartScan_ProcOnline        "Processoren online [%d]"                         { channel="http:url:smartscan_status:procOnline" }

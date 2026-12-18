@@ -139,6 +139,16 @@ def _mapping(sc: Scanner, button: str, function: int | None):
     return anyf[0] if anyf else None
 
 
+# Letzter Tastendruck je Scanner (für /api/v1 – z. B. eine freie Taste als Auslöser im Smart Home)
+LAST_BUTTON: dict[int, dict] = {}
+
+
+def _remember(event: dict, action: str, job_id: str | None = None):
+    if event.get("scanner_id"):
+        LAST_BUTTON[event["scanner_id"]] = {"button": event["button"], "function": event["function"], "at": event["at"] + "Z",
+                                            "action": action, "job_id": job_id}
+
+
 @router.post("/button")
 def button(body: ButtonIn, node_id: str = Depends(require_node), s: Session = Depends(db.get_session)):
     sc = s.scalars(select(Scanner).where(Scanner.agent_id == node_id, Scanner.device == body.device)).first()
@@ -151,12 +161,14 @@ def button(body: ButtonIn, node_id: str = Depends(require_node), s: Session = De
     profile = s.get(Profile, m["profile_id"]) if m else None
     if not profile:
         bus.publish("button", {**event, "action": "keine Belegung"})
+        _remember(event, "keine Belegung")
         return {"job": None}
     existing = s.get(Job, body.job_id) if body.job_id else None
     job = existing or create_job(s, sc, profile, source="button",
                                  trigger={"button": body.button, "function": body.function},
                                  job_id=body.job_id, state="scanning")
     bus.publish("button", {**event, "action": f"Scan mit „{profile.name}“", "job_id": job.id})
+    _remember(event, f"Scan mit „{profile.name}“", job.id)
     return {"job": agent_job_payload(job, sc, profile)}
 
 

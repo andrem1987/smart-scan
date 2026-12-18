@@ -12,6 +12,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import benchmark, config, db
 from .api_agent import router as agent_router
+from .api_v1 import router as v1_router
 from .auth import account as account_router
 from .auth import admin as admin_router
 from .auth import public as public_router
@@ -54,6 +55,7 @@ app.include_router(integrations_router)
 app.include_router(ui_router)
 app.include_router(agent_router)
 app.include_router(worker_router)
+app.include_router(v1_router)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 

@@ -244,3 +244,51 @@ def test_integration_auto_refresh(env):
             assert ai.refresh_stale(s, items, 15 * 60) == []
     finally:
         fp.DB["tags"] = [t for t in fp.DB["tags"] if t["id"] != 77]
+
+
+def test_api_keys_read_only(env):
+    """API-Schlüssel: nur /api/v1, nur lesen, Rechte des Benutzers, widerrufbar."""
+    c, db, *_ = env
+    from app.db import Job, Node, Scanner
+    from app.db import utcnow
+    login(c, "admin", "pw")
+    c.post("/api/admin/users", json={"username": "kai", "password": "kaipass12"})
+    with db.SessionLocal() as s:
+        s.add(Node(id="agent:hk", kind="agent", name="pi", last_seen=utcnow(),
+                   info={"devices": [{"name": "fujitsu:x:1"}], "states": {"fujitsu:x:1": {"power_save": True, "function": 2}}}))
+        sc = Scanner(name="Büro", agent_id="agent:hk", device="fujitsu:x:1", vendor="FUJITSU", model="fi-6130dj")
+        s.add(sc)
+        s.flush()
+        s.add(Job(id="j-admin-000001", scanner_id=sc.id, scanner_name="Büro", profile_name="P", state="done", user_id=1))
+        s.add(Job(id="j-button-00001", scanner_id=sc.id, scanner_name="Büro", profile_name="P", state="done"))
+        s.commit()
+        sid = sc.id
+    login(c, "kai", "kaipass12")
+    r = c.post("/api/account/api-keys", json={"name": "Home Assistant"}).json()
+    key, kid = r["key"], r["id"]
+    assert key.startswith("ssk_") and r["prefix"] == key[:8]
+    assert "key" not in c.get("/api/account/api-keys").json()[0]          # Klartext nur einmal
+    c.cookies.clear()
+    h = {"Authorization": f"Bearer {key}"}
+    st = c.get(f"/api/v1/scanners/{sid}", headers=h).json()
+    assert st["state"] == "standby" and st["standby"] and st["power"] and st["online"] and st["function"] == 2
+    assert st["last_job"]["id"] == "j-button-00001"                       # fremder Job (Admin) unsichtbar
+    assert c.get("/api/v1/scanners/büro", headers={"X-API-Key": key}).json()["id"] == sid
+    assert c.get("/api/v1/status", headers=h).json()["scanners"]["standby"] >= 1
+    assert [j["id"] for j in c.get(f"/api/v1/jobs?scanner_id={sid}", headers=h).json()] == ["j-button-00001"]
+    assert c.get("/api/v1/jobs/j-admin-000001", headers=h).status_code == 404
+    # nur /api/v1 – keine anderen Endpunkte, nichts ändern
+    assert c.get("/api/status", headers=h).status_code == 401
+    assert c.post("/api/scan", headers=h, json={"scanner_id": sid, "profile_id": 1}).status_code == 401
+    assert c.get("/api/v1/status", headers={"Authorization": "Bearer ssk_falsch"}).status_code == 401
+    # widerrufen
+    login(c, "kai", "kaipass12")
+    assert c.delete(f"/api/account/api-keys/{kid}").status_code == 200
+    c.cookies.clear()
+    assert c.get("/api/v1/status", headers=h).status_code == 401
+    with db.SessionLocal() as s:   # aufräumen (gemeinsame Test-DB)
+        for j in ("j-admin-000001", "j-button-00001"):
+            s.delete(s.get(Job, j))
+        s.delete(s.get(Scanner, sid))
+        s.delete(s.get(Node, "agent:hk"))
+        s.commit()
