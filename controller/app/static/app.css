@@ -1047,3 +1047,8 @@ html.sheet-open, html.sheet-open body { overscroll-behavior: none; }
   .nd-tabs, .nd-body { padding-left: 14px; padding-right: 14px; }
 }
 
+/* Profil-Wizard: Hinweis „gilt für alle Scanner“ */
+.pw-shared { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; margin: 0 0 14px; }
+.pw-shared > div { flex: 1 1 260px; min-width: 0; }
+.pw-shared .btn { flex: 0 1 auto; max-width: 100%; white-space: normal; text-align: left; height: auto; min-height: 34px; line-height: 1.25; padding-top: 6px; padding-bottom: 6px; }
+

@@ -1030,9 +1030,36 @@ function app() {
     stdProfilesFor(sc) { return this.profilesFor(sc).filter(p => (p.kind || 'standard') !== 'integration'); },
     integrationProfiles() { return this.profiles.filter(p => p.kind === 'integration'); },
     canEditProfile(p) { return p.kind === 'integration' ? p.owner_id === this.me.id : this.isAdmin(); },
-    openProfile(p) {
+    // sc: Scanner, unter dem das Profil geöffnet wurde (für den Hinweis „gilt für alle Scanner“)
+    openProfile(p, sc = null) {
       if (!this.canEditProfile(p)) return this.toast('Standardprofile ändern nur Admins', 'error');
       this.newProfileWizard(p);
+      this.pw.fromScanner = sc ? { id: sc.id, name: sc.name } : null;
+      this.pw.asCopy = null;
+    },
+    pwSharedHint() {
+      const pw = this.pw;
+      return !!(pw && pw.edit && !pw.asCopy && pw.fromScanner && !pw.data.scanner_ids.length && this.pwOtherScanners());
+    },
+    pwOtherScanners() {
+      const others = this.status.scanners.filter(s => s.id !== this.pw.fromScanner.id).map(s => `„${s.name}“`);
+      return others.length > 1 ? others.slice(0, -1).join(', ') + ' und ' + others[others.length - 1] : (others[0] || '');
+    },
+    // Statt das gemeinsame Profil zu ändern: aktuellen Stand (inkl. schon gemachter Änderungen) als neues
+    // Profil nur für diesen Scanner speichern – das Original bleibt unverändert
+    pwForkForScanner() {
+      const pw = this.pw, sc = pw.fromScanner;
+      const keys = (this.status.scanners.find(s => s.id === sc.id) || {}).buttons || [];
+      pw.asCopy = { from: pw.data.name, keys: keys.some(b => b.profile_id === pw.id) };
+      pw.data.name = `${pw.data.name} – ${sc.name}`;
+      pw.data.scanner_ids = [sc.id];
+      if (pw.data.settings) delete pw.data.settings.preset;
+    },
+    pwUndoFork() {
+      const pw = this.pw;
+      pw.data.name = pw.asCopy.from;
+      pw.data.scanner_ids = [];
+      pw.asCopy = null;
     },
 
     // ------------------------------------------------------------- Helfer
@@ -2245,9 +2272,9 @@ function app() {
         s.blank[k] = s.blank[k] === '' || s.blank[k] === null || s.blank[k] === undefined ? null : +s.blank[k];
       s.blank.margin_mm = +s.blank.margin_mm; s.processing.optimize = +s.processing.optimize;
       s.processing.jpeg_quality = +s.processing.jpeg_quality;
-      const r = await this.run(() => this.pw.edit
+      const r = await this.run(() => this.pw.edit && !this.pw.asCopy
         ? api(`/api/profiles/${this.pw.id}`, { method: 'PUT', body: d })
-        : api('/api/profiles', { method: 'POST', body: d }), 'Profil gespeichert');
+        : api('/api/profiles', { method: 'POST', body: d }), this.pw.asCopy ? 'Neues Profil angelegt' : 'Profil gespeichert');
       if (r) { this.pw = null; this.loadProfiles(); }
     },
     async duplicateProfile(p) { await this.run(() => api(`/api/profiles/${p.id}/duplicate`, { method: 'POST' }), 'Kopie angelegt'); this.loadProfiles(); },

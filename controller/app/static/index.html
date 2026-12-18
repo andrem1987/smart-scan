@@ -659,7 +659,7 @@
         </div>
         <div class="list">
           <template x-for="p in g.profiles" :key="p.id">
-            <div class="row" :class="{ click: canEditProfile(p) }" @click="canEditProfile(p) && openProfile(p)">
+            <div class="row" :class="{ click: canEditProfile(p) }" @click="canEditProfile(p) && openProfile(p, g.scanner)">
               <span class="ico tint" :style="`--tc:${profileColor(p)}`" x-html="ic('sliders')"></span>
               <span class="main"><strong x-text="p.name"></strong><span x-text="profileSummary(p.settings)"></span>
                 <span class="badges">
@@ -1694,7 +1694,7 @@
 <template x-if="pw">
 <div class="sheet-bg" @keydown.escape.window="pw = null">
   <div class="sheet wide">
-    <div class="sheet-head"><h2 x-text="pw.edit ? 'Profil bearbeiten: ' + (pw.data.name || '') : 'Profil erstellen'"></h2><button class="iconbtn ghost" @click="pw = null" x-html="ic('x')"></button></div>
+    <div class="sheet-head"><h2 x-text="pw.asCopy ? 'Neues Profil: ' + (pw.data.name || '') : pw.edit ? 'Profil bearbeiten: ' + (pw.data.name || '') : 'Profil erstellen'"></h2><button class="iconbtn ghost" @click="pw = null" x-html="ic('x')"></button></div>
     <nav class="stepper" aria-label="Schritte">
       <template x-for="(st, i) in pwSteps()" :key="i">
         <button type="button" class="st" :class="{ cur: pw.step === i + 1, done: i + 1 < pw.step || (pw.edit && pw.step !== i + 1) }"
@@ -1703,6 +1703,19 @@
       </template>
     </nav>
     <div class="sheet-body">
+      <template x-if="pwSharedHint()">
+        <div class="notice warn small pw-shared">
+          <div><b>Gilt für alle Scanner.</b> Änderungen wirken auch bei <span x-text="pwOtherScanners()"></span>.</div>
+          <button type="button" class="btn small" @click="pwForkForScanner()"><span x-html="ic('copy')" style="display:contents"></span><span x-text="'Stattdessen eigenes Profil nur für „' + pw.fromScanner.name + '“'"></span></button>
+        </div>
+      </template>
+      <template x-if="pw.asCopy">
+        <div class="notice small pw-shared">
+          <div>Wird als <b>neues Profil</b> nur für „<span x-text="pw.fromScanner.name"></span>“ gespeichert – „<span x-text="pw.asCopy.from"></span>“ bleibt unverändert.
+            <span x-show="pw.asCopy.keys">Liegt eine Taste auf dem bisherigen Profil, sie danach im Scanner auf das neue umstellen.</span></div>
+          <button type="button" class="btn small ghost" @click="pwUndoFork()">Doch das gemeinsame Profil bearbeiten</button>
+        </div>
+      </template>
       <div class="step-title"><h3 x-text="pwSteps()[pw.step - 1].title"></h3><p x-text="pwSteps()[pw.step - 1].desc"></p></div>
 
       <!-- 1 Grunddaten -->
@@ -1953,7 +1966,7 @@
               <button type="button" class="linkbtn small" @click="pwGo(r.step)">Ändern</button></div>
           </template>
         </div>
-        <template x-if="pw.edit"><div class="actions-row" style="margin-top:18px">
+        <template x-if="pw.edit && !pw.asCopy"><div class="actions-row" style="margin-top:18px">
           <button class="btn small" @click="duplicateProfile(pw.data); pw = null"><span x-html="ic('copy')" style="display:contents"></span>Kopieren</button>
           <button class="btn small danger" @click="deleteProfile(pw.data).then(ok => { if (ok) pw = null })"><span x-html="ic('trash')" style="display:contents"></span>Löschen</button>
         </div></template>
